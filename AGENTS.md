@@ -1,0 +1,58 @@
+# AGENTS.md
+
+面向在此仓库工作的 AI 编码代理。改动前先读本文件、`README.md` 与 `docs/PRD.md`。
+
+## 项目
+
+《暮潮幸存者 / Duskswarm》：45° 俯视暗黑地牢割草肉鸽。Phaser 3 + TypeScript strict + Vite + Vitest；纯前端单机、零后端。
+
+## 命令与验收
+
+```bash
+npm install
+npm run dev          # http://127.0.0.1:5173
+npm test             # vitest 单元测试
+npm run lint         # eslint 检查 src
+npm run build        # tsc --noEmit + vite build
+npm run format       # prettier 格式化
+npm run format:check # 格式门禁
+```
+
+- 验收标准：`npm test` / `npm run lint` / `npm run build` / `npm run format:check` 全部零错误。
+- **不要开浏览器做验收**：只做单测、类型检查与构建；用户当次明确要求看画面时才允许启动开发服或截图。
+- 战斗 / 刷怪 / 地形 / 职业资源等机制改动必须补纯逻辑单测。
+- 保留 `window.__DUSKSWARM__` 调试入口。
+
+## 架构约定
+
+- `src/core/` 是纯逻辑层，**不 import Phaser**，全部由 Vitest 覆盖。改规则先改这里并补测试。
+- `src/scenes/` 负责 Phaser 渲染、输入与编排；`BootScene` 用 Graphics 程序化生成全部贴图（当前零外部美术资源）。
+- `src/ui/ui.ts` 是 DOM 覆盖层界面，通过回调与 `GameScene` 交互；不要在 Phaser 里画 HUD 文字。
+- 数据（职业 / 敌人 / 地图）放 `src/data/*.json`，启动或导入时校验（`classes.ts` / `enemies.ts` / `terrain.parseMap`）。
+- 等距投影：世界坐标仍是平面 `(x, y)`，`sx=(x-y)*K`、`sy=(x+y)*0.5*K - z*K`，深度 `x+y`。规则逻辑不要感知屏幕投影。
+- 高频实体（敌人 / 弹体 / 金币 / 特效 / 飘字）全部走预分配对象池，每帧循环不新建对象；地面一次性烘焙为 RenderTexture。
+- 初始技能历史模板：`GameScene` 内按 `classDef.startSkill.kind`（`cone` / `strike` / `projectile`）与职业 id 分支；新增职业时同步 `CLASSES` 数据、`BootScene.drawHero` 轮廓与对应资源逻辑。
+- 单局状态集中在 `RunState`（`src/core/run.ts`）；重开通过 `GameScene.startRun()` 重建并清空对象池。
+- 样式只写在 `src/style.css`（当前未拆分）；系统字体栈，不改外部字体。
+
+## 常见坑
+
+- 输入方向是屏幕方向（WASD），必须经 `screenDirToWorld` 再用于世界移动；不要直接用键盘向量。
+- 四选一 / 暂停 / 结算时用 `this.mode` 冻结 `update()`，恢复时必须重置虚拟摇杆（`resetStick`）。
+- 升级面板选卡回调 `onPickCard` 只接受当前 `offeredCards` 中存在的卡；连续升级靠 `run.pendingLevelUps`。
+- 法师资源在施放时结算（`consumeMageCharge`：满层后下一发强化并清零）；其余职业走 `gainClassResource` 满值即触发 `castFinisher`。
+- 地图出生点 3×3 内不能有阻挡或伤害地形（`validateSpawnSafe`）；关卡数据改动后先跑 `npm test`。
+- 子弹被阻挡格拦截、穿越特殊地形；地形对玩家和敌人同规则生效（Boss 豁免规则见 `terrainEffectAt`）。
+- 测试里不要依赖浮点精确相等（例如 90×1.15 的四舍五入），必要时用 `toBeCloseTo`。
+
+## 调参入口
+
+| 目标                              | 位置                                                                  |
+| --------------------------------- | --------------------------------------------------------------------- |
+| 职业数值 / 初始技能 / 资源 / 大招 | `src/data/classes.json`、`src/core/run.ts`、`src/scenes/GameScene.ts` |
+| 敌人基础属性                      | `src/data/enemies.json`                                               |
+| 刷怪节奏与怪种权重                | `src/core/spawn.ts`                                                   |
+| 经验曲线 / 升级奖励 / 卡池        | `src/core/run.ts`、`src/core/cards.ts`                                |
+| 地形效果                          | `src/core/terrain.ts` 的 `terrainEffectAt`                            |
+| 地图布局                          | `src/data/maps/dungeon-hall.json`                                     |
+| 等距投影与缩放                    | `src/core/iso.ts`、`src/scenes/GameScene.ts` 的 `updateZoom`          |

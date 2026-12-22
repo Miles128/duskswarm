@@ -1,0 +1,38 @@
+[
+  {
+    "id": "slime",
+    "name": "骷髅兵",
+    "hp": 20,
+    "speed": 1.45,
+    "radius": 0.34,
+    "damage": 8,
+    "xp": 1,
+    "size": "small",
+    "color": "#9fb37a",
+    "colorDark": "#4d5c39"
+  },
+  {
+    "id": "runner",
+    "name": "地狱犬",
+    "hp": 12,
+    "speed": 2.45,
+    "radius": 0.28,
+    "damage": 6,
+    "xp": 1,
+    "size": "small",
+    "color": "#d2574b",
+    "colorDark": "#6f2720"
+  },
+  {
+    "id": "brute",
+    "name": "憎恶",
+    "hp": 78,
+    "speed": 1.05,
+    "radius": 0.52,
+    "damage": 18,
+    "xp": 4,
+    "size": "large",
+    "color": "#9a6fc2",
+    "colorDark": "#4a335f"
+  }
+]

@@ -1,0 +1,208 @@
+[
+  {
+    "id": "warrior",
+    "name": "战士",
+    "role": "近战肉盾 · 群体斩击",
+    "color": "#d1603d",
+    "colorDark": "#7d2f1d",
+    "glyph": "战",
+    "baseHp": 130,
+    "moveSpeed": 3.7,
+    "passive": { "name": "板甲", "desc": "受到的伤害降低 15%。" },
+    "startSkill": {
+      "kind": "cone",
+      "name": "顺劈斩",
+      "desc": "每 0.7 秒向前方扇形区域挥砍，命中敌人积攒怒气。",
+      "cooldown": 0.7,
+      "damage": 24,
+      "range": 3.2,
+      "halfAngle": 0.95,
+      "projSpeed": 0,
+      "projRadius": 0,
+      "aoeRadius": 0
+    },
+    "resource": {
+      "name": "怒气",
+      "max": 100,
+      "finisherName": "旋风斩",
+      "finisherDesc": "怒气攒满后自动旋转斩击周围所有敌人。"
+    },
+    "ultimate": { "name": "盾墙", "desc": "3 秒内受到的伤害降低 70%。", "cooldown": 24, "duration": 3 }
+  },
+  {
+    "id": "mage",
+    "name": "法师",
+    "role": "远程爆发 · 范围控场",
+    "color": "#5b8def",
+    "colorDark": "#27488f",
+    "glyph": "法",
+    "baseHp": 90,
+    "moveSpeed": 3.5,
+    "passive": { "name": "奥术亲和", "desc": "所有技能范围提升 10%。" },
+    "startSkill": {
+      "kind": "projectile",
+      "name": "火球术",
+      "desc": "每 0.95 秒向最近的敌人投掷火球，命中后爆炸。",
+      "cooldown": 0.95,
+      "damage": 24,
+      "range": 9,
+      "halfAngle": 0,
+      "projSpeed": 11,
+      "projRadius": 0.28,
+      "aoeRadius": 1.55
+    },
+    "resource": {
+      "name": "奥术充能",
+      "max": 4,
+      "finisherName": "炎爆术",
+      "finisherDesc": "充能满 4 层后，下一发火球强化为大范围炎爆。"
+    },
+    "ultimate": {
+      "name": "暴风雪",
+      "desc": "在最近敌人处降下 3 秒暴风雪，持续造成伤害并减速。",
+      "cooldown": 26,
+      "duration": 3
+    }
+  },
+  {
+    "id": "hunter",
+    "name": "猎人",
+    "role": "远程持续 · 集中齐射",
+    "color": "#5fae6b",
+    "colorDark": "#2c5c35",
+    "glyph": "猎",
+    "baseHp": 100,
+    "moveSpeed": 3.7,
+    "passive": { "name": "鹰眼", "desc": "暴击率提升 8%。" },
+    "startSkill": {
+      "kind": "projectile",
+      "name": "奥术射击",
+      "desc": "每 0.42 秒向最近的敌人射击一支高速箭矢。",
+      "cooldown": 0.42,
+      "damage": 15,
+      "range": 10,
+      "halfAngle": 0,
+      "projSpeed": 16,
+      "projRadius": 0.2,
+      "aoeRadius": 0
+    },
+    "resource": {
+      "name": "集中值",
+      "max": 100,
+      "finisherName": "多重射击",
+      "finisherDesc": "集中值攒满后，向正面扇形齐射 5 支箭矢。"
+    },
+    "ultimate": {
+      "name": "狂野怒火",
+      "desc": "5 秒内攻击速度提升 80%，暴击率提升 15%。",
+      "cooldown": 26,
+      "duration": 5
+    }
+  },
+  {
+    "id": "rogue",
+    "name": "潜行者",
+    "role": "短程爆发 · 高暴击",
+    "color": "#d9b44a",
+    "colorDark": "#7a6320",
+    "glyph": "贼",
+    "baseHp": 95,
+    "moveSpeed": 3.9,
+    "passive": { "name": "致命", "desc": "暴击伤害提升 25%。" },
+    "startSkill": {
+      "kind": "strike",
+      "name": "影袭",
+      "desc": "每 0.3 秒快速刺击最近的近身敌人，积攒连击点。",
+      "cooldown": 0.3,
+      "damage": 11,
+      "range": 2.5,
+      "halfAngle": 0,
+      "projSpeed": 0,
+      "projRadius": 0,
+      "aoeRadius": 0,
+      "critBonus": 0.2
+    },
+    "resource": {
+      "name": "连击点",
+      "max": 5,
+      "finisherName": "剔骨",
+      "finisherDesc": "连击点满 5 星后，对最近敌人释放必定暴击的剔骨。"
+    },
+    "ultimate": {
+      "name": "剑刃乱舞",
+      "desc": "5 秒内攻击速度提升 70%，暴击率提升 10%。",
+      "cooldown": 24,
+      "duration": 5
+    }
+  },
+  {
+    "id": "priest",
+    "name": "牧师",
+    "role": "远程惩击 · 续航护盾",
+    "color": "#d8d2c4",
+    "colorDark": "#7f7868",
+    "glyph": "牧",
+    "baseHp": 100,
+    "moveSpeed": 3.5,
+    "passive": { "name": "韧性", "desc": "每秒回复 0.6 点生命。" },
+    "startSkill": {
+      "kind": "projectile",
+      "name": "惩击",
+      "desc": "每 0.8 秒向最近的敌人射出一枚圣光弹。",
+      "cooldown": 0.8,
+      "damage": 18,
+      "range": 9,
+      "halfAngle": 0,
+      "projSpeed": 10.5,
+      "projRadius": 0.26,
+      "aoeRadius": 0
+    },
+    "resource": {
+      "name": "神圣能量",
+      "max": 5,
+      "finisherName": "治疗术",
+      "finisherDesc": "神圣能量满层后，回复 18% 最大生命并获得护盾。"
+    },
+    "ultimate": {
+      "name": "神圣新星",
+      "desc": "立刻对周围敌人造成大量伤害，并回复 30% 最大生命。",
+      "cooldown": 28,
+      "duration": 0
+    }
+  },
+  {
+    "id": "paladin",
+    "name": "圣骑士",
+    "role": "近战区域 · 圣能奉献",
+    "color": "#e0b64a",
+    "colorDark": "#8a6a1f",
+    "glyph": "骑",
+    "baseHp": 125,
+    "moveSpeed": 3.5,
+    "passive": { "name": "虔诚", "desc": "受到的伤害降低 8%。" },
+    "startSkill": {
+      "kind": "cone",
+      "name": "十字军打击",
+      "desc": "每 0.65 秒挥出圣光斩击，命中敌人积攒圣能。",
+      "cooldown": 0.65,
+      "damage": 22,
+      "range": 2.9,
+      "halfAngle": 0.85,
+      "projSpeed": 0,
+      "projRadius": 0,
+      "aoeRadius": 0
+    },
+    "resource": {
+      "name": "圣能",
+      "max": 5,
+      "finisherName": "奉献",
+      "finisherDesc": "圣能满 5 层后，在脚下生成持续 3.5 秒的神圣区域。"
+    },
+    "ultimate": {
+      "name": "复仇之怒",
+      "desc": "6 秒内伤害提升 50%，并每秒回复 2% 最大生命。",
+      "cooldown": 28,
+      "duration": 6
+    }
+  }
+]
