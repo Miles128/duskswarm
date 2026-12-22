@@ -33,6 +33,7 @@ npm run format:check # 格式门禁
 - 数据（职业 / 敌人 / 地图）放 `src/data/*.json`，启动或导入时校验（`classes.ts` / `enemies.ts` / `terrain.parseMap`）。
 - 等距投影：世界坐标仍是平面 `(x, y)`，`sx=(x-y)*K`、`sy=(x+y)*0.5*K - z*K`，深度 `x+y`。规则逻辑不要感知屏幕投影。
 - 高频实体（敌人 / 弹体 / 金币 / 特效 / 飘字）全部走预分配对象池，每帧循环不新建对象；地面一次性烘焙为 RenderTexture。
+- 粒子特效统一走 `src/scenes/particles.ts` 的 `ParticleFx`（7 种预设，每种预设复用一个 `ParticleEmitter`，不要每次施法新建）。用世界坐标调用 `pf.burst(preset, color, wx, wy, count, { z, angle, spread })` / `pf.emit(...)`；`ParticleFx` 内部负责投影到屏幕坐标。方向角以屏幕度为单位（0 = 向右，顺时针）；修改方向直接改 `emitter.ops.angle.start/end`，不要用 `setEmitterAngle({min,max})`（对区间 op 无效）。每种预设已有 `maxParticles` 上限，新增爆发效果时注意控制粒子数量。
 - 初始技能历史模板：`GameScene` 内按 `classDef.startSkill.kind`（`cone` / `strike` / `projectile`）与职业 id 分支；新增职业时同步 `CLASSES` 数据、`BootScene.drawHero` 轮廓与对应资源逻辑。
 - 单局状态集中在 `RunState`（`src/core/run.ts`）；重开通过 `GameScene.startRun()` 重建并清空对象池。
 - 样式只写在 `src/style.css`（当前未拆分）；系统字体栈，不改外部字体。

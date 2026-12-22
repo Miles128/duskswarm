@@ -3,7 +3,13 @@
  * 逻辑规则在 core/ 中；这里负责把模拟结果同步到 Phaser 精灵与 DOM UI。
  */
 import Phaser from "phaser";
-import { ISO_K, depthOf, screenDirToWorld, type Vec2 } from "../core/iso";
+import {
+  ISO_K,
+  depthOf,
+  screenDirToWorld,
+  worldDirToScreen,
+  type Vec2,
+} from "../core/iso";
 import {
   isBlockedKind,
   parseMap,
@@ -44,6 +50,7 @@ import { pickCard, rollCards, type CardDef } from "../core/cards";
 import { rollDamage } from "../core/combat";
 import { BootScene, PROP_PILLAR_ORIGIN_Y, UNIT_ORIGIN_Y } from "./BootScene";
 import { Ui } from "../ui/ui";
+import { ParticleFx } from "./particles";
 import rawMap from "../data/maps/dungeon-hall.json";
 
 /* ------------------------------------------------------------------ */
@@ -68,6 +75,20 @@ const DASH_SPEED = 11;
 const HUD_INTERVAL = 0.08;
 const FLOW_INTERVAL = 0.3;
 const TERRAIN_TICK = 0.25;
+
+/** 粒子特效配色 */
+const FX_COLOR = {
+  fire: 0xff8a3d,
+  fireHot: 0xffd166,
+  ice: 0x9fe4ff,
+  frost: 0xcfefff,
+  holy: 0xffe9a8,
+  gold: 0xf6cf5c,
+  rage: 0xff6b4a,
+  blood: 0xff6b5a,
+  dust: 0xb7a58c,
+  steel: 0xd7e0ee,
+} as const;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -126,6 +147,7 @@ interface BulletEntity {
   color: number;
   critBonus: number;
   gainFocus: boolean;
+  trailTimer: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -225,6 +247,8 @@ export class GameScene extends Phaser.Scene {
   private ui!: Ui;
   private playerSprite!: Phaser.GameObjects.Image;
   private keys!: Keys;
+  private pf!: ParticleFx;
+  private auraTimer = 0;
 
   private run: RunState | null = null;
   private mode: Mode = "start";
@@ -264,6 +288,7 @@ export class GameScene extends Phaser.Scene {
     this.buildPools();
     this.bakeGround();
     this.buildProps();
+    this.pf = new ParticleFx(this, toScreen);
 
     const uiRoot = document.getElementById("ui");
     if (!uiRoot) throw new Error("找不到 #ui 容器");
@@ -355,6 +380,7 @@ export class GameScene extends Phaser.Scene {
         color: 0xffffff,
         critBonus: 0,
         gainFocus: false,
+        trailTimer: 0,
         sprite: null,
       });
     }
@@ -491,6 +517,7 @@ export class GameScene extends Phaser.Scene {
     this.lastFlowTx = -1;
     this.lastFlowTy = -1;
     this.offeredCards = [];
+    this.auraTimer = 0;
 
     this.clearField();
 
@@ -645,6 +672,9 @@ export class GameScene extends Phaser.Scene {
     this.dashTimer = DASH_TIME;
     run.dashCooldown = DASH_COOLDOWN * run.modifiers.cooldownMul;
     run.invuln = Math.max(run.invuln, 0.35);
+    this.pf.burst("smoke", FX_COLOR.steel, this.player.x, this.player.y, 5, {
+      z: 0.15,
+    });
     this.spawnBurst(
       this.player.x,
       this.player.y,
@@ -669,18 +699,47 @@ export class GameScene extends Phaser.Scene {
       case "warrior":
         run.ultTimer = def.ultimate.duration;
         this.spawnRing(this.player.x, this.player.y, col, 2.6, 0.35, 0.4);
+        this.pf.burst("ember", col, this.player.x, this.player.y, 16, {
+          z: 0.3,
+        });
+        this.pf.burst("shard", FX_COLOR.gold, this.player.x, this.player.y, 6, {
+          z: 0.3,
+        });
         break;
       case "hunter":
         run.ultTimer = def.ultimate.duration;
         this.spawnRing(this.player.x, this.player.y, col, 2.0, 0.3, 0.4);
+        this.pf.burst("spark", col, this.player.x, this.player.y, 14, {
+          z: 0.35,
+        });
+        this.pf.burst(
+          "ember",
+          FX_COLOR.rage,
+          this.player.x,
+          this.player.y,
+          10,
+          { z: 0.3 },
+        );
         break;
       case "rogue":
         run.ultTimer = def.ultimate.duration;
         this.spawnRing(this.player.x, this.player.y, col, 2.2, 0.32, 0.4);
+        this.pf.burst("spark", col, this.player.x, this.player.y, 12, {
+          z: 0.35,
+        });
+        this.pf.burst("ember", col, this.player.x, this.player.y, 10, {
+          z: 0.3,
+        });
         break;
       case "paladin":
         run.ultTimer = def.ultimate.duration;
         this.spawnRing(this.player.x, this.player.y, col, 2.4, 0.35, 0.4);
+        this.pf.burst("heal", col, this.player.x, this.player.y, 14, {
+          z: 0.3,
+        });
+        this.pf.burst("spark", col, this.player.x, this.player.y, 8, {
+          z: 0.35,
+        });
         break;
       case "mage": {
         const target = this.nearestEnemy(
@@ -697,6 +756,8 @@ export class GameScene extends Phaser.Scene {
         const tickDamage =
           16 * run.modifiers.damageMul * run.modifiers.skillDmgMul;
         this.spawnZone(cx, cy, 4.4 * area, 3, 0.4, tickDamage, col, 0.6, 0.6);
+        this.pf.burst("ice", FX_COLOR.ice, cx, cy, 20, { z: 0.25 });
+        this.pf.burst("ice", FX_COLOR.frost, cx, cy, 10, { z: 0.25 });
         this.cameras.main.shake(100, 0.005);
         break;
       }
@@ -728,6 +789,12 @@ export class GameScene extends Phaser.Scene {
           0.32,
           0.85,
         );
+        this.pf.burst("heal", FX_COLOR.holy, this.player.x, this.player.y, 16, {
+          z: 0.3,
+        });
+        this.pf.burst("spark", col, this.player.x, this.player.y, 14, {
+          z: 0.35,
+        });
         this.cameras.main.shake(80, 0.004);
         break;
       }
@@ -780,6 +847,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updatePlayer(dt);
+    this.updateUltAura(dt);
     this.updateFlow(dt);
     this.updateTerrainTick(dt);
     if (this.mode !== "playing") return;
@@ -832,6 +900,38 @@ export class GameScene extends Phaser.Scene {
 
     const regen = run.modifiers.regen + ultRegenPerSec(run);
     if (regen > 0) heal(run, regen * dt);
+  }
+
+  /** 世界方向 → 屏幕角度（度，0 = 向右，顺时针），用于 directional 粒子喷射 */
+  private screenAngle(dx: number, dy: number): number {
+    const s = worldDirToScreen(dx, dy);
+    return (Math.atan2(s.y, s.x) * 180) / Math.PI;
+  }
+
+  /** 持续型大招（增益类）期间在角色周身持续发射粒子 */
+  private updateUltAura(dt: number): void {
+    const run = this.run;
+    if (!run || run.ultTimer <= 0) return;
+    this.auraTimer -= dt;
+    if (this.auraTimer > 0) return;
+    this.auraTimer = 0.06;
+    const col = colorNum(run.classDef.color);
+    const ang = run.rng.range(0, Math.PI * 2);
+    const rad = run.rng.range(0.35, 0.85);
+    const preset =
+      run.classDef.id === "hunter" || run.classDef.id === "rogue"
+        ? "spark"
+        : "ember";
+    this.pf.burst(
+      preset,
+      col,
+      this.player.x + Math.cos(ang) * rad,
+      this.player.y + Math.sin(ang) * rad,
+      1,
+      {
+        z: 0.2,
+      },
+    );
   }
 
   private updateFlow(dt: number): void {
@@ -991,6 +1091,17 @@ export class GameScene extends Phaser.Scene {
       0.2,
       0.6,
     );
+    const dirScreen = this.screenAngle(nx, ny);
+    this.pf.burst("spark", col, p.x + nx * 0.7, p.y + ny * 0.7, 10, {
+      z: 0.35,
+      angle: dirScreen,
+      spread: 70,
+    });
+    this.pf.burst("shard", col, p.x + nx * 0.8, p.y + ny * 0.8, 3, {
+      z: 0.3,
+      angle: dirScreen,
+      spread: 60,
+    });
     if (hits > 0) {
       if (def.id === "warrior") this.gainClassResource(10 * Math.min(hits, 3));
       else if (def.id === "paladin") this.gainClassResource(Math.min(hits, 2));
@@ -1007,8 +1118,11 @@ export class GameScene extends Phaser.Scene {
     const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
     const tx = target.x;
     const ty = target.y;
+    const col = colorNum(def.color);
     this.damageEnemy(target, roll.amount, roll.crit, true);
-    this.spawnBurst(tx, ty, colorNum(def.color), 0.3, 1.15, 0.16, 0.6);
+    this.spawnBurst(tx, ty, col, 0.3, 1.15, 0.16, 0.6);
+    this.pf.burst("spark", col, tx, ty, 6, { z: 0.35 });
+    this.pf.burst("shard", col, tx, ty, 2, { z: 0.3 });
     this.gainClassResource(1);
   }
 
@@ -1049,6 +1163,14 @@ export class GameScene extends Phaser.Scene {
         false,
         2.4,
       );
+      this.pf.burst(
+        "spark",
+        empowered ? FX_COLOR.fireHot : FX_COLOR.fire,
+        p.x + ux * 0.45,
+        p.y + uy * 0.45,
+        empowered ? 8 : 4,
+        { z: 0.55, angle: this.screenAngle(ux, uy), spread: 30 },
+      );
     } else if (def.id === "hunter") {
       this.spawnBullet(
         p.x + ux * 0.45,
@@ -1063,6 +1185,11 @@ export class GameScene extends Phaser.Scene {
         true,
         1.8,
       );
+      this.pf.burst("spark", 0xd6f08a, p.x + ux * 0.45, p.y + uy * 0.45, 3, {
+        z: 0.55,
+        angle: this.screenAngle(ux, uy),
+        spread: 25,
+      });
     } else {
       // 牧师惩击
       this.spawnBullet(
@@ -1078,6 +1205,11 @@ export class GameScene extends Phaser.Scene {
         false,
         2.2,
       );
+      this.pf.burst("spark", 0xfff0b8, p.x + ux * 0.45, p.y + uy * 0.45, 3, {
+        z: 0.55,
+        angle: this.screenAngle(ux, uy),
+        spread: 25,
+      });
     }
   }
 
@@ -1108,6 +1240,7 @@ export class GameScene extends Phaser.Scene {
     slot.color = color;
     slot.critBonus = critBonus;
     slot.gainFocus = gainFocus;
+    slot.trailTimer = 0;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add.image(0, 0, "fx-bullet").setOrigin(0.5, 0.5);
@@ -1167,6 +1300,9 @@ export class GameScene extends Phaser.Scene {
         }
         this.spawnRing(p.x, p.y, col, radius, 0.3, 0.85);
         this.spawnBurst(p.x, p.y, col, 0.6, radius, 0.24, 0.7);
+        this.pf.burst("spark", col, p.x, p.y, 16, { z: 0.35 });
+        this.pf.burst("smoke", FX_COLOR.dust, p.x, p.y, 6, { z: 0.2 });
+        this.pf.burst("shard", col, p.x, p.y, 4, { z: 0.3 });
         this.cameras.main.shake(70, 0.0045);
         break;
       }
@@ -1201,6 +1337,11 @@ export class GameScene extends Phaser.Scene {
           0.18,
           0.6,
         );
+        this.pf.burst("spark", FX_COLOR.fireHot, p.x, p.y, 12, {
+          z: 0.45,
+          angle: this.screenAngle(Math.cos(baseAngle), Math.sin(baseAngle)),
+          spread: 50,
+        });
         break;
       }
       case "rogue": {
@@ -1212,6 +1353,8 @@ export class GameScene extends Phaser.Scene {
           const ty = target.y;
           this.damageEnemy(target, roll.amount, true, true);
           this.spawnBurst(tx, ty, col, 0.45, 1.6, 0.2, 0.85);
+          this.pf.burst("spark", col, tx, ty, 10, { z: 0.4 });
+          this.pf.burst("shard", col, tx, ty, 5, { z: 0.35 });
         } else {
           const roll = rollDamage(base, run.modifiers, run.rng, 0, true);
           const fx = p.x + this.facing.x * 1.4;
@@ -1221,6 +1364,8 @@ export class GameScene extends Phaser.Scene {
               this.damageEnemy(e, roll.amount, true, true);
           }
           this.spawnBurst(fx, fy, col, 0.4, 1.5, 0.2, 0.8);
+          this.pf.burst("spark", col, fx, fy, 8, { z: 0.4 });
+          this.pf.burst("shard", col, fx, fy, 4, { z: 0.35 });
         }
         this.cameras.main.shake(60, 0.004);
         break;
@@ -1231,6 +1376,8 @@ export class GameScene extends Phaser.Scene {
         run.shieldTimer = 6;
         this.spawnRing(p.x, p.y, col, 2.4, 0.3, 0.8);
         this.spawnBurst(p.x, p.y, 0xfff0b8, 0.35, 1.6, 0.26, 0.6);
+        this.pf.burst("heal", FX_COLOR.holy, p.x, p.y, 14, { z: 0.3 });
+        this.pf.burst("spark", col, p.x, p.y, 8, { z: 0.35 });
         break;
       }
       case "paladin": {
@@ -1245,6 +1392,8 @@ export class GameScene extends Phaser.Scene {
           0,
           1,
         );
+        this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.25 });
+        this.pf.burst("spark", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
         this.cameras.main.shake(50, 0.003);
         break;
       }
@@ -1378,6 +1527,9 @@ export class GameScene extends Phaser.Scene {
     if (e.hitFlash <= 0) e.hitFlash = 0.07;
     if (e.sprite) e.sprite.setTintFill(0xffffff);
     if (showText) this.spawnFloatText(e.x, e.y, amount, crit);
+    if (crit && showText) {
+      this.pf.burst("spark", FX_COLOR.gold, e.x, e.y, 3, { z: 0.45 });
+    }
     if (e.hp <= 0) this.killEnemy(e);
   }
 
@@ -1389,7 +1541,10 @@ export class GameScene extends Phaser.Scene {
     if (!run) return;
     run.kills += 1;
     const col = colorNum(e.def.color);
+    const big = e.xp >= 3;
     this.spawnBurst(e.x, e.y, col, 0.25, 1.0, 0.2, 0.55);
+    this.pf.burst("shard", col, e.x, e.y, big ? 8 : 4, { z: 0.3 });
+    this.pf.burst("spark", col, e.x, e.y, big ? 5 : 2, { z: 0.35 });
     this.dropCoin(e.x, e.y, e.xp);
     if (e.xp >= 3) this.dropCoin(e.x, e.y, 1);
   }
@@ -1407,6 +1562,11 @@ export class GameScene extends Phaser.Scene {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
+      b.trailTimer -= dt;
+      if (b.trailTimer <= 0) {
+        b.trailTimer = 0.055;
+        this.pf.emit("trail", b.color, b.x, b.y, 0.55);
+      }
       if (b.life <= 0) {
         this.deactivateBullet(b);
         continue;
@@ -1445,6 +1605,7 @@ export class GameScene extends Phaser.Scene {
           const roll = rollDamage(b.baseDamage, mods, run.rng, b.critBonus);
           this.damageEnemy(e, roll.amount, roll.crit, true);
           this.spawnBurst(b.x, b.y, b.color, 0.18, 0.7, 0.15, 0.5);
+          this.pf.burst("spark", b.color, b.x, b.y, 3, { z: 0.55 });
           if (b.gainFocus && run.classDef.id === "hunter")
             this.gainClassResource(12);
         }
@@ -1484,9 +1645,13 @@ export class GameScene extends Phaser.Scene {
         this.damageEnemy(e, roll.amount, roll.crit, true);
       }
     }
+    const big = radius > 2.2;
     this.spawnRing(x, y, color, radius, 0.26, 0.75);
     this.spawnBurst(x, y, color, 0.3, radius * 1.1, 0.32, 0.85);
-    if (radius > 2.2) this.cameras.main.shake(80, 0.006);
+    this.pf.burst("ember", color, x, y, big ? 14 : 8, { z: 0.4 });
+    this.pf.burst("spark", FX_COLOR.fireHot, x, y, big ? 12 : 6, { z: 0.4 });
+    this.pf.burst("shard", color, x, y, big ? 6 : 3, { z: 0.35 });
+    if (big) this.cameras.main.shake(80, 0.006);
   }
 
   private spawnZone(
@@ -1539,6 +1704,7 @@ export class GameScene extends Phaser.Scene {
       .setTint(color)
       .setAlpha(0.28)
       .setScale(rs.x * 0.96, rs.y * 0.96);
+    this.pf.burst(slow > 0 ? "ice" : "heal", color, x, y, 12, { z: 0.25 });
   }
 
   private updateZones(dt: number): void {
@@ -1550,6 +1716,19 @@ export class GameScene extends Phaser.Scene {
       z.tickTimer -= dt;
       if (z.tickTimer <= 0) {
         z.tickTimer += z.tickInterval;
+        const isIce = z.slow > 0;
+        for (let i = 0; i < 3; i++) {
+          const ang = run.rng.range(0, Math.PI * 2);
+          const rr = Math.sqrt(run.rng.next()) * z.radius;
+          this.pf.burst(
+            isIce ? "ice" : "heal",
+            isIce ? FX_COLOR.ice : z.color,
+            z.x + Math.cos(ang) * rr,
+            z.y + Math.sin(ang) * rr,
+            2,
+            { z: 0.2 },
+          );
+        }
         const roll = rollDamage(
           z.damage,
           run.modifiers,
@@ -1653,6 +1832,7 @@ export class GameScene extends Phaser.Scene {
     run.gold += c.value;
     const gained = addXp(run, c.value);
     this.spawnBurst(c.x, c.y, 0xf6cf5c, 0.15, 0.6, 0.14, 0.5);
+    this.pf.burst("spark", FX_COLOR.gold, c.x, c.y, 3, { z: 0.25 });
     if (gained > 0 && run.pendingLevelUps > 0) this.openNextLevelUp();
   }
 
@@ -1672,6 +1852,9 @@ export class GameScene extends Phaser.Scene {
     run.pendingLevelUps -= 1;
     this.resetStick();
     this.mode = "levelup";
+    this.pf.burst("ember", FX_COLOR.gold, this.player.x, this.player.y, 14, {
+      z: 0.3,
+    });
     this.offeredCards = rollCards(run, run.rng, MAX_LEVELUP_CHOICES);
     this.ui.showLevelUp(this.offeredCards, run.level, run.cardStacks);
     this.syncHud();
@@ -1710,6 +1893,9 @@ export class GameScene extends Phaser.Scene {
         0.22,
         0.6,
       );
+      this.pf.burst("shard", FX_COLOR.blood, this.player.x, this.player.y, 4, {
+        z: 0.35,
+      });
       if (run.classDef.id === "warrior" && run.hp > 0)
         this.gainClassResource(8);
     }

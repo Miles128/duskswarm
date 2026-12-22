@@ -405,6 +405,39 @@ function drawEnemy(scene: Phaser.Scene, def: EnemyDef): void {
 }
 
 function drawFx(scene: Phaser.Scene): void {
+  // 粒子：柔光圆点与旋转碎片
+  bake(scene, "fx-particle", 16, 16, (g) => {
+    g.fillStyle(0xffffff, 0.2);
+    g.fillCircle(8, 8, 8);
+    g.fillStyle(0xffffff, 0.55);
+    g.fillCircle(8, 8, 5);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(8, 8, 2.6);
+  });
+
+  bake(scene, "fx-shard", 18, 10, (g) => {
+    g.fillStyle(0xffffff, 1);
+    g.fillPoints(
+      [
+        { x: 9, y: 0 },
+        { x: 18, y: 5 },
+        { x: 9, y: 10 },
+        { x: 0, y: 5 },
+      ],
+      true,
+    );
+    g.fillStyle(0xffffff, 0.45);
+    g.fillPoints(
+      [
+        { x: 9, y: 2 },
+        { x: 12, y: 5 },
+        { x: 9, y: 8 },
+        { x: 6, y: 5 },
+      ],
+      true,
+    );
+  });
+
   bake(scene, "fx-bullet", 24, 24, (g) => {
     g.fillStyle(0xffffff, 0.22);
     g.fillCircle(12, 12, 11);
