@@ -21,7 +21,7 @@ npm run format:check # 格式门禁
 已实现：
 
 - **45° 等距投影**：2:1 菱形等距（`sx=(x-y)·K`、`sy=(x+y)·K/2 - z·K`），地面一次性烘焙到 RenderTexture，单位按 `x+y` 深度排序，脚底阴影烘焙进贴图。
-- **32×32 地牢大厅地图**（种子可复现）：阻挡（墙 / 石柱）、岩浆、冰面、毒沼、草丛、加速符文；静态网格碰撞 + 流场寻路（BFS，32×32 距离场）。
+- **32×32 地牢大厅地图**（种子可复现）：阻挡（墙 / 石柱立牌按深度排序）、岩浆、冰面、毒沼、草丛、加速符文；静态网格碰撞 + 流场寻路（BFS，32×32 距离场）。
 - **6 个职业**（战士 / 法师 / 猎人 / 潜行者 / 牧师 / 圣骑士），各有：
   - 初始自动技能（顺劈斩 / 火球术 / 奥术射击 / 影袭 / 惩击 / 十字军打击）
   - 职业资源与自动终结技（怒气→旋风斩、奥术充能→炎爆术、集中值→多重射击、连击点→剔骨、神圣能量→治疗术、圣能→奉献）
@@ -35,6 +35,7 @@ npm run format:check # 格式门禁
 - **美术与图标**：
   - 地砖、英雄立牌、特效与兜底贴图由 `BootScene` 用 Graphics 运行时生成
   - 敌人立牌（骷髅兵 / 地狱犬 / 憎恶）使用 Dungeon Crawl Stone Soup tiles（CC0，`src/assets/sprites/`）
+  - 英雄立牌（6 职业）与石柱立牌使用 0x72 · 16×16 DungeonTileset II（CC0，`src/assets/sprites/`），带脚底阴影与职业色脚环
   - 职业 / 技能 / 终结技 / 大招 / 卡牌 / 冲刺图标使用 game-icons.net（CC BY 3.0，`src/assets/icons/`，已改色为 currentColor）
   - 全部外部素材的来源、作者与许可记录在 `THIRD_PARTY_NOTICES.md`
 
@@ -83,7 +84,7 @@ src/
     icons.ts               图标 raw SVG 导入与映射（职业 / 技能 / 卡牌 / 冲刺）
   assets/
     icons/*.svg            38 个 game-icons 图标（CC BY 3.0，已处理）
-    sprites/enemy-*.png    3 个 DCSS 敌人立牌（CC0，已合成阴影）
+    sprites/               CC0 立牌：enemy-*.png（DCSS）、hero-*.png / prop-pillar.png（0x72）
   data/
     classes.json          6 职业数据
     enemies.json          小怪数据

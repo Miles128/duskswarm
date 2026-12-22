@@ -26,7 +26,8 @@ npm run format:check # 格式门禁
 ## 架构约定
 
 - `src/core/` 是纯逻辑层，**不 import Phaser**，全部由 Vitest 覆盖。改规则先改这里并补测试。
-- `src/scenes/` 负责 Phaser 渲染、输入与编排；`BootScene` 在 `preload()` 加载 `src/assets/sprites/` 的 CC0 敌人立牌，其余贴图用 Graphics 程序化生成。
+- `src/scenes/` 负责 Phaser 渲染、输入与编排；`BootScene` 在 `preload()` 加载 `src/assets/sprites/` 的 CC0 立牌（敌人、英雄、石柱道具）并设 `NEAREST` 过滤，其余贴图用 Graphics 程序化生成（素材缺失时自动回退到程序化立牌）。
+- 地图上的 `pillar` 图块除了烘焙底座外，还由 `GameScene.buildProps()` 放置参与 `x+y` 深度排序的石柱立牌（原点见 `PROP_PILLAR_ORIGIN_Y`）。
 - 外部美术素材只允许开放许可（CC0 / CC-BY / MIT / ISC 等）：图标放 `src/assets/icons/`（game-icons，CC BY 3.0，经 `?raw` 由 `src/ui/icons.ts` 映射为 inline SVG），并在 `THIRD_PARTY_NOTICES.md` 登记作者与许可。
 - `src/ui/ui.ts` 是 DOM 覆盖层界面，通过回调与 `GameScene` 交互；不要在 Phaser 里画 HUD 文字。
 - 数据（职业 / 敌人 / 地图）放 `src/data/*.json`，启动或导入时校验（`classes.ts` / `enemies.ts` / `terrain.parseMap`）。

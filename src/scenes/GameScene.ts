@@ -8,6 +8,7 @@ import {
   isBlockedKind,
   parseMap,
   terrainEffectAt,
+  tileAt,
   type GameMap,
   type RawMap,
 } from "../core/terrain";
@@ -41,7 +42,7 @@ import {
 } from "../core/run";
 import { pickCard, rollCards, type CardDef } from "../core/cards";
 import { rollDamage } from "../core/combat";
-import { BootScene, UNIT_ORIGIN_Y } from "./BootScene";
+import { BootScene, PROP_PILLAR_ORIGIN_Y, UNIT_ORIGIN_Y } from "./BootScene";
 import { Ui } from "../ui/ui";
 import rawMap from "../data/maps/dungeon-hall.json";
 
@@ -262,6 +263,7 @@ export class GameScene extends Phaser.Scene {
     this.flow = new FlowField(this.map);
     this.buildPools();
     this.bakeGround();
+    this.buildProps();
 
     const uiRoot = document.getElementById("ui");
     if (!uiRoot) throw new Error("找不到 #ui 容器");
@@ -446,6 +448,22 @@ export class GameScene extends Phaser.Scene {
       }
     }
     tmp.destroy();
+  }
+
+  /** 地图上的石柱用带高度的立牌表现（参与 x+y 深度排序），地砖仍保留烘焙底座 */
+  private buildProps(): void {
+    for (let ty = 0; ty < this.map.h; ty++) {
+      for (let tx = 0; tx < this.map.w; tx++) {
+        if (tileAt(this.map, tx, ty) !== "pillar") continue;
+        const cx = tx + 0.5;
+        const cy = ty + 0.5;
+        const s = toScreen(cx, cy);
+        this.add
+          .image(s.x, s.y, "prop-pillar")
+          .setOrigin(0.5, PROP_PILLAR_ORIGIN_Y)
+          .setDepth(depthOf(cx, cy));
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ */

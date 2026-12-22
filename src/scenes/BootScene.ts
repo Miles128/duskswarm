@@ -1,8 +1,10 @@
 /**
  * 启动场景：加载外部开放许可素材 + 用 Graphics 程序化生成其余贴图。
  * - 敌人立牌（enemy-*.png）来自 Dungeon Crawl Stone Soup tiles（CC0，见 THIRD_PARTY_NOTICES.md）
- * - 地砖、英雄立牌、特效与兜底敌人贴图由 Graphics 程序化生成
- * 单位贴图统一 64×72 画布，脚底（阴影中心）在 y=62，精灵原点取 (0.5, 62/72)。
+ * - 英雄立牌（hero-*.png）与石柱道具（prop-pillar.png）来自 0x72 · DungeonTileset II（CC0）
+ * - 地砖、特效与兜底立牌由 Graphics 程序化生成
+ * 单位贴图统一 64×72 画布，脚底（阴影中心）在 y=62，精灵原点取 (0.5, 62/72)；
+ * 石柱道具贴图为 64×120，脚底（阴影中心）在 y=104。
  */
 import Phaser from "phaser";
 import { CLASSES, type ClassDef } from "../core/classes";
@@ -11,11 +13,28 @@ import type { TileKind } from "../core/terrain";
 import enemyBruteUrl from "../assets/sprites/enemy-brute.png";
 import enemyRunnerUrl from "../assets/sprites/enemy-runner.png";
 import enemySlimeUrl from "../assets/sprites/enemy-slime.png";
+import heroHunterUrl from "../assets/sprites/hero-hunter.png";
+import heroMageUrl from "../assets/sprites/hero-mage.png";
+import heroPaladinUrl from "../assets/sprites/hero-paladin.png";
+import heroPriestUrl from "../assets/sprites/hero-priest.png";
+import heroRogueUrl from "../assets/sprites/hero-rogue.png";
+import heroWarriorUrl from "../assets/sprites/hero-warrior.png";
+import propPillarUrl from "../assets/sprites/prop-pillar.png";
 
-const ENEMY_TEXTURES: ReadonlyArray<readonly [string, string]> = [
+/** 石柱道具（64×120）脚底原点 */
+export const PROP_PILLAR_ORIGIN_Y = 104 / 120;
+
+const UNIT_TEXTURES: ReadonlyArray<readonly [string, string]> = [
   ["enemy-slime", enemySlimeUrl],
   ["enemy-runner", enemyRunnerUrl],
   ["enemy-brute", enemyBruteUrl],
+  ["hero-warrior", heroWarriorUrl],
+  ["hero-mage", heroMageUrl],
+  ["hero-hunter", heroHunterUrl],
+  ["hero-rogue", heroRogueUrl],
+  ["hero-priest", heroPriestUrl],
+  ["hero-paladin", heroPaladinUrl],
+  ["prop-pillar", propPillarUrl],
 ];
 
 export const TILE_TEX_W = 80;
@@ -445,11 +464,11 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
-    for (const [key, url] of ENEMY_TEXTURES) this.load.image(key, url);
+    for (const [key, url] of UNIT_TEXTURES) this.load.image(key, url);
   }
 
   create(): void {
-    for (const [key] of ENEMY_TEXTURES) {
+    for (const [key] of UNIT_TEXTURES) {
       if (this.textures.exists(key)) {
         this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }

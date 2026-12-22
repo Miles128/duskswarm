@@ -63,7 +63,26 @@
 | `src/assets/sprites/enemy-runner.png` | `mon/animals/hell_hound.png`                       | 小怪「地狱犬」 |
 | `src/assets/sprites/enemy-brute.png`  | `mon/ogre.png`                                     | 小怪「憎恶」   |
 
-## 3. 依赖库
+## 3. 0x72 · 16×16 DungeonTileset II（CC0 1.0）
+
+- 作者：Robert Norenberg（0x72）
+- 原始发布：<https://0x72.itch.io/dungeontileset-ii>（作者声明可自由使用、修改与商用，无需署名）
+- 获取来源（GitHub 镜像）：<https://github.com/Tiddybub/2d-assets/tree/main/fantasy/0x72-dungeon-tileset-ii>（`frames/` 逐帧文件）
+- 许可：CC0 1.0 Universal（<https://creativecommons.org/publicdomain/zero/1.0/>）
+- 修改：石柱裁去透明边后按最近邻放大；角色按最近邻放大（常规角色 2 倍、天使 3 倍），叠加程序化脚底阴影与职业色脚环（角色）/ 脚底阴影（石柱）；统一为 64×72（角色）与 64×120（石柱）立牌。
+- 文件位置：`src/assets/sprites/`
+
+| 本项目文件         | 原始帧                       | 用途                 |
+| ------------------ | ---------------------------- | -------------------- |
+| `hero-warrior.png` | `dwarf_m_idle_anim_f0.png`   | 战士立牌             |
+| `hero-mage.png`    | `wizzard_m_idle_anim_f0.png` | 法师立牌             |
+| `hero-hunter.png`  | `elf_m_idle_anim_f0.png`     | 猎人立牌             |
+| `hero-rogue.png`   | `doc_idle_anim_f0.png`       | 潜行者立牌           |
+| `hero-priest.png`  | `angel_idle_anim_f0.png`     | 牧师立牌             |
+| `hero-paladin.png` | `knight_m_idle_anim_f0.png`  | 圣骑士立牌           |
+| `prop-pillar.png`  | `column.png`                 | 地图「石柱」立牌道具 |
+
+## 4. 依赖库
 
 | 库                                                | 许可 | 用途             |
 | ------------------------------------------------- | ---- | ---------------- |
