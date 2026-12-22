@@ -32,7 +32,11 @@ npm run format:check # 格式门禁
 - **3 种小怪**（骷髅兵、地狱犬、憎恶）与随时间加速的刷怪节奏（间隔缩短、批量增加、血量与伤害成长、40 秒后出现重型怪）。
 - **冲刺**（短暂无敌 + 冷却）、**暂停**（Esc / P / 按钮）、**死亡结算与重开**、切后台自动暂停。
 - **操作**：WASD / 方向键（屏幕方向自动映射到等距世界）、空格冲刺、Q / E 大招、数字键 1/2/3 选卡、Esc 暂停；支持鼠标 / 触屏按住画布拖出虚拟摇杆。
-- **抽象美术**：全部贴图由 `BootScene` 用 Graphics 运行时生成（零外部美术资源）。
+- **美术与图标**：
+  - 地砖、英雄立牌、特效与兜底贴图由 `BootScene` 用 Graphics 运行时生成
+  - 敌人立牌（骷髅兵 / 地狱犬 / 憎恶）使用 Dungeon Crawl Stone Soup tiles（CC0，`src/assets/sprites/`）
+  - 职业 / 技能 / 终结技 / 大招 / 卡牌 / 冲刺图标使用 game-icons.net（CC BY 3.0，`src/assets/icons/`，已改色为 currentColor）
+  - 全部外部素材的来源、作者与许可记录在 `THIRD_PARTY_NOTICES.md`
 
 尚未实现（后续阶段）：
 
@@ -74,12 +78,18 @@ src/
   scenes/
     BootScene.ts          Graphics 生成全部贴图（图块 / 职业 / 怪物 / 特效）
     GameScene.ts          等距渲染、战斗编排、输入、spawn、掉落、升级、特效、HUD 同步
-  ui/ui.ts                DOM 界面（开始页、HUD、升级选卡、暂停、结算、虚拟摇杆）
+  ui/
+    ui.ts                  DOM 界面（开始页、HUD、升级选卡、暂停、结算、虚拟摇杆）
+    icons.ts               图标 raw SVG 导入与映射（职业 / 技能 / 卡牌 / 冲刺）
+  assets/
+    icons/*.svg            38 个 game-icons 图标（CC BY 3.0，已处理）
+    sprites/enemy-*.png    3 个 DCSS 敌人立牌（CC0，已合成阴影）
   data/
     classes.json          6 职业数据
     enemies.json          小怪数据
     maps/dungeon-hall.json 地牢大厅地图（32×32）
 docs/PRD.md               产品需求文档 v1.0
+THIRD_PARTY_NOTICES.md    第三方素材与许可声明
 ```
 
 ## 验收

@@ -112,6 +112,22 @@ body {
   color: var(--muted);
 }
 
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  line-height: 0;
+  flex: none;
+}
+
+.icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* ------------------------------------------------------------------ */
 /* 开始页                                                               */
 /* ------------------------------------------------------------------ */
@@ -194,9 +210,14 @@ body {
   justify-content: center;
   font-weight: 700;
   font-size: 18px;
-  color: #0f1016;
+  color: #101018;
   flex: none;
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+}
+
+.class-sigil .icon {
+  width: 23px;
+  height: 23px;
 }
 
 .class-name {
@@ -224,6 +245,28 @@ body {
 }
 
 .class-lines div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.class-lines .line-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--gold);
+  opacity: 0.9;
+}
+
+.class-lines .line-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.class-lines .line-text {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -347,10 +390,24 @@ body {
 }
 
 .hud-class-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0d0e15;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+}
+
+.hud-class-dot .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.hud-class-row .hud-class-name {
+  font-size: 14px;
 }
 
 .hud-class-name {
@@ -609,9 +666,23 @@ body {
 }
 
 .ability-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
   font-size: 18px;
   font-weight: 700;
   line-height: 1;
+}
+
+.ability-icon .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.ability-btn.dash .ability-icon .icon {
+  width: 20px;
+  height: 20px;
 }
 
 .ability-label {
@@ -739,10 +810,37 @@ body {
   border: 1px solid var(--line-soft);
 }
 
+.pick-card .pick-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
 .pick-card .pick-rarity {
   font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--gold);
+}
+
+.pick-card .pick-icon {
+  width: 34px;
+  height: 34px;
+  color: var(--gold);
+}
+
+.pick-card .pick-icon .icon {
+  width: 34px;
+  height: 34px;
+}
+
+.pick-card.rarity-rare .pick-icon {
+  color: #b8a6ff;
+}
+
+.pick-card.rarity-heal .pick-icon {
+  color: #7ee0ae;
 }
 
 .pick-card.rarity-rare {
@@ -941,6 +1039,20 @@ body {
     align-self: center;
     font-size: 14px;
     padding: 6px 9px;
+  }
+
+  .pick-card .pick-top {
+    grid-column: 2;
+  }
+
+  .pick-card .pick-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .pick-card .pick-icon .icon {
+    width: 28px;
+    height: 28px;
   }
 
   .pick-card .pick-desc {

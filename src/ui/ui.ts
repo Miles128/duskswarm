@@ -4,6 +4,15 @@
  */
 import { CLASSES, type ClassDef, type ClassId } from "../core/classes";
 import type { CardDef } from "../core/cards";
+import {
+  CARD_ICON,
+  CLASS_ICON,
+  DASH_ICON,
+  FINISHER_ICON,
+  START_SKILL_ICON,
+  ULT_ICON,
+  icon,
+} from "./icons";
 
 export interface UiCallbacks {
   onStart(classId: ClassId): void;
@@ -216,12 +225,12 @@ export class Ui {
 
         <div class="hud-bottom">
           <button class="ability-btn dash" id="hud-dash" type="button" title="冲刺（空格）">
-            <span class="ability-icon">冲</span>
+            <span class="ability-icon" id="hud-dash-icon">${icon(DASH_ICON)}</span>
             <span class="ability-label">空格</span>
             <span class="ability-cd" id="hud-dash-cd"></span>
           </button>
           <button class="ability-btn ult" id="hud-ult" type="button" title="大招（Q）">
-            <span class="ability-icon" id="hud-ult-icon">技</span>
+            <span class="ability-icon" id="hud-ult-icon">${icon(ULT_ICON.warrior)}</span>
             <span class="ability-label" id="hud-ult-label">大招</span>
             <span class="ability-cd" id="hud-ult-cd"></span>
           </button>
@@ -347,16 +356,16 @@ export class Ui {
       (c) => `
       <button class="class-card${c.id === this.selectedClass ? " selected" : ""}" data-class="${c.id}" type="button">
         <div class="class-head">
-          <span class="class-sigil" style="background:${c.color}">${esc(c.glyph)}</span>
+          <span class="class-sigil" style="background:${c.color}">${icon(CLASS_ICON[c.id])}</span>
           <div>
             <div class="class-name">${esc(c.name)}</div>
             <div class="class-role">${esc(c.role)}</div>
           </div>
         </div>
         <div class="class-lines">
-          <div><b>${esc(c.startSkill.name)}</b>：${esc(c.startSkill.desc)}</div>
-          <div><b>${esc(c.resource.name)}</b> → ${esc(c.resource.finisherName)}</div>
-          <div><b>${esc(c.ultimate.name)}</b>：${esc(c.ultimate.desc)}</div>
+          <div><span class="line-icon">${icon(START_SKILL_ICON[c.id])}</span><span class="line-text"><b>${esc(c.startSkill.name)}</b>：${esc(c.startSkill.desc)}</span></div>
+          <div><span class="line-icon">${icon(FINISHER_ICON[c.id])}</span><span class="line-text"><b>${esc(c.resource.name)}</b> → ${esc(c.resource.finisherName)}</span></div>
+          <div><span class="line-icon">${icon(ULT_ICON[c.id])}</span><span class="line-text"><b>${esc(c.ultimate.name)}</b>：${esc(c.ultimate.desc)}</span></div>
         </div>
       </button>`,
     ).join("");
@@ -411,6 +420,12 @@ export class Ui {
   updateHud(d: HudData): void {
     const c = d.classDef;
     this.hudClassDot.style.background = c.color;
+    if (this.hudClassDot.dataset.cls !== c.id) {
+      this.hudClassDot.dataset.cls = c.id;
+      this.hudClassDot.innerHTML = icon(CLASS_ICON[c.id]);
+      this.hudUltIcon.innerHTML = icon(ULT_ICON[c.id]);
+      this.hudUltLabel.textContent = c.ultimate.name;
+    }
     this.hudClassName.textContent = c.name;
     this.hudClassRole.textContent = c.role;
     this.hudLevel.textContent = `Lv.${d.level}`;
@@ -448,8 +463,6 @@ export class Ui {
     this.hudTerrain.classList.toggle("on", d.terrainText.length > 0);
 
     const ultReady = d.ultCooldown <= 0;
-    this.hudUltIcon.textContent = c.glyph;
-    this.hudUltLabel.textContent = c.ultimate.name;
     this.hudUlt.classList.toggle("ready", ultReady);
     this.hudUlt.classList.toggle("cooling", !ultReady || d.ultActive);
     if (ultReady) {
@@ -484,7 +497,10 @@ export class Ui {
         return `
         <button class="pick-card rarity-${card.rarity}" data-card-index="${i}" type="button">
           <span class="pick-key">${i + 1}</span>
-          <span class="pick-rarity">${RARITY_LABEL[card.rarity] ?? "普通"}</span>
+          <span class="pick-top">
+            <span class="pick-rarity">${RARITY_LABEL[card.rarity] ?? "普通"}</span>
+            <span class="pick-icon">${icon(CARD_ICON[card.id] ?? "")}</span>
+          </span>
           <span class="pick-name">${esc(card.name)}</span>
           <span class="pick-desc">${esc(card.desc)}</span>
           <span class="pick-stack">${stackText}</span>
