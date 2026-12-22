@@ -102,6 +102,7 @@ src/
     maps/dungeon-hall.json 地牢大厅地图（48×48）
 docs/PRD.md               产品需求文档 v1.0
 THIRD_PARTY_NOTICES.md    第三方素材与许可声明
+REFERENCES.md             可用美术资源与参考项目清单
 ```
 
 ## 验收
@@ -110,4 +111,4 @@ THIRD_PARTY_NOTICES.md    第三方素材与许可声明
 - 默认不开浏览器做验收：逻辑（投影、碰撞、流场、地形、职业资源、抽卡、刷怪、经验）全部由 Vitest 纯逻辑测试覆盖；只有镜头、打击感等必须人工试玩确认。
 - 调试入口：浏览器控制台 `window.__DUSKSWARM__` 为 Phaser.Game 实例。
 
-更多设计细节见 [docs/PRD.md](docs/PRD.md)。
+更多设计细节见 [docs/PRD.md](docs/PRD.md)；可用素材、参考项目与许可说明见 [REFERENCES.md](REFERENCES.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
