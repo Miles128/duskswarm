@@ -4,8 +4,9 @@
 import type { RunState } from "./run";
 import { heal, recalcMaxHp } from "./run";
 import type { Rng } from "./rng";
+import { learnSkill, learnableSkillsOf, skillCardId } from "./skills";
 
-export type CardRarity = "common" | "rare" | "heal";
+export type CardRarity = "common" | "rare" | "heal" | "skill";
 
 export interface CardDef {
   id: string;
@@ -134,7 +135,7 @@ export const CARDS: readonly CardDef[] = [
   {
     id: "wind",
     name: "疾风",
-    desc: "冲刺与大招冷却 -12%",
+    desc: "冲刺、大招与新技能冷却 -12%",
     weight: 6,
     maxStacks: 4,
     rarity: "common",
@@ -168,8 +169,26 @@ export const CARDS: readonly CardDef[] = [
 
 const BY_ID = new Map<string, CardDef>(CARDS.map((c) => [c.id, c]));
 
+/** 当前职业尚未学习的可学习技能卡（每学会一个就从池中移除） */
+export function skillCardsFor(run: RunState): CardDef[] {
+  return learnableSkillsOf(run.classDef.id)
+    .filter((s) => !run.learnedSkills.includes(s.id))
+    .map((s) => ({
+      id: skillCardId(s.id),
+      name: s.name,
+      desc: s.desc,
+      weight: 11,
+      maxStacks: 1,
+      rarity: "skill" as const,
+      apply: (r: RunState) => learnSkill(r, s.id),
+    }));
+}
+
 export function eligibleCards(run: RunState): CardDef[] {
-  return CARDS.filter((c) => (run.cardStacks[c.id] ?? 0) < c.maxStacks);
+  return [
+    ...CARDS.filter((c) => (run.cardStacks[c.id] ?? 0) < c.maxStacks),
+    ...skillCardsFor(run),
+  ];
 }
 
 /** 按权重不放回抽取 count 张卡 */
@@ -196,7 +215,8 @@ export function rollCards(run: RunState, rng: Rng, count = 3): CardDef[] {
 
 /** 选取一张卡并应用；非法 / 已满层时抛错 */
 export function pickCard(run: RunState, cardId: string): CardDef {
-  const def = BY_ID.get(cardId);
+  const def =
+    BY_ID.get(cardId) ?? skillCardsFor(run).find((c) => c.id === cardId);
   if (!def) throw new Error(`未知卡牌：${cardId}`);
   const stacks = run.cardStacks[cardId] ?? 0;
   if (stacks >= def.maxStacks) throw new Error(`卡牌已达上限：${cardId}`);

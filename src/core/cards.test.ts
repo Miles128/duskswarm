@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CARDS, eligibleCards, pickCard, rollCards } from "./cards";
+import {
+  CARDS,
+  eligibleCards,
+  pickCard,
+  rollCards,
+  skillCardsFor,
+} from "./cards";
 import { Rng } from "./rng";
 import { createRun } from "./run";
 
@@ -89,10 +95,11 @@ describe("升级卡牌", () => {
   it("池子不足 3 张时返回剩余全部", () => {
     const run = createRun("warrior");
     const nonHeal = CARDS.filter((c) => c.id !== "heal");
-    // 先把除疗伤外的所有卡抽满
+    // 先把除疗伤外的所有静态卡抽满，并学会该职业的新技能卡
     for (const c of nonHeal) {
       for (let i = 0; i < c.maxStacks; i++) pickCard(run, c.id);
     }
+    for (const c of skillCardsFor(run)) pickCard(run, c.id);
     const cards = rollCards(run, new Rng(1), 3);
     expect(cards.map((c) => c.id)).toEqual(["heal"]);
   });

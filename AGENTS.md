@@ -36,6 +36,9 @@ npm run format:check # 格式门禁
 - 粒子特效统一走 `src/scenes/particles.ts` 的 `ParticleFx`（7 种预设，每种预设复用一个 `ParticleEmitter`，不要每次施法新建）。用世界坐标调用 `pf.burst(preset, color, wx, wy, count, { z, angle, spread })` / `pf.emit(...)`；`ParticleFx` 内部负责投影到屏幕坐标。方向角以屏幕度为单位（0 = 向右，顺时针）；修改方向直接改 `emitter.ops.angle.start/end`，不要用 `setEmitterAngle({min,max})`（对区间 op 无效）。每种预设已有 `maxParticles` 上限，新增爆发效果时注意控制粒子数量。
 - 初始技能历史模板：`GameScene` 内按 `classDef.startSkill.kind`（`cone` / `strike` / `projectile`）与职业 id 分支；新增职业时同步 `CLASSES` 数据、`BootScene.drawHero` 轮廓与对应资源逻辑。
 - 单局状态集中在 `RunState`（`src/core/run.ts`）；重开通过 `GameScene.startRun()` 重建并清空对象池。
+- 可学习技能：数据在 `src/data/skills.json`，校验/查询/学习在 `src/core/skills.ts`（每职业 2 个，共 12 个）。`GameScene.tryCastLearnable` 支持 `projectile` / `nova` / `dash` / `shield` 四种效果（`cone` / `strike` 仅初始技能使用）；持续伤害走 `EnemyEntity.dotDps/dotTimer`，减速复用 `slowMul/slowTimer`。新增技能必须同时补：`skills.json`、同名图标 `src/assets/icons/skill-<id>.svg`（登记 THIRD_PARTY_NOTICES）、`src/ui/icons.ts` 的 `SKILL_ICON`；开始页与 HUD 技能栏会自动读取。
+- 冷却：初始技能冷却在 `classes.json`（1.1–2.2 秒），新技能冷却在 `skills.json`（≥ 2 秒）；`skillCooldownTotal(run, def)` 乘以 `run.modifiers.cooldownMul`（「疾风」卡同时影响冲刺 / 大招 / 新技能）。新技能卡由 `cards.ts` 的 `skillCardsFor(run)` 动态生成，`eligibleCards` / `pickCard` / `rollCards` 已合并静态卡与未学技能卡。
+- 地图尺寸：`GameScene.setupView(map)` 按 `map.w/map.h` 推导地面尺寸（`GROUND_W = (w+h)*K`、`GROUND_H = (w+h)*K/2`、`OFF_X = h*K`），不要写死常量；当前 `dungeon-hall.json` 为 48×48（烘焙 RT 3840×1920）。改动地图后 `data.test.ts` 会校验边界、出生点安全与全图连通性。
 - 样式只写在 `src/style.css`（当前未拆分）；系统字体栈，不改外部字体。
 
 ## 常见坑

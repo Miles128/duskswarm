@@ -33,6 +33,11 @@ import {
 import { getEnemy, type EnemyDef, type EnemyKindId } from "../core/enemies";
 import { pickEnemyKind, spawnTuning } from "../core/spawn";
 import {
+  getLearnableSkill,
+  skillCooldownTotal,
+  type LearnableSkillDef,
+} from "../core/skills";
+import {
   DASH_COOLDOWN,
   PRIEST_RESOURCE_INTERVAL,
   addXp,
@@ -57,9 +62,17 @@ import rawMap from "../data/maps/dungeon-hall.json";
 /* 常量                                                                 */
 /* ------------------------------------------------------------------ */
 
-const GROUND_W = 64 * ISO_K; // 2560
-const GROUND_H = 32 * ISO_K; // 1280
-const OFF_X = 32 * ISO_K; // 1280
+// 地面烘焙尺寸随地图大小推导：宽 = (w + h) * K，高 = (w + h) * K / 2，横向偏移 = h * K
+let GROUND_W = 0;
+let GROUND_H = 0;
+let OFF_X = 0;
+
+function setupView(map: GameMap): void {
+  const span = (map.w + map.h) * ISO_K;
+  GROUND_W = span;
+  GROUND_H = span / 2;
+  OFF_X = map.h * ISO_K;
+}
 
 const MAX_ENEMIES = 260;
 const MAX_BULLETS = 140;
@@ -131,6 +144,9 @@ interface EnemyEntity {
   hitFlash: number;
   slowTimer: number;
   slowMul: number;
+  /** 持续伤害剩余时间与每秒伤害 */
+  dotTimer: number;
+  dotDps: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -148,6 +164,10 @@ interface BulletEntity {
   critBonus: number;
   gainFocus: boolean;
   trailTimer: number;
+  slow: number;
+  slowDur: number;
+  dotDps: number;
+  dotDur: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -284,6 +304,7 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     this.map = parseMap(rawMap as unknown as RawMap);
+    setupView(this.map);
     this.flow = new FlowField(this.map);
     this.buildPools();
     this.bakeGround();
@@ -363,6 +384,8 @@ export class GameScene extends Phaser.Scene {
         hitFlash: 0,
         slowTimer: 0,
         slowMul: 1,
+        dotTimer: 0,
+        dotDps: 0,
         sprite: null,
       });
     }
@@ -381,6 +404,10 @@ export class GameScene extends Phaser.Scene {
         critBonus: 0,
         gainFocus: false,
         trailTimer: 0,
+        slow: 0,
+        slowDur: 0,
+        dotDps: 0,
+        dotDur: 0,
         sprite: null,
       });
     }
@@ -986,11 +1013,187 @@ export class GameScene extends Phaser.Scene {
     const run = this.run;
     if (!run) return;
     this.attackTimer -= dt;
-    if (this.attackTimer > 0) return;
-    const cast = this.tryAttack();
-    this.attackTimer = cast
-      ? attackIntervalOf(run, run.classDef.startSkill)
-      : 0;
+    if (this.attackTimer <= 0) {
+      const cast = this.tryAttack();
+      this.attackTimer = cast
+        ? attackIntervalOf(run, run.classDef.startSkill)
+        : 0;
+    }
+    // 可学习技能：各自独立冷却，冷却结束后在满足条件时自动施放
+    for (const skillId of run.learnedSkills) {
+      const remaining = run.skillCooldowns[skillId] ?? 0;
+      if (remaining > 0) {
+        run.skillCooldowns[skillId] = Math.max(0, remaining - dt);
+        continue;
+      }
+      const def = getLearnableSkill(skillId);
+      if (!def) continue;
+      if (this.tryCastLearnable(def)) {
+        run.skillCooldowns[skillId] = skillCooldownTotal(run, def);
+      }
+    }
+  }
+
+  private tryCastLearnable(def: LearnableSkillDef): boolean {
+    const run = this.run;
+    if (!run) return false;
+    const p = this.player;
+    const area = run.modifiers.areaMul;
+    const col = colorNum(run.classDef.color);
+    const base = skillBaseDamage(run, def);
+    const critBonus = (def.critBonus ?? 0) + ultCritBonus(run);
+    const dotDps =
+      (def.dotDps ?? 0) * run.modifiers.damageMul * run.modifiers.skillDmgMul;
+
+    switch (def.kind) {
+      case "projectile": {
+        const target = this.nearestEnemy(p.x, p.y, def.range * area + 0.6);
+        if (!target) return false;
+        const dx = target.x - p.x;
+        const dy = target.y - p.y;
+        const baseAngle = Math.atan2(dy, dx);
+        this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
+        const count = def.count ?? 1;
+        const spreadRad = ((def.spread ?? 0) * Math.PI) / 180;
+        const start = baseAngle - spreadRad / 2;
+        for (let i = 0; i < count; i++) {
+          const ang =
+            count === 1 ? baseAngle : start + (spreadRad * i) / (count - 1);
+          this.spawnBullet(
+            p.x + Math.cos(ang) * 0.45,
+            p.y + Math.sin(ang) * 0.45,
+            ang,
+            def.projSpeed,
+            base,
+            def.projRadius,
+            def.aoeRadius * area,
+            col,
+            critBonus,
+            false,
+            2.2,
+            def.slow ?? 0,
+            def.slowDur ?? 0,
+            dotDps,
+            def.dotDur ?? 0,
+          );
+        }
+        const sAngle = this.screenAngle(
+          Math.cos(baseAngle),
+          Math.sin(baseAngle),
+        );
+        this.pf.burst(
+          "spark",
+          col,
+          p.x + this.facing.x * 0.45,
+          p.y + this.facing.y * 0.45,
+          count > 1 ? 8 : 4,
+          { z: 0.55, angle: sAngle, spread: count > 1 ? 70 : 25 },
+        );
+        return true;
+      }
+      case "nova": {
+        const radius = def.aoeRadius * area;
+        const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
+        let hits = 0;
+        for (const e of this.enemies) {
+          if (!e.active) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) > radius + e.radius) continue;
+          this.damageEnemy(e, roll.amount, roll.crit, true);
+          this.applySlow(e, def.slow ?? 0, def.slowDur ?? 0);
+          hits++;
+        }
+        let shielded = false;
+        if ((def.shieldPct ?? 0) > 0) {
+          const gain = run.maxHp * (def.shieldPct ?? 0);
+          run.shield = Math.min(run.maxHp * 0.6, run.shield + gain);
+          run.shieldTimer = Math.max(run.shieldTimer, def.duration ?? 4);
+          shielded = true;
+        }
+        if (hits === 0 && !shielded) return false;
+        const isIce = (def.slow ?? 0) > 0 && run.classDef.id === "mage";
+        this.spawnRing(p.x, p.y, col, radius, 0.3, 0.8);
+        this.spawnBurst(p.x, p.y, col, 0.35, radius, 0.24, 0.75);
+        this.pf.burst(
+          isIce ? "ice" : "spark",
+          isIce ? FX_COLOR.ice : col,
+          p.x,
+          p.y,
+          isIce ? 14 : 12,
+          { z: 0.35 },
+        );
+        if (isIce)
+          this.pf.burst("shard", FX_COLOR.frost, p.x, p.y, 5, { z: 0.3 });
+        if (shielded)
+          this.pf.burst("heal", FX_COLOR.holy, p.x, p.y, 8, { z: 0.3 });
+        this.cameras.main.shake(60, 0.0035);
+        return true;
+      }
+      case "dash": {
+        const target = this.nearestEnemy(p.x, p.y, def.range + 0.6);
+        if (!target) return false;
+        const dx = target.x - p.x;
+        const dy = target.y - p.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        this.facing = { x: ux, y: uy };
+        const maxDist = Math.min(def.distance ?? 4, Math.max(0, len - 0.7));
+        const steps = Math.max(1, Math.ceil(maxDist / 0.25));
+        this.pf.burst("smoke", col, p.x, p.y, 6, { z: 0.2 });
+        for (let i = 0; i < steps && maxDist > 0; i++) {
+          const res = moveWithCollision(
+            this.map,
+            p,
+            ux * (maxDist / steps),
+            uy * (maxDist / steps),
+          );
+          if (res.hitX && res.hitY) break;
+        }
+        this.pf.burst("spark", col, p.x, p.y, 10, { z: 0.35 });
+        const radius = (def.aoeRadius ?? 0) * area;
+        if (radius > 0) {
+          const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
+          for (const e of this.enemies) {
+            if (
+              e.active &&
+              Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius
+            ) {
+              this.damageEnemy(e, roll.amount, roll.crit, true);
+            }
+          }
+          this.spawnRing(p.x, p.y, col, radius, 0.28, 0.8);
+          this.spawnBurst(p.x, p.y, col, 0.4, radius, 0.2, 0.75);
+        }
+        this.cameras.main.shake(70, 0.004);
+        return true;
+      }
+      case "shield": {
+        if (run.shield > 0.5) return false;
+        run.shield = Math.min(
+          run.maxHp * 0.6,
+          run.shield + run.maxHp * (def.shieldPct ?? 0.15),
+        );
+        run.shieldTimer = Math.max(run.shieldTimer, def.duration ?? 5);
+        this.spawnRing(p.x, p.y, col, 1.8, 0.3, 0.8);
+        this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.35 });
+        this.pf.burst("ember", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  private applySlow(e: EnemyEntity, slow: number, slowDur: number): void {
+    if (!e.active || slow <= 0 || slowDur <= 0) return;
+    e.slowTimer = Math.max(e.slowTimer, slowDur);
+    e.slowMul = Math.min(e.slowMul, slow);
+  }
+
+  private applyDot(e: EnemyEntity, dps: number, dur: number): void {
+    if (!e.active || dps <= 0 || dur <= 0) return;
+    e.dotDps = Math.max(e.dotDps, dps);
+    e.dotTimer = Math.max(e.dotTimer, dur);
   }
 
   private updateSpawning(dt: number): void {
@@ -1225,6 +1428,10 @@ export class GameScene extends Phaser.Scene {
     critBonus: number,
     gainFocus: boolean,
     life: number,
+    slow = 0,
+    slowDur = 0,
+    dotDps = 0,
+    dotDur = 0,
   ): void {
     const slot = this.bullets.find((b) => !b.active);
     if (!slot) return;
@@ -1241,6 +1448,10 @@ export class GameScene extends Phaser.Scene {
     slot.critBonus = critBonus;
     slot.gainFocus = gainFocus;
     slot.trailTimer = 0;
+    slot.slow = slow;
+    slot.slowDur = slowDur;
+    slot.dotDps = dotDps;
+    slot.dotDur = dotDur;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add.image(0, 0, "fx-bullet").setOrigin(0.5, 0.5);
@@ -1346,7 +1557,7 @@ export class GameScene extends Phaser.Scene {
       }
       case "rogue": {
         const target = this.nearestEnemy(p.x, p.y, 3.6 * area + 0.6);
-        const base = skillBaseDamage(run, skill) * 4.2;
+        const base = skillBaseDamage(run, skill) * 5.0;
         if (target) {
           const roll = rollDamage(base, run.modifiers, run.rng, 0, true);
           const tx = target.x;
@@ -1446,6 +1657,8 @@ export class GameScene extends Phaser.Scene {
     slot.hitFlash = 0;
     slot.slowTimer = 0;
     slot.slowMul = 1;
+    slot.dotTimer = 0;
+    slot.dotDps = 0;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add
@@ -1484,6 +1697,14 @@ export class GameScene extends Phaser.Scene {
       if (e.slowTimer > 0) {
         e.slowTimer -= dt;
         if (e.slowTimer <= 0) e.slowMul = 1;
+      }
+      if (e.dotTimer > 0) {
+        e.dotTimer -= dt;
+        e.hp -= e.dotDps * dt;
+        if (e.hp <= 0) {
+          this.killEnemy(e);
+          continue;
+        }
       }
 
       this.flow.directionAt(e.x, e.y, this.tmpDir);
@@ -1580,6 +1801,10 @@ export class GameScene extends Phaser.Scene {
             b.baseDamage,
             b.color,
             b.critBonus,
+            b.slow,
+            b.slowDur,
+            b.dotDps,
+            b.dotDur,
           );
         }
         this.deactivateBullet(b);
@@ -1600,14 +1825,20 @@ export class GameScene extends Phaser.Scene {
             b.baseDamage,
             b.color,
             b.critBonus,
+            b.slow,
+            b.slowDur,
+            b.dotDps,
+            b.dotDur,
           );
         } else {
           const roll = rollDamage(b.baseDamage, mods, run.rng, b.critBonus);
           this.damageEnemy(e, roll.amount, roll.crit, true);
+          this.applySlow(e, b.slow, b.slowDur);
+          this.applyDot(e, b.dotDps, b.dotDur);
           this.spawnBurst(b.x, b.y, b.color, 0.18, 0.7, 0.15, 0.5);
           this.pf.burst("spark", b.color, b.x, b.y, 3, { z: 0.55 });
           if (b.gainFocus && run.classDef.id === "hunter")
-            this.gainClassResource(12);
+            this.gainClassResource(22);
         }
         hit = true;
         break;
@@ -1635,6 +1866,10 @@ export class GameScene extends Phaser.Scene {
     baseDamage: number,
     color: number,
     critBonus: number,
+    slow = 0,
+    slowDur = 0,
+    dotDps = 0,
+    dotDur = 0,
   ): void {
     const run = this.run;
     if (!run) return;
@@ -1643,6 +1878,8 @@ export class GameScene extends Phaser.Scene {
       if (!e.active) continue;
       if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
         this.damageEnemy(e, roll.amount, roll.crit, true);
+        this.applySlow(e, slow, slowDur);
+        this.applyDot(e, dotDps, dotDur);
       }
     }
     const big = radius > 2.2;
@@ -2130,6 +2367,15 @@ export class GameScene extends Phaser.Scene {
       dashCooldown: run.dashCooldown,
       dashCooldownMax: DASH_COOLDOWN * run.modifiers.cooldownMul,
       terrainText,
+      learnedSkills: run.learnedSkills.map((id) => {
+        const d = getLearnableSkill(id);
+        return {
+          id,
+          name: d?.name ?? id,
+          remaining: run.skillCooldowns[id] ?? 0,
+          total: d ? skillCooldownTotal(run, d) : 1,
+        };
+      }),
     });
   }
 }

@@ -2,7 +2,8 @@ import classesJson from "../data/classes.json";
 
 export type ClassId =
   "warrior" | "mage" | "hunter" | "rogue" | "priest" | "paladin";
-export type SkillKind = "cone" | "strike" | "projectile";
+export type SkillKind =
+  "cone" | "strike" | "projectile" | "nova" | "dash" | "shield";
 
 export interface SkillDef {
   kind: SkillKind;
@@ -16,6 +17,24 @@ export interface SkillDef {
   projRadius: number;
   aoeRadius: number;
   critBonus?: number;
+  /** 减速倍率（0.4 = 移速降 40%），0 / 省略表示不减速 */
+  slow?: number;
+  /** 减速持续时间（秒） */
+  slowDur?: number;
+  /** 持续伤害：每秒伤害（基础值，受增伤修饰器影响） */
+  dotDps?: number;
+  /** 持续伤害持续时间（秒） */
+  dotDur?: number;
+  /** 弹道数量（乱射等扇形齐射） */
+  count?: number;
+  /** 扇形总角度（度） */
+  spread?: number;
+  /** 冲锋 / 瞬步最大距离（格） */
+  distance?: number;
+  /** 护盾 / 增益持续时间（秒） */
+  duration?: number;
+  /** 护盾量：最大生命百分比（0.15 = 15%） */
+  shieldPct?: number;
 }
 
 export interface ResourceDef {

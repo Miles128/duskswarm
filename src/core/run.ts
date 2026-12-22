@@ -64,6 +64,10 @@ export interface RunState {
   modifiers: Modifiers;
   cardStacks: Record<string, number>;
   pendingLevelUps: number;
+  /** 已学会的可学习技能 id（每职业最多 2 个） */
+  learnedSkills: string[];
+  /** 可学习技能的剩余冷却（秒），键为技能 id */
+  skillCooldowns: Record<string, number>;
   /** 冲刺冷却（秒）；dashCdMax 由 modifiers.cooldownMul 推导 */
   dashCooldown: number;
   /** 冲刺无敌 / 受击保护剩余秒数 */
@@ -109,6 +113,8 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     modifiers,
     cardStacks: {},
     pendingLevelUps: 0,
+    learnedSkills: [],
+    skillCooldowns: {},
     dashCooldown: 0,
     invuln: 0,
     ultCooldown: 0,

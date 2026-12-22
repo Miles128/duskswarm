@@ -5,14 +5,16 @@
 import { CLASSES, type ClassDef, type ClassId } from "../core/classes";
 import type { CardDef } from "../core/cards";
 import {
-  CARD_ICON,
   CLASS_ICON,
   DASH_ICON,
   FINISHER_ICON,
+  SKILL_ICON,
   START_SKILL_ICON,
   ULT_ICON,
+  cardIconSvg,
   icon,
 } from "./icons";
+import { learnableSkillsOf } from "../core/skills";
 
 export interface UiCallbacks {
   onStart(classId: ClassId): void;
@@ -43,6 +45,13 @@ export interface HudData {
   dashCooldown: number;
   dashCooldownMax: number;
   terrainText: string;
+  /** 已学会的可学习技能及剩余冷却 */
+  learnedSkills: Array<{
+    id: string;
+    name: string;
+    remaining: number;
+    total: number;
+  }>;
 }
 
 export interface GameOverData {
@@ -57,6 +66,7 @@ const RARITY_LABEL: Record<string, string> = {
   common: "普通",
   rare: "稀有",
   heal: "恢复",
+  skill: "新技能",
 };
 
 function formatTime(seconds: number): string {
@@ -115,6 +125,12 @@ export class Ui {
   private readonly hudUltLabel: HTMLElement;
   private readonly hudDash: HTMLButtonElement;
   private readonly hudDashCd: HTMLElement;
+  private readonly hudSkillsEl: HTMLElement;
+  private skillKey = "";
+  private readonly skillEls = new Map<
+    string,
+    { root: HTMLElement; cd: HTMLElement }
+  >();
   private readonly levelupTitle: HTMLElement;
   private readonly levelupSub: HTMLElement;
   private readonly cardRow: HTMLElement;
@@ -165,6 +181,7 @@ export class Ui {
     this.hudUltIcon = $("#hud-ult-icon", this.hudEl);
     this.hudUltLabel = $("#hud-ult-label", this.hudEl);
     this.hudDashCd = $("#hud-dash-cd", this.hudEl);
+    this.hudSkillsEl = $("#hud-skills", this.hudEl);
 
     this.levelupTitle = $("#levelup-title", this.levelupEl);
     this.levelupSub = $("#levelup-sub", this.levelupEl);
@@ -229,6 +246,7 @@ export class Ui {
             <span class="ability-label">空格</span>
             <span class="ability-cd" id="hud-dash-cd"></span>
           </button>
+          <div class="skill-slots" id="hud-skills"></div>
           <button class="ability-btn ult" id="hud-ult" type="button" title="大招（Q）">
             <span class="ability-icon" id="hud-ult-icon">${icon(ULT_ICON.warrior)}</span>
             <span class="ability-label" id="hud-ult-label">大招</span>
@@ -352,8 +370,13 @@ export class Ui {
   }
 
   private renderClassCards(): void {
-    this.classGrid.innerHTML = CLASSES.map(
-      (c) => `
+    this.classGrid.innerHTML = CLASSES.map((c) => {
+      const learnables = learnableSkillsOf(c.id);
+      const learnText = learnables.map((sk) => sk.name).join("、");
+      const learnIcon = learnables[0]
+        ? (SKILL_ICON[learnables[0].id] ?? "")
+        : "";
+      return `
       <button class="class-card${c.id === this.selectedClass ? " selected" : ""}" data-class="${c.id}" type="button">
         <div class="class-head">
           <span class="class-sigil" style="background:${c.color}">${icon(CLASS_ICON[c.id])}</span>
@@ -366,9 +389,10 @@ export class Ui {
           <div><span class="line-icon">${icon(START_SKILL_ICON[c.id])}</span><span class="line-text"><b>${esc(c.startSkill.name)}</b>：${esc(c.startSkill.desc)}</span></div>
           <div><span class="line-icon">${icon(FINISHER_ICON[c.id])}</span><span class="line-text"><b>${esc(c.resource.name)}</b> → ${esc(c.resource.finisherName)}</span></div>
           <div><span class="line-icon">${icon(ULT_ICON[c.id])}</span><span class="line-text"><b>${esc(c.ultimate.name)}</b>：${esc(c.ultimate.desc)}</span></div>
+          <div><span class="line-icon">${icon(learnIcon)}</span><span class="line-text"><b>可学新技能</b>：${esc(learnText)}</span></div>
         </div>
-      </button>`,
-    ).join("");
+      </button>`;
+    }).join("");
   }
 
   private selectClass(id: ClassId): void {
@@ -476,6 +500,38 @@ export class Ui {
     this.hudDashCd.textContent = dashReady
       ? ""
       : `${Math.ceil(d.dashCooldown)}`;
+
+    // 已学技能栏：技能集合变化时重建 DOM，否则只刷新冷却数字
+    const skillsKey = d.learnedSkills.map((sk) => sk.id).join(",");
+    if (skillsKey !== this.skillKey) {
+      this.skillKey = skillsKey;
+      this.skillEls.clear();
+      this.hudSkillsEl.innerHTML = d.learnedSkills
+        .map(
+          (sk) => `
+        <div class="skill-slot" data-skill="${sk.id}" title="${esc(sk.name)}">
+          <span class="skill-slot-icon">${icon(SKILL_ICON[sk.id] ?? "")}</span>
+          <span class="skill-slot-name">${esc(sk.name)}</span>
+          <span class="skill-slot-cd"></span>
+        </div>`,
+        )
+        .join("");
+      for (const el of this.hudSkillsEl.querySelectorAll<HTMLElement>(
+        ".skill-slot",
+      )) {
+        const id = el.dataset.skill;
+        const cd = el.querySelector<HTMLElement>(".skill-slot-cd");
+        if (id && cd) this.skillEls.set(id, { root: el, cd });
+      }
+    }
+    for (const sk of d.learnedSkills) {
+      const els = this.skillEls.get(sk.id);
+      if (!els) continue;
+      const ready = sk.remaining <= 0;
+      els.root.classList.toggle("cooling", !ready);
+      els.root.classList.toggle("ready", ready);
+      els.cd.textContent = ready ? "" : `${Math.ceil(sk.remaining)}`;
+    }
   }
 
   /* ----------------------------- 升级选卡 ----------------------------- */
@@ -499,7 +555,7 @@ export class Ui {
           <span class="pick-key">${i + 1}</span>
           <span class="pick-top">
             <span class="pick-rarity">${RARITY_LABEL[card.rarity] ?? "普通"}</span>
-            <span class="pick-icon">${icon(CARD_ICON[card.id] ?? "")}</span>
+            <span class="pick-icon">${icon(cardIconSvg(card.id))}</span>
           </span>
           <span class="pick-name">${esc(card.name)}</span>
           <span class="pick-desc">${esc(card.desc)}</span>

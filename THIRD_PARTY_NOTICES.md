@@ -7,7 +7,7 @@
 - 来源：<https://game-icons.net/> · 仓库：<https://github.com/game-icons/icons>
 - 许可：[Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/)
 - 修改：删除图标自带的黑色方形背景；将前景填充改为 `currentColor` 以便界面按主题染色；重命名为本项目使用的文件名。
-- 文件位置：`src/assets/icons/*.svg`
+- 文件位置：`src/assets/icons/*.svg`（共 50 个：职业 6、初始技能 6、终结技 6、大招 6、可学习技能 12、卡牌 13、冲刺 1）
 
 | 本项目文件                  | 原图标             | 作者                                | 来源页                                                       |
 | --------------------------- | ------------------ | ----------------------------------- | ------------------------------------------------------------ |
@@ -49,6 +49,19 @@
 | `card-regen.svg`            | `heart-beats`      | delapouite（game-icons.net 贡献者） | <https://game-icons.net/1x1/delapouite/heart-beats.html>     |
 | `card-heal.svg`             | `healing`          | delapouite（game-icons.net 贡献者） | <https://game-icons.net/1x1/delapouite/healing.html>         |
 | `ui-dash.svg`               | `run`              | lorc（game-icons.net 贡献者）       | <https://game-icons.net/1x1/lorc/run.html>                   |
+
+| `skill-charge.svg` | `charging-bull` | delapouite（game-icons.net 贡献者） | <https://game-icons.net/1x1/delapouite/charging-bull.html> |
+| `skill-thunderclap.svg` | `thunder-struck` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/thunder-struck.html> |
+| `skill-frostbolt.svg` | `ice-bolt` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/ice-bolt.html> |
+| `skill-frost-nova.svg` | `frozen-orb` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/frozen-orb.html> |
+| `skill-serpent-sting.svg` | `rattlesnake` | delapouite（game-icons.net 贡献者） | <https://game-icons.net/1x1/delapouite/rattlesnake.html> |
+| `skill-volley.svg` | `arrow-cluster` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/arrow-cluster.html> |
+| `skill-fan-of-knives.svg` | `daggers` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/daggers.html> |
+| `skill-shadowstep.svg` | `shadow-grasp` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/shadow-grasp.html> |
+| `skill-shadow-word-pain.svg` | `thunder-skull` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/thunder-skull.html> |
+| `skill-power-word-shield.svg` | `magic-shield` | lorc（game-icons.net 贡献者） | <https://game-icons.net/1x1/lorc/magic-shield.html> |
+| `skill-judgement.svg` | `warhammer` | delapouite（game-icons.net 贡献者） | <https://game-icons.net/1x1/delapouite/warhammer.html> |
+| `skill-holy-shield.svg` | `templar-shield` | delapouite（game-icons.net 贡献者） | <https://game-icons.net/1x1/delapouite/templar-shield.html> |
 
 ## 2. Dungeon Crawl Stone Soup tiles（CC0 1.0）
 

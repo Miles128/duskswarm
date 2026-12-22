@@ -48,6 +48,19 @@ import cardRegen from "../assets/icons/card-regen.svg?raw";
 import cardHeal from "../assets/icons/card-heal.svg?raw";
 import uiDash from "../assets/icons/ui-dash.svg?raw";
 
+import skillCharge from "../assets/icons/skill-charge.svg?raw";
+import skillThunderclap from "../assets/icons/skill-thunderclap.svg?raw";
+import skillFrostbolt from "../assets/icons/skill-frostbolt.svg?raw";
+import skillFrostNova from "../assets/icons/skill-frost-nova.svg?raw";
+import skillSerpentSting from "../assets/icons/skill-serpent-sting.svg?raw";
+import skillVolley from "../assets/icons/skill-volley.svg?raw";
+import skillFanOfKnives from "../assets/icons/skill-fan-of-knives.svg?raw";
+import skillShadowstep from "../assets/icons/skill-shadowstep.svg?raw";
+import skillShadowWordPain from "../assets/icons/skill-shadow-word-pain.svg?raw";
+import skillPowerWordShield from "../assets/icons/skill-power-word-shield.svg?raw";
+import skillJudgement from "../assets/icons/skill-judgement.svg?raw";
+import skillHolyShield from "../assets/icons/skill-holy-shield.svg?raw";
+
 export function icon(raw: string, extraClass = ""): string {
   const cls = extraClass ? `icon ${extraClass}` : "icon";
   return `<span class="${cls}" aria-hidden="true">${raw}</span>`;
@@ -106,3 +119,28 @@ export const CARD_ICON: Record<string, string> = {
 };
 
 export const DASH_ICON: string = uiDash;
+
+/** 可学习技能图标（键为技能 id） */
+export const SKILL_ICON: Record<string, string> = {
+  charge: skillCharge,
+  thunderclap: skillThunderclap,
+  frostbolt: skillFrostbolt,
+  "frost-nova": skillFrostNova,
+  "serpent-sting": skillSerpentSting,
+  volley: skillVolley,
+  "fan-of-knives": skillFanOfKnives,
+  shadowstep: skillShadowstep,
+  "shadow-word-pain": skillShadowWordPain,
+  "power-word-shield": skillPowerWordShield,
+  judgement: skillJudgement,
+  "holy-shield": skillHolyShield,
+};
+
+/** 卡牌 id → SVG（静态卡用 CARD_ICON，新技能卡用 skill-<id>） */
+export function cardIconSvg(cardId: string): string {
+  const fixed = CARD_ICON[cardId];
+  if (fixed) return fixed;
+  if (cardId.startsWith("skill-"))
+    return SKILL_ICON[cardId.slice("skill-".length)] ?? "";
+  return "";
+}
