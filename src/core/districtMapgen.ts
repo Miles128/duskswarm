@@ -51,6 +51,7 @@ const C_RUNE = 7;
 const C_TREE = 8;
 const C_WATER = 9;
 const C_PATH = 10;
+const C_BRIDGE = 11;
 
 /** 规划标记位（仅生成期使用） */
 const F_ROAD = 1;
@@ -59,7 +60,9 @@ const F_BOUNDARY = 4;
 const F_LANDMARK = 8;
 const F_BUILDING = 16;
 const F_FEATURE = 32;
-const F_RESERVED = F_ROAD | F_PLAZA | F_BOUNDARY | F_LANDMARK | F_BUILDING;
+const F_RIVER = 64;
+const F_RESERVED =
+  F_ROAD | F_PLAZA | F_BOUNDARY | F_LANDMARK | F_BUILDING | F_RIVER;
 
 const BLOCK_CODES = new Set<number>([C_WALL, C_PILLAR, C_TREE, C_WATER]);
 
@@ -666,9 +669,11 @@ class DistrictBuilder {
 
   build(): DistrictPlan {
     this.applyBoundary();
+    this.applyRiver();
     this.carvePlaza();
     this.placeLandmarks();
     this.buildRoads();
+    this.ensureRiverBridges();
     this.placeBuildings();
     this.computeGuardDist();
     if (this.theme === "wilds") this.applyMeadowPatches();
@@ -695,8 +700,8 @@ class DistrictBuilder {
   }
 
   private edgeThickness(t: number, edgeId: number): number {
-    const span = Math.max(1, BOUNDARY_BAND - 1);
-    return 2 + Math.floor(this.edgeNoise(t, edgeId) * span);
+    // 封闭边只保留 1–2 格窄岩脊/树篱（两侧合计 2–4 格），把大面积石墙让给开放地面
+    return 1 + Math.floor(this.edgeNoise(t, edgeId) * 2);
   }
 
   private applyBoundary(): void {
@@ -729,8 +734,8 @@ class DistrictBuilder {
       return false;
     };
 
-    // 4 条边界各自用 1D 噪声决定屏障厚度 2..BOUNDARY_BAND，打破 96 格直边方框；
-    // 门廊从边界一直铺到内侧入口（BAND..BAND+4），与内部道路无缝衔接。
+    // 只在“封闭边”（超级块未桥接方向）保留 1–2 格自然岩脊/树篱；
+    // 开放边除门廊外不再砌墙，片区之间以开阔地貌自然衔接，减少石墙与方形盒子感。
     for (let y = 0; y < D; y++) {
       for (let x = 0; x < D; x++) {
         const corridor = inGateCorridor(x, y);
@@ -750,16 +755,26 @@ class DistrictBuilder {
           db < BOUNDARY_BAND;
         if (!nearEdge) continue;
         let solid = false;
-        if (dl < BOUNDARY_BAND && dl < this.edgeThickness(y, 0x101 + dx * 7))
+        if (
+          !openW &&
+          dl < BOUNDARY_BAND &&
+          dl < this.edgeThickness(y, 0x101 + dx * 7)
+        )
           solid = true;
         if (
+          !openE &&
           dr < BOUNDARY_BAND &&
           dr < this.edgeThickness(y, 0x202 + dx * 7 + 3)
         )
           solid = true;
-        if (dt < BOUNDARY_BAND && dt < this.edgeThickness(x, 0x303 + dy * 11))
+        if (
+          !openN &&
+          dt < BOUNDARY_BAND &&
+          dt < this.edgeThickness(x, 0x303 + dy * 11)
+        )
           solid = true;
         if (
+          !openS &&
           db < BOUNDARY_BAND &&
           db < this.edgeThickness(x, 0x404 + dy * 11 + 5)
         )
@@ -805,6 +820,181 @@ class DistrictBuilder {
     }
   }
 
+  /* ---------- 1.5) 荒野河流：跨片区连续河道 + 桥 ---------- */
+
+  private applyRiver(): void {
+    if (this.theme !== "wilds") return;
+    const spacing = BALANCE.mapgen.riverSpacing;
+    const baseHalf = BALANCE.mapgen.riverHalfWidth;
+    const amp = BALANCE.mapgen.riverFlowAmp;
+    const spawnR = 17;
+    for (let y = 0; y < D; y++) {
+      const gy = this.dy * D + y + 0.5;
+      for (let x = 0; x < D; x++) {
+        const gx = this.dx * D + x + 0.5;
+        const band = Math.round(gx / spacing);
+        // 少数河带干涸，让“哪片有河”本身成为随机探索信息
+        if (hashInt(band, 0, this.seed ^ 0x51f15) % 100 >= 82) continue;
+        const phase =
+          (hashInt(band, 1, this.seed ^ 0x71a3c) / 4294967296) * Math.PI * 2;
+        const phase2 =
+          (hashInt(band, 2, this.seed ^ 0x1937a) / 4294967296) * Math.PI * 2;
+        const center =
+          band * spacing +
+          Math.sin(gy * 0.031 + phase) * amp +
+          Math.sin(gy * 0.083 + phase2) * amp * 0.28 +
+          Math.sin(gy * 0.013 + phase * 0.7) * amp * 0.4;
+        const half = baseHalf + Math.sin(gy * 0.043 + phase * 1.6) * 0.65;
+        const d = Math.abs(gx - center);
+        if (d > half + 1.15) continue;
+        const idx = this.i(x, y);
+        const f = this.flags[idx] as number;
+        if (f & (F_BOUNDARY | F_ROAD | F_BUILDING | F_PLAZA | F_LANDMARK)) {
+          continue;
+        }
+        // 出生营地中心保留开阔地，河道从营地外围绕流
+        if (
+          this.spawnDistrict &&
+          Math.hypot(x + 0.5 - D / 2, y + 0.5 - D / 2) < spawnR
+        ) {
+          continue;
+        }
+        if (d <= Math.max(1.4, half)) {
+          this.tiles[idx] = C_WATER;
+          this.flags[idx] = f | F_RIVER;
+        } else if (
+          this.tiles[idx] === C_FLOOR &&
+          hashInt(x + 131, y + 17, this.seed ^ 0x4b1d) % 100 < 72
+        ) {
+          this.tiles[idx] = C_GRASS;
+          this.flags[idx] = f | F_RIVER;
+        }
+      }
+    }
+  }
+
+  /** 在河段上架 2 格宽木桥：道路跨河自动成桥，另补步行桥保证两岸连通 */
+  private ensureRiverBridges(): void {
+    if (this.theme !== "wilds") return;
+    let riverTiles = 0;
+    for (let i = 0; i < D * D; i++) {
+      if (
+        this.tiles[i] === C_WATER &&
+        ((this.flags[i] as number) & F_RIVER) !== 0
+      ) {
+        riverTiles++;
+      }
+    }
+    if (riverTiles === 0) return;
+    const usedRows: number[] = [];
+    const placeAtRow = (row: number): boolean => {
+      if (row < BOUNDARY_BAND + 4 || row + 1 >= D - BOUNDARY_BAND - 4) {
+        return false;
+      }
+      const spans: [number, number][] = [];
+      for (let y = row; y <= row + 1; y++) {
+        let lo = D;
+        let hi = -1;
+        for (let x = BOUNDARY_BAND + 3; x < D - BOUNDARY_BAND - 3; x++) {
+          const idx = this.i(x, y);
+          if (
+            this.tiles[idx] === C_WATER &&
+            ((this.flags[idx] as number) & F_RIVER) !== 0
+          ) {
+            if (x < lo) lo = x;
+            if (x > hi) hi = x;
+          }
+        }
+        if (hi < 0 || hi - lo + 1 > 9) return false;
+        // 水面必须连续，且不能被已有桥/路切断
+        for (let x = lo; x <= hi; x++) {
+          const idx = this.i(x, y);
+          if (
+            this.tiles[idx] !== C_WATER ||
+            ((this.flags[idx] as number) & F_RIVER) === 0
+          ) {
+            return false;
+          }
+        }
+        spans.push([lo - 1, hi + 1]);
+      }
+      const minLo = Math.min(spans[0]![0], spans[1]![0]);
+      const maxHi = Math.max(spans[0]![1], spans[1]![1]);
+      if (minLo < BOUNDARY_BAND + 2 || maxHi >= D - BOUNDARY_BAND - 2) {
+        return false;
+      }
+      if (maxHi - minLo + 1 > 12) return false;
+      const cells: number[] = [];
+      for (let y = row; y <= row + 1; y++) {
+        const span = spans[y - row]!;
+        for (let x = span[0]; x <= span[1]; x++) {
+          const idx = this.i(x, y);
+          const f = this.flags[idx] as number;
+          const tile = this.tiles[idx] as number;
+          if (f & (F_PLAZA | F_LANDMARK | F_BUILDING | F_BOUNDARY | F_ROAD)) {
+            return false;
+          }
+          if (tile !== C_WATER && tile !== C_FLOOR && tile !== C_GRASS) {
+            return false;
+          }
+          cells.push(idx);
+        }
+      }
+      for (const idx of cells) {
+        this.tiles[idx] = C_BRIDGE;
+        this.flags[idx] = (this.flags[idx] as number) | F_ROAD;
+      }
+      this.requiredPoints.push({
+        x: Math.floor((spans[0]![0] + spans[0]![1]) / 2),
+        y: row,
+      });
+      return true;
+    };
+    const tryAround = (target: number, minGap: number): boolean => {
+      for (let offset = 0; offset <= 26; offset++) {
+        const dir = offset % 2 === 0 ? 1 : -1;
+        const row = target + dir * Math.ceil(offset / 2);
+        if (row < BOUNDARY_BAND + 4 || row + 1 >= D - BOUNDARY_BAND - 4) {
+          continue;
+        }
+        if (usedRows.some((u) => Math.abs(u - row) < minGap)) continue;
+        if (placeAtRow(row)) {
+          usedRows.push(row);
+          return true;
+        }
+      }
+      return false;
+    };
+    tryAround(Math.round(D * 0.34), 18);
+    tryAround(Math.round(D * 0.66), 18);
+    // 若仍有对岸未连通，继续在剩余河段加步行桥；极端兜底把残余河道填成浅滩
+    let guard = 0;
+    while (!this.allWalkableReachable() && guard < 6) {
+      let placed = false;
+      for (let row = BOUNDARY_BAND + 5; row < D - BOUNDARY_BAND - 6; row += 3) {
+        if (usedRows.some((u) => Math.abs(u - row) < 7)) continue;
+        if (placeAtRow(row)) {
+          usedRows.push(row);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) break;
+      guard++;
+    }
+    if (!this.allWalkableReachable()) {
+      for (let i = 0; i < D * D; i++) {
+        if (
+          this.tiles[i] === C_WATER &&
+          ((this.flags[i] as number) & F_RIVER) !== 0
+        ) {
+          this.tiles[i] = C_FLOOR;
+          this.flags[i] = (this.flags[i] as number) & ~F_RIVER;
+        }
+      }
+    }
+  }
+
   /* ---------- 2) 中央广场 ---------- */
 
   private carvePlaza(): void {
@@ -814,13 +1004,57 @@ class DistrictBuilder {
       this.plazaRx = PLAZA_RADIUS_MIN + 1;
       this.plazaRy = PLAZA_RADIUS_MIN + 1;
     } else {
-      const jx = Math.floor(this.rng.range(-6, 7));
-      const jy = Math.floor(this.rng.range(-6, 7));
-      this.plazaCx = D / 2 + jx;
-      this.plazaCy = D / 2 + jy;
+      const baseJx = Math.floor(this.rng.range(-6, 7));
+      const baseJy = Math.floor(this.rng.range(-6, 7));
       const r = PLAZA_RADIUS_MIN + this.rng.int(PLAZA_RADIUS_VAR);
-      this.plazaRx = r + this.rng.int(2);
-      this.plazaRy = r;
+      const rx = r + this.rng.int(2);
+      const ry = r;
+      let cx = D / 2 + baseJx;
+      let cy = D / 2 + baseJy;
+      // 广场选址避开河流（含河岸缓冲），实在避不开才在河岸边贴邻而建
+      let found = false;
+      for (let attempt = 0; attempt < 14; attempt++) {
+        const tx =
+          attempt === 0 ? cx : D / 2 + Math.floor(this.rng.range(-10, 11));
+        const ty =
+          attempt === 0 ? cy : D / 2 + Math.floor(this.rng.range(-10, 11));
+        let conflict = false;
+        const reachX = rx + 3;
+        const reachY = ry + 3;
+        for (
+          let yy = Math.max(0, Math.floor(ty - reachY));
+          yy <= Math.min(D - 1, ty + reachY) && !conflict;
+          yy++
+        ) {
+          for (
+            let xx = Math.max(0, Math.floor(tx - reachX));
+            xx <= Math.min(D - 1, tx + reachX);
+            xx++
+          ) {
+            if (!(this.flagAt(xx, yy) & F_RIVER)) continue;
+            const nx = (xx + 0.5 - tx) / reachX;
+            const ny = (yy + 0.5 - ty) / reachY;
+            if (nx * nx + ny * ny <= 1) {
+              conflict = true;
+              break;
+            }
+          }
+        }
+        if (!conflict) {
+          cx = tx;
+          cy = ty;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        cx = D / 2 + baseJx;
+        cy = D / 2 + baseJy;
+      }
+      this.plazaCx = cx;
+      this.plazaCy = cy;
+      this.plazaRx = rx;
+      this.plazaRy = ry;
     }
     const reach = Math.ceil(
       Math.max(this.plazaRx, this.plazaRy, SPAWN_CLEAR_RADIUS) + 2,
@@ -843,8 +1077,8 @@ class DistrictBuilder {
           Math.hypot(x + 0.5 - this.plazaCx, y + 0.5 - this.plazaCy) <=
             SPAWN_CLEAR_RADIUS;
         if (!inEllipse && !inSpawnClear) continue;
-        // 广场不覆盖边界屏障与门廊
-        if (this.flagAt(x, y) & F_BOUNDARY) continue;
+        // 广场不覆盖边界屏障、门廊与河流
+        if (this.flagAt(x, y) & (F_BOUNDARY | F_RIVER)) continue;
         this.tiles[this.i(x, y)] = C_FLOOR;
         this.addFlag(x, y, F_PLAZA);
       }
@@ -894,26 +1128,34 @@ class DistrictBuilder {
     baseY: number,
   ): void {
     const clearR = this.landmarkRadius(kind);
-    const maxShift = 12;
-    for (let attempt = 0; attempt < 60; attempt++) {
-      const shiftX =
-        attempt === 0 ? 0 : Math.floor(this.rng.range(-maxShift, maxShift + 1));
-      const shiftY =
-        attempt === 0 ? 0 : Math.floor(this.rng.range(-maxShift, maxShift + 1));
-      const cx = Math.round(baseX + shiftX);
-      const cy = Math.round(baseY + shiftY);
+    const bx = Math.round(baseX);
+    const by = Math.round(baseY);
+    // 以首选象限点为中心、按距离由近到远系统搜索，避开河道/地标/广场/门廊
+    const offsets: { dx: number; dy: number; d2: number }[] = [];
+    const maxShift = 30;
+    for (let dy = -maxShift; dy <= maxShift; dy++) {
+      for (let dx = -maxShift; dx <= maxShift; dx++) {
+        offsets.push({ dx, dy, d2: dx * dx + dy * dy });
+      }
+    }
+    offsets.sort((a, b) => a.d2 - b.d2 || a.dy - b.dy || a.dx - b.dx);
+    for (const off of offsets) {
+      const cx = bx + off.dx;
+      const cy = by + off.dy;
       if (
         cx < clearR + 5 ||
         cy < clearR + 5 ||
         cx >= D - clearR - 5 ||
         cy >= D - clearR - 5
-      )
+      ) {
         continue;
+      }
       if (
         Math.hypot(cx - this.plazaCx, cy - this.plazaCy) <
         Math.max(this.plazaRx, this.plazaRy) + clearR + 2
-      )
+      ) {
         continue;
+      }
       let ok = true;
       for (const lc of this.landmarkCenters) {
         if (
@@ -925,24 +1167,24 @@ class DistrictBuilder {
         }
       }
       if (!ok) continue;
-      // 与边界屏障保持安全距离，且别压住门廊
+      // 与边界屏障/门廊/河流保持净空，保证交互半径与石环都能落地
       for (let yy = cy - clearR; yy <= cy + clearR && ok; yy++) {
         for (let xx = cx - clearR; xx <= cx + clearR; xx++) {
           if (!this.inBounds(xx, yy)) continue;
           if (Math.hypot(xx - cx, yy - cy) > clearR) continue;
           const f = this.flagAt(xx, yy);
-          if (f & (F_BOUNDARY | F_ROAD | F_PLAZA)) {
+          if (f & (F_BOUNDARY | F_ROAD | F_PLAZA | F_RIVER)) {
             ok = false;
             break;
           }
         }
       }
       if (!ok) continue;
-      if (!this.addLandmark(kind, cx, cy)) continue;
+      this.addLandmark(kind, cx, cy);
       return;
     }
-    // 兜底：直接放在四个象限中心，仍保证不压屏障（极端种子）
-    this.addLandmark(kind, baseX, baseY);
+    // 理论兜底：仍用整数中心，不产生半格偏移
+    this.addLandmark(kind, bx, by);
   }
 
   private addLandmark(
@@ -1011,6 +1253,102 @@ class DistrictBuilder {
     }
   }
 
+  /** 2 格宽窄巷：与 3 格支路、5 格主街形成清晰路宽层级 */
+  private stampLaneSegment(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): void {
+    if (x0 === x1) {
+      const lo = Math.min(y0, y1);
+      const hi = Math.max(y0, y1);
+      for (let y = lo; y <= hi; y++) {
+        this.stampRoad(x0, y);
+        this.stampRoad(x0 + 1, y);
+      }
+    } else {
+      const lo = Math.min(x0, x1);
+      const hi = Math.max(x0, x1);
+      for (let x = lo; x <= hi; x++) {
+        this.stampRoad(x, y0);
+        this.stampRoad(x, y0 + 1);
+      }
+    }
+  }
+
+  /** 每个片区保证一条 5 格宽主街（避开地标净空，穿过广场两侧） */
+  private stampMainStreet(horizontal: boolean): void {
+    const offsets = [0, -6, 6, -10, 10, -3, 3, -13, 13, -17, 17];
+    const shift = this.rng.int(offsets.length);
+    for (let s = 0; s < offsets.length; s++) {
+      const delta = offsets[(shift + s) % offsets.length] as number;
+      const cx = Math.round(this.plazaCx + (horizontal ? 0 : delta));
+      const cy = Math.round(this.plazaCy + (horizontal ? delta : 0));
+      if (
+        cx < BOUNDARY_BAND + 8 ||
+        cx > D - BOUNDARY_BAND - 8 ||
+        cy < BOUNDARY_BAND + 8 ||
+        cy > D - BOUNDARY_BAND - 8
+      )
+        continue;
+      let clear = true;
+      for (let k = -2; k <= 2 && clear; k++) {
+        if (horizontal) {
+          for (let x = BOUNDARY_BAND + 2; x < D - BOUNDARY_BAND - 2; x++) {
+            if (this.flagAt(x, cy + k) & (F_LANDMARK | F_BOUNDARY)) {
+              clear = false;
+              break;
+            }
+          }
+        } else {
+          for (let y = BOUNDARY_BAND + 2; y < D - BOUNDARY_BAND - 2; y++) {
+            if (this.flagAt(cx + k, y) & (F_LANDMARK | F_BOUNDARY)) {
+              clear = false;
+              break;
+            }
+          }
+        }
+      }
+      if (!clear) continue;
+      if (horizontal) {
+        this.stampSegment(BOUNDARY_BAND + 2, cy, D - BOUNDARY_BAND - 3, cy, 2);
+      } else {
+        this.stampSegment(cx, BOUNDARY_BAND + 2, cx, D - BOUNDARY_BAND - 3, 2);
+      }
+      return;
+    }
+  }
+
+  /** 从广场边缘向地标/空地引出 2–4 条 2 格宽窄巷，打散均质路网 */
+  private stampNarrowLanes(): void {
+    const laneCount = this.spawnDistrict ? 2 : 2 + this.rng.int(3);
+    const landmarkPool = this.landmarkCenters.slice();
+    for (let k = 0; k < laneCount; k++) {
+      const useLandmark = landmarkPool.length > 0 && this.rng.next() < 0.72;
+      const target = useLandmark
+        ? (landmarkPool.splice(this.rng.int(landmarkPool.length), 1)[0] as {
+            x: number;
+            y: number;
+          })
+        : {
+            x: 12 + this.rng.int(D - 24),
+            y: 12 + this.rng.int(D - 24),
+          };
+      const dx = target.x - this.plazaCx;
+      const dy = target.y - this.plazaCy;
+      const len = Math.hypot(dx, dy) || 1;
+      const sx = Math.round(this.plazaCx + (dx / len) * (this.plazaRx * 0.6));
+      const sy = Math.round(this.plazaCy + (dy / len) * (this.plazaRy * 0.6));
+      const midX = Math.round((sx + target.x) / 2 + this.rng.range(-3, 4));
+      const midY = Math.round((sy + target.y) / 2 + this.rng.range(-3, 4));
+      this.stampLaneSegment(sx, sy, midX, sy);
+      this.stampLaneSegment(midX, sy, midX, midY);
+      this.stampLaneSegment(midX, midY, target.x, midY);
+      this.stampLaneSegment(target.x, midY, target.x, target.y);
+    }
+  }
+
   private stampRoad(x: number, y: number): void {
     if (!this.inBounds(x, y)) return;
     if (
@@ -1020,11 +1358,22 @@ class DistrictBuilder {
       y >= D - BOUNDARY_BAND
     )
       return;
+    const idx = this.i(x, y);
     const f = this.flagAt(x, y);
-    if (f & (F_PLAZA | F_LANDMARK | F_BUILDING | F_BOUNDARY)) return;
-    if (this.tiles[this.i(x, y)] === C_WALL) return;
-    this.tiles[this.i(x, y)] = C_PATH;
-    this.flags[this.i(x, y)] = (f & ~F_FEATURE) | F_ROAD;
+    const tile = this.tiles[idx] as number;
+    if (f & F_RIVER) {
+      // 道路跨河自动变成同宽木桥；河岸带直接铺路
+      if (tile === C_WATER) {
+        this.tiles[idx] = C_BRIDGE;
+        this.flags[idx] = f | F_ROAD;
+        return;
+      }
+    } else if (f & (F_PLAZA | F_LANDMARK | F_BUILDING | F_BOUNDARY)) {
+      return;
+    }
+    if (tile === C_WALL || tile === C_TREE) return;
+    this.tiles[idx] = C_PATH;
+    this.flags[idx] = (f & ~F_FEATURE) | F_ROAD;
   }
 
   private routeToPlaza(
@@ -1174,6 +1523,18 @@ class DistrictBuilder {
         this.stampSegment(ex, sy, ex, ey, 1);
       }
     }
+
+    // 宽窄分层：非大道片区补一条 5 格主街，所有片区补 2–4 条 2 格窄巷
+    if (pattern !== "avenue") {
+      const mainHorizontal =
+        horizontal.length > vertical.length
+          ? true
+          : vertical.length > horizontal.length
+            ? false
+            : this.rng.next() < 0.5;
+      this.stampMainStreet(mainHorizontal);
+    }
+    this.stampNarrowLanes();
   }
 
   /* ---------- 5) 建筑文法 ---------- */
@@ -1707,7 +2068,7 @@ class DistrictBuilder {
       return;
     const idx = this.i(x, y);
     const f = this.flags[idx] as number;
-    if (f & (F_BUILDING | F_PLAZA | F_LANDMARK | F_BOUNDARY)) return;
+    if (f & (F_BUILDING | F_PLAZA | F_LANDMARK | F_BOUNDARY | F_RIVER)) return;
     if (this.tiles[idx] === C_WALL) return;
     this.tiles[idx] = C_PATH;
     this.flags[idx] = (f & ~F_FEATURE) | F_ROAD;
@@ -1718,9 +2079,10 @@ class DistrictBuilder {
     const sealedMediumChance = this.spawnDistrict
       ? Math.max(0.45, a.sealedChance)
       : a.sealedChance;
-    // 主建筑：开放可进入，优先贴近广场
-    this.placeBuilding(
-      this.spawnDistrict ? "guild-hall" : a.setpieceKind,
+    // 主建筑：开放可进入，优先贴近广场；空间紧张时退化为 14×10 矩形大厅确保落成
+    const setpieceKind = this.spawnDistrict ? "guild-hall" : a.setpieceKind;
+    let setpiece = this.placeBuilding(
+      setpieceKind,
       "open",
       a.setpieceShape,
       a.setpieceW,
@@ -1728,74 +2090,217 @@ class DistrictBuilder {
       false,
       true,
     );
-    const mediumExtra = 1;
-    const mediumCount =
-      this.rng.int(a.medium[1] - a.medium[0] + 1) + a.medium[0] + mediumExtra;
+    if (!setpiece) {
+      setpiece = this.placeBuilding(
+        setpieceKind,
+        "open",
+        "rect",
+        14,
+        10,
+        false,
+        true,
+      );
+    }
     const kinds = THEME_KINDS[this.theme];
-    for (let k = 0; k < mediumCount; k++) {
-      const makeSealed = this.rng.next() < sealedMediumChance;
-      if (makeSealed) {
-        const [w, h] = this.rng.pick(ROOF_SIZES_MEDIUM);
-        this.placeBuilding(
-          this.rng.pick(kinds.medium),
+    if (this.theme === "wilds") {
+      // 荒野：保留 1–4 座中型建筑与 1–4 座小建筑（约半数为带屋顶的民居/棚屋）
+      const mediumCount = Math.max(
+        1,
+        this.rng.int(a.medium[1] - a.medium[0] + 1) + a.medium[0] - 1,
+      );
+      for (let k = 0; k < mediumCount; k++) {
+        const makeSealed = this.rng.next() < sealedMediumChance;
+        if (makeSealed) {
+          const [w, h] = this.rng.pick(ROOF_SIZES_MEDIUM);
+          this.placeBuilding(
+            this.rng.pick(kinds.medium),
+            "sealed",
+            "rect",
+            w,
+            h,
+            true,
+            k < 2,
+          );
+        } else {
+          const w = 7 + this.rng.int(4);
+          const h = 6 + this.rng.int(4);
+          const shape = this.rng.pick(["rect", "L", "U", "chapel"] as const);
+          const role: StructureRole =
+            this.rng.next() < 0.18
+              ? "vault"
+              : this.rng.next() < 0.25
+                ? "landmark"
+                : "open";
+          this.placeBuilding(
+            this.rng.pick(kinds.medium),
+            role,
+            shape,
+            w,
+            h,
+            false,
+            k < 2,
+          );
+        }
+      }
+      const smallCount = Math.max(
+        1,
+        this.rng.int(a.small[1] - a.small[0] + 1) + a.small[0] - 1,
+      );
+      for (let k = 0; k < smallCount; k++) {
+        const makeSealed = this.rng.next() < 0.68;
+        if (makeSealed) {
+          const [w, h] = this.rng.pick(ROOF_SIZES_SMALL);
+          this.placeBuilding(
+            this.rng.pick(kinds.small),
+            "sealed",
+            "rect",
+            w,
+            h,
+            true,
+            this.spawnDistrict && k < 4,
+          );
+        } else {
+          const w = 5 + this.rng.int(3);
+          const h = 4 + this.rng.int(3);
+          this.placeBuilding(
+            this.rng.pick(kinds.small),
+            "open",
+            this.rng.pick(["rect", "L"] as const),
+            w,
+            h,
+            false,
+            this.spawnDistrict && k < 4,
+          );
+        }
+      }
+      return;
+    }
+
+    // 地牢 / 工坊 / 冰霜：明确分成屋顶房舍、中型厅室、小型房室、微型石室四档
+    // 1) 保留 1–2 座带屋顶的封闭房舍/库房（民居感与视觉地标）
+    const houseCount =
+      1 + (this.rng.next() < Math.max(0.35, a.sealedChance) ? 1 : 0);
+    for (let k = 0; k < houseCount; k++) {
+      const useSmall = k === 0 ? this.rng.next() < 0.6 : this.rng.next() < 0.45;
+      const [w, h] = useSmall
+        ? this.rng.pick(ROOF_SIZES_SMALL)
+        : this.rng.pick(ROOF_SIZES_MEDIUM);
+      let placed = this.placeBuilding(
+        this.rng.pick(kinds.small),
+        "sealed",
+        "rect",
+        w,
+        h,
+        true,
+        k === 0,
+      );
+      if (!placed)
+        placed = this.placeBuilding(
+          this.rng.pick(kinds.small),
           "sealed",
           "rect",
-          w,
-          h,
+          4,
+          4,
           true,
-          k < 2,
+          k === 0,
         );
-      } else {
-        const w = 7 + this.rng.int(4);
-        const h = 6 + this.rng.int(4);
-        const shape = this.rng.pick(["rect", "L", "U", "chapel"] as const);
+    }
+    // 2) 中型厅室：1–2 间，9–12 × 7–9，L / U / 十字 / 礼拜堂等大中平面
+    const mediumRooms = 1 + this.rng.int(2);
+    for (let k = 0; k < mediumRooms; k++) {
+      let placed: MapStructure | null = null;
+      for (let attempt = 0; attempt < 2 && !placed; attempt++) {
+        const w = 9 + this.rng.int(4);
+        const h = 7 + this.rng.int(3);
+        const shape = this.rng.pick([
+          "rect",
+          "L",
+          "U",
+          "chapel",
+          "cross",
+        ] as const);
         const role: StructureRole =
-          this.rng.next() < 0.18
+          this.rng.next() < 0.15
             ? "vault"
-            : this.rng.next() < 0.25
+            : this.rng.next() < 0.12
               ? "landmark"
               : "open";
-        this.placeBuilding(
+        placed = this.placeBuilding(
           this.rng.pick(kinds.medium),
           role,
           shape,
           w,
           h,
           false,
-          k < 2,
+          true,
+        );
+      }
+      if (!placed) {
+        this.placeBuilding(
+          this.rng.pick(kinds.medium),
+          "open",
+          "rect",
+          9,
+          7,
+          false,
+          true,
         );
       }
     }
-    const smallCount =
-      this.rng.int(a.small[1] - a.small[0] + 1) +
-      a.small[0] +
-      (this.spawnDistrict ? 2 : 2);
-    for (let k = 0; k < smallCount; k++) {
-      const makeSealed = this.rng.next() < 0.68;
-      if (makeSealed) {
-        const [w, h] = this.rng.pick(ROOF_SIZES_SMALL);
-        this.placeBuilding(
-          this.rng.pick(kinds.small),
-          "sealed",
-          "rect",
-          w,
-          h,
-          true,
-          this.spawnDistrict && k < 4,
-        );
-      } else {
-        const w = 5 + this.rng.int(3);
-        const h = 4 + this.rng.int(3);
-        this.placeBuilding(
+    // 3) 小型房室：1–2 间，6–7 × 5–6
+    const smallRooms = 1 + this.rng.int(2);
+    for (let k = 0; k < smallRooms; k++) {
+      const w = 6 + this.rng.int(2);
+      const h = 5 + this.rng.int(2);
+      let placed = this.placeBuilding(
+        this.rng.pick(kinds.small),
+        "open",
+        this.rng.pick(["rect", "L"] as const),
+        w,
+        h,
+        false,
+        k === 0,
+      );
+      if (!placed)
+        placed = this.placeBuilding(
           this.rng.pick(kinds.small),
           "open",
-          this.rng.pick(["rect", "L"] as const),
-          w,
-          h,
+          "rect",
+          6,
+          5,
           false,
-          this.spawnDistrict && k < 4,
+          k === 0,
         );
-      }
+    }
+    // 4) 微型石室 / 囚室 / 壁龛：2–3 间，4–5 × 4–5 矩形小间
+    const tinySizes: readonly (readonly [number, number])[] = [
+      [4, 4],
+      [4, 5],
+      [5, 4],
+      [5, 5],
+    ];
+    const tinyCount = 2 + this.rng.int(2);
+    for (let k = 0; k < tinyCount; k++) {
+      const [w, h] = this.rng.pick(tinySizes);
+      let placed = this.placeBuilding(
+        this.rng.pick(kinds.small),
+        "open",
+        "rect",
+        w,
+        h,
+        false,
+        k === 0,
+      );
+      if (!placed)
+        placed = this.placeBuilding(
+          this.rng.pick(kinds.small),
+          "open",
+          "rect",
+          4,
+          4,
+          false,
+          k === 0,
+        );
     }
   }
 
@@ -1909,14 +2414,11 @@ class DistrictBuilder {
       this.flags[idx] = (this.flags[idx] as number) | flag;
     }
     if (blocking && snap && !this.allWalkableReachable()) {
-      // 只回退本次写入的格，保留之前已提交的地形
+      // 回退本次写入的全部格（含水桥/配套桥面），保留之前已提交的地形
       for (const c of cells) {
-        if (c.code === C_WATER || c.code === C_TREE || c.code === C_WALL) {
-          // 回滚用快照；非阻挡格也一起回滚
-          this.tiles[this.i(c.x, c.y)] = snap[this.i(c.x, c.y)] as number;
-          this.flags[this.i(c.x, c.y)] =
-            (this.flags[this.i(c.x, c.y)] as number) & ~flag;
-        }
+        const idx = this.i(c.x, c.y);
+        this.tiles[idx] = snap[idx] as number;
+        this.flags[idx] = (this.flags[idx] as number) & ~flag;
       }
       return false;
     }
@@ -1966,7 +2468,7 @@ class DistrictBuilder {
       case "ice":
         return this.theme === "frost" ? [C_ICE] : [C_ICE, C_ICE, C_LAVA];
       case "mixed":
-        return [C_LAVA, C_ICE, C_SWAMP, C_GRASS, C_GRASS];
+        return [C_LAVA, C_ICE, C_SWAMP, C_WATER, C_WATER, C_GRASS];
       default:
         return [C_GRASS];
     }
@@ -1983,14 +2485,23 @@ class DistrictBuilder {
     const codes = this.hazardCodesForMix();
     for (let p = 0; p < patchCount; p++) {
       let code = this.rng.pick(codes);
-      // 每个片区至少保留一块主危险地形，避免全被草地/符文占满
+      // 每个片区至少保留一块主危险地形；荒野保证有水域（由水桥连通两岸）
       if (p === 0) {
-        if (mix === "lava") code = C_LAVA;
+        if (this.theme === "wilds") code = C_WATER;
+        else if (mix === "lava") code = C_LAVA;
         else if (mix === "ice") code = C_ICE;
         else if (mix === "pond") code = C_WATER;
         else if (mix === "swamp") code = C_SWAMP;
         else if (mix === "mixed")
           code = this.rng.pick([C_LAVA, C_ICE, C_SWAMP]);
+      }
+      // 地牢蓄水回廊固定配一片带桥水域，避免水域/木桥只存在于荒野
+      if (
+        this.theme === "dungeon" &&
+        this.archetype.id === "cistern" &&
+        p === 1
+      ) {
+        code = C_WATER;
       }
       const useChannel =
         (this.theme === "forge" || this.theme === "dungeon") &&
@@ -2094,7 +2605,90 @@ class DistrictBuilder {
           keep = next;
         }
         if (keep.length < 14) continue;
-        if (this.stampWithConnectivity(keep, F_FEATURE)) break;
+        let patchCells = keep;
+        if (code === C_WATER) {
+          // 每片水域强制架一座 2 格宽木桥横跨最窄方向，保证两岸始终可通行
+          let minX = D;
+          let maxX = -1;
+          let minY = D;
+          let maxY = -1;
+          for (const c of keep) {
+            if (c.x < minX) minX = c.x;
+            if (c.x > maxX) maxX = c.x;
+            if (c.y < minY) minY = c.y;
+            if (c.y > maxY) maxY = c.y;
+          }
+          const bridgeMap = new Map<
+            number,
+            { x: number; y: number; code: number }
+          >();
+          const tryBridge = (x: number, y: number): void => {
+            if (!this.inBounds(x, y)) return;
+            if (
+              x < BOUNDARY_BAND + 1 ||
+              y < BOUNDARY_BAND + 1 ||
+              x >= D - BOUNDARY_BAND - 1 ||
+              y >= D - BOUNDARY_BAND - 1
+            )
+              return;
+            const idx = this.i(x, y);
+            const f = this.flags[idx] as number;
+            if (f & (F_ROAD | F_PLAZA | F_LANDMARK | F_BUILDING | F_BOUNDARY))
+              return;
+            const existing = this.tiles[idx] as number;
+            if (
+              existing !== C_WATER &&
+              existing !== C_FLOOR &&
+              existing !== C_GRASS
+            )
+              return;
+            bridgeMap.set(idx, { x, y, code: C_BRIDGE });
+          };
+          if (maxX - minX >= maxY - minY) {
+            // 东西向宽的水塘：南北向架桥
+            const bx = Math.round((minX + maxX) / 2) + (this.rng.int(3) - 1);
+            for (let y = minY - 1; y <= maxY + 1; y++) {
+              tryBridge(bx, y);
+              tryBridge(bx + 1, y);
+            }
+          } else {
+            // 南北向长的水域：东西向架桥
+            const by = Math.round((minY + maxY) / 2) + (this.rng.int(3) - 1);
+            for (let x = minX - 1; x <= maxX + 1; x++) {
+              tryBridge(x, by);
+              tryBridge(x, by + 1);
+            }
+          }
+          // 桥必须真正跨过水面（至少压住 2 格水），否则重掷该贴片位置
+          const rawWaterKeys = new Set<number>();
+          for (const c of keep) rawWaterKeys.add(c.y * D + c.x);
+          let bridgeOverWater = 0;
+          for (const idx of bridgeMap.keys()) {
+            if (rawWaterKeys.has(idx)) bridgeOverWater++;
+          }
+          if (bridgeMap.size < 2 || bridgeOverWater < 2) continue;
+          // 被桥面替换后的残余水面再次剪枝，避免桥边出现孤立水格
+          let water = keep.filter((c) => !bridgeMap.has(c.y * D + c.x));
+          for (let pass = 0; pass < 4; pass++) {
+            const waterKeys = new Set<number>();
+            for (const c of water) waterKeys.add(c.y * D + c.x);
+            const next = water.filter((c) => {
+              let same = 0;
+              for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                  if (dx === 0 && dy === 0) continue;
+                  if (waterKeys.has((c.y + dy) * D + c.x + dx)) same++;
+                }
+              }
+              return same >= 2;
+            });
+            if (next.length === water.length) break;
+            water = next;
+          }
+          patchCells = [...water, ...bridgeMap.values()];
+          if (patchCells.length < 14) continue;
+        }
+        if (this.stampWithConnectivity(patchCells, F_FEATURE)) break;
       }
     }
   }
@@ -2102,10 +2696,9 @@ class DistrictBuilder {
   private applyTreeClusters(): void {
     const [lo, hi] = this.archetype.treeClusters;
     if (hi <= 0) return;
-    const count =
-      (this.spawnDistrict
-        ? Math.max(2, lo - 2)
-        : lo + this.rng.int(hi - lo + 1)) + (this.spawnDistrict ? 1 : 2);
+    const count = this.spawnDistrict
+      ? Math.max(2, lo - 1)
+      : lo + this.rng.int(hi - lo + 1) + 1;
     for (let t = 0; t < count; t++) {
       for (let attempt = 0; attempt < 20; attempt++) {
         const rx = 2.2 + this.rng.range(0, 3);
@@ -2134,13 +2727,13 @@ class DistrictBuilder {
   private applyRockClusters(): void {
     // 各主题都加入自然岩壁/石丘：打断大块空地，形成天然掩体与视线遮挡
     const count = this.spawnDistrict
-      ? 2
-      : (this.theme === "wilds" ? 4 : 11) +
-        this.rng.int(this.theme === "wilds" ? 2 : 6);
+      ? 1
+      : (this.theme === "wilds" ? 1 : 3) +
+        this.rng.int(this.theme === "wilds" ? 2 : 3);
     for (let t = 0; t < count; t++) {
       for (let attempt = 0; attempt < 24; attempt++) {
-        const rx = 1.7 + this.rng.range(0, this.theme === "wilds" ? 2.2 : 2.7);
-        const ry = 1.5 + this.rng.range(0, this.theme === "wilds" ? 1.8 : 2.3);
+        const rx = 1.25 + this.rng.range(0, this.theme === "wilds" ? 1.0 : 1.4);
+        const ry = 1.15 + this.rng.range(0, this.theme === "wilds" ? 0.9 : 1.2);
         const cx = 10 + this.rng.range(0, D - 20);
         const cy = 10 + this.rng.range(0, D - 20);
         const cells: { x: number; y: number; code: number }[] = [];
@@ -2172,13 +2765,23 @@ class DistrictBuilder {
       const idx = this.i(x, y);
       if ((this.flags[idx] as number) & F_FEATURE) return false;
       if (this.tiles[idx] !== C_FLOOR) return false;
+      // 不塞进已有障碍围成的窄缝，避免单格点缀把通路堵死
+      let blockedAround = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const k = this.get(x + dx, y + dy);
+          if (BLOCK_CODES.has(k)) blockedAround++;
+        }
+      }
+      if (blockedAround >= 5) return false;
       this.tiles[idx] = code;
       this.flags[idx] = (this.flags[idx] as number) | F_FEATURE;
       placed.push(idx);
       return true;
     };
     if (isWilds) {
-      const count = 140 + this.rng.int(60);
+      const count = 190 + this.rng.int(60);
       for (let k = 0; k < count; k++) {
         for (let attempt = 0; attempt < 8; attempt++) {
           const x =
@@ -2196,7 +2799,7 @@ class DistrictBuilder {
         [1, 1],
         [1, -1],
       ];
-      const groups = 30 + this.rng.int(14);
+      const groups = 22 + this.rng.int(8);
       for (let g = 0; g < groups; g++) {
         const dir = this.rng.pick(dirs);
         const len = 2 + this.rng.int(3);
@@ -2229,22 +2832,22 @@ class DistrictBuilder {
         }
       }
       // 少量单柱/落石
-      const singles = 18 + this.rng.int(10);
+      const singles = 12 + this.rng.int(8);
       for (let k = 0; k < singles; k++) {
         for (let attempt = 0; attempt < 6; attempt++) {
           const x =
             BOUNDARY_BAND + 2 + this.rng.int(D - (BOUNDARY_BAND + 2) * 2);
           const y =
             BOUNDARY_BAND + 2 + this.rng.int(D - (BOUNDARY_BAND + 2) * 2);
-          if (tryPlace(x, y, this.rng.next() < 0.7 ? C_PILLAR : C_WALL)) break;
+          if (tryPlace(x, y, C_PILLAR)) break;
         }
       }
     }
-    if (placed.length > 0 && !this.allWalkableReachable()) {
-      for (const idx of placed) {
-        this.tiles[idx] = C_FLOOR;
-        this.flags[idx] = (this.flags[idx] as number) & ~F_FEATURE;
-      }
+    // 若极端情况下仍有单格点缀切断通路，只回退最后放置的少数几格直到全连通
+    while (placed.length > 0 && !this.allWalkableReachable()) {
+      const idx = placed.pop() as number;
+      this.tiles[idx] = C_FLOOR;
+      this.flags[idx] = (this.flags[idx] as number) & ~F_FEATURE;
     }
   }
 

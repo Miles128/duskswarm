@@ -61,6 +61,10 @@ interface Audit {
   walkRatio: number;
   blockedRatio: number;
   hazardRatio: number;
+  wallRatio: number;
+  treeRatio: number;
+  waterRatio: number;
+  bridgeRatio: number;
   patch9Ratio: number;
   patch3Kinds: number;
   densityStd: number;
@@ -69,9 +73,19 @@ interface Audit {
   structures: ReturnType<typeof listStructuresInRect>;
   roofedCount: number;
   openCount: number;
+  openLargeCount: number;
+  openMediumCount: number;
+  openSmallCount: number;
+  openTinyCount: number;
   footprintSignatures: number;
   centralReachablePct: number;
   centralWalkable: number;
+  wideRoadCells: number;
+  narrowRoadCells: number;
+  centralWaterCells: number;
+  centralBridgeCells: number;
+  centralTreeCells: number;
+  centralWallCells: number;
 }
 
 const auditCache = new Map<string, Audit>();
@@ -96,6 +110,10 @@ function audit(sel: MapSelectionId, seed: number): Audit {
   let walkable = 0;
   let blocked = 0;
   let hazard = 0;
+  let wallCount = 0;
+  let treeCount = 0;
+  let waterCount = 0;
+  let bridgeCount = 0;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const k = tileAt(map, minX + x, minY + y);
@@ -107,6 +125,10 @@ function audit(sel: MapSelectionId, seed: number): Audit {
       if (k === "lava" || k === "ice" || k === "swamp" || k === "water") {
         hazard++;
       }
+      if (k === "wall") wallCount++;
+      else if (k === "tree") treeCount++;
+      else if (k === "water") waterCount++;
+      else if (k === "bridge") bridgeCount++;
     }
   }
   // 连通性：从出生点 BFS，中央 3×3 片区（本地偏移 D..4D）内可走格全部可达
@@ -225,9 +247,21 @@ function audit(sel: MapSelectionId, seed: number): Audit {
   const signatures = new Set<string>();
   let roofedCount = 0;
   let openCount = 0;
+  let openLargeCount = 0;
+  let openMediumCount = 0;
+  let openSmallCount = 0;
+  let openTinyCount = 0;
   for (const s of structures) {
-    if (s.roofed) roofedCount++;
-    else openCount++;
+    if (s.roofed) {
+      roofedCount++;
+    } else {
+      openCount++;
+      const area = s.w * s.h;
+      if (area >= 120) openLargeCount++;
+      else if (area >= 60) openMediumCount++;
+      else if (area >= 28) openSmallCount++;
+      else openTinyCount++;
+    }
     let sig = "";
     for (let yy = 0; yy < s.h; yy++) {
       for (let xx = 0; xx < s.w; xx++) {
@@ -237,11 +271,49 @@ function audit(sel: MapSelectionId, seed: number): Audit {
     signatures.add(sig);
   }
 
+  // 中央 3×3 片区道路 / 水域 / 林地与石墙盘点：统计 5 格宽主街与 2 格宽窄巷的覆盖格
+  const wMin = -D;
+  const wMax = 2 * D;
+  const isPathAt = (wx: number, wy: number): boolean =>
+    tileAt(map, wx, wy) === "path";
+  let wideRoadCells = 0;
+  let narrowRoadCells = 0;
+  let centralWaterCells = 0;
+  let centralBridgeCells = 0;
+  let centralTreeCells = 0;
+  let centralWallCells = 0;
+  for (let wy = wMin; wy < wMax; wy++) {
+    for (let wx = wMin; wx < wMax; wx++) {
+      const k = tileAt(map, wx, wy);
+      if (k === "water") centralWaterCells++;
+      else if (k === "bridge") centralBridgeCells++;
+      else if (k === "tree") centralTreeCells++;
+      else if (k === "wall") centralWallCells++;
+      else if (k === "path") {
+        let up = 0;
+        while (wy - up - 1 >= wMin && isPathAt(wx, wy - up - 1)) up++;
+        let down = 0;
+        while (wy + down + 1 < wMax && isPathAt(wx, wy + down + 1)) down++;
+        let left = 0;
+        while (wx - left - 1 >= wMin && isPathAt(wx - left - 1, wy)) left++;
+        let right = 0;
+        while (wx + right + 1 < wMax && isPathAt(wx + right + 1, wy)) right++;
+        const thickness = Math.min(up + down + 1, left + right + 1);
+        if (thickness >= 4) wideRoadCells++;
+        else if (thickness <= 2) narrowRoadCells++;
+      }
+    }
+  }
+
   const result: Audit = {
     map,
     walkRatio: walkable / (size * size),
     blockedRatio: blocked / (size * size),
     hazardRatio: hazard / (size * size),
+    wallRatio: wallCount / (size * size),
+    treeRatio: treeCount / (size * size),
+    waterRatio: waterCount / (size * size),
+    bridgeRatio: bridgeCount / (size * size),
     patch9Ratio: patch9.size / patch9Samples,
     patch3Kinds: patch3.size,
     densityStd,
@@ -250,9 +322,19 @@ function audit(sel: MapSelectionId, seed: number): Audit {
     structures,
     roofedCount,
     openCount,
+    openLargeCount,
+    openMediumCount,
+    openSmallCount,
+    openTinyCount,
     footprintSignatures: signatures.size,
     centralReachablePct: centralReached / Math.max(1, centralWalkable),
     centralWalkable,
+    wideRoadCells,
+    narrowRoadCells,
+    centralWaterCells,
+    centralBridgeCells,
+    centralTreeCells,
+    centralWallCells,
   };
   auditCache.set(key, result);
   return result;
@@ -353,25 +435,57 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
       const a = audit(sel, 777);
       expect(a.centralReachablePct).toBe(1);
       expect(a.centralWalkable).toBeGreaterThan(20000);
-      // 可走地面与阻挡占比：告别大面积空洞深渊，同时保留走位掩体
-      expect(a.walkRatio).toBeGreaterThan(0.68);
-      expect(a.walkRatio).toBeLessThan(0.92);
-      expect(a.blockedRatio).toBeGreaterThan(0.1);
+      // 可走地面大幅提升（保底连通），但仍保留自然掩体
+      expect(a.walkRatio).toBeGreaterThan(0.72);
+      expect(a.walkRatio).toBeLessThan(0.97);
+      expect(a.blockedRatio).toBeGreaterThan(0.03);
+      // 石墙收敛：石墙占比压在 6% 以下，荒野另低于 3.5%
+      expect(a.wallRatio).toBeLessThan(0.06);
+      if (THEME_OF[sel] === "wilds") {
+        expect(a.wallRatio).toBeLessThan(0.035);
+      }
       // 危险地形为成型贴片，占比受控
       expect(a.hazardRatio).toBeGreaterThan(0.025);
-      expect(a.hazardRatio).toBeLessThan(0.1);
-      // 局部格局与宏观密度均显著高于旧版单层生成器
-      expect(a.patch9Ratio).toBeGreaterThan(0.42);
-      expect(a.patch3Kinds).toBeGreaterThan(190);
-      expect(a.densityStd).toBeGreaterThan(0.05);
-      // 片区原型多样性：5×5 片区至少 5 种原型，相邻同型率不高于 20%
+      expect(a.hazardRatio).toBeLessThan(0.12);
+      // 局部格局与宏观密度仍保持随机差异
+      expect(a.patch9Ratio).toBeGreaterThan(0.33);
+      expect(a.patch3Kinds).toBeGreaterThan(180);
+      expect(a.densityStd).toBeGreaterThan(0.03);
+      // 片区原型多样性：5×5 片区至少 5 种原型，相邻同型率不高于 15%
       expect(a.archetypeCount).toBeGreaterThanOrEqual(5);
-      expect(a.adjacentSameRatio).toBeLessThanOrEqual(0.2);
-      // 建筑内容：数量、屋顶/开放类型与平面种类
-      expect(a.structures.length).toBeGreaterThan(70);
-      expect(a.roofedCount).toBeGreaterThan(20);
+      expect(a.adjacentSameRatio).toBeLessThanOrEqual(0.15);
+      // 建筑内容：保留适量房子与开放厅堂，但数量收敛以减少成片石墙
+      expect(a.structures.length).toBeGreaterThan(45);
+      expect(a.roofedCount).toBeGreaterThan(10);
       expect(a.openCount).toBeGreaterThan(20);
       expect(a.footprintSignatures).toBeGreaterThan(20);
+      if (THEME_OF[sel] !== "wilds") {
+        // 非荒野主题同时拥有大 / 中 / 小 / 微型开放房间
+        expect(a.openLargeCount).toBeGreaterThan(5);
+        expect(a.openMediumCount).toBeGreaterThan(5);
+        expect(a.openSmallCount).toBeGreaterThan(5);
+        expect(a.openTinyCount).toBeGreaterThan(5);
+      }
+      // 宽路（≥4 格）与窄巷（≤2 格）同时存在，宽路显著多于窄巷
+      expect(a.wideRoadCells).toBeGreaterThan(1000);
+      expect(a.narrowRoadCells).toBeGreaterThan(200);
+      expect(a.wideRoadCells).toBeGreaterThan(a.narrowRoadCells * 2);
+      // 水域 / 木桥 / 森林平衡：荒野每片水域配桥且林地占 4%–10%，地牢有带桥水域
+      if (THEME_OF[sel] === "wilds") {
+        expect(a.treeRatio).toBeGreaterThan(0.04);
+        expect(a.treeRatio).toBeLessThan(0.1);
+        expect(a.waterRatio).toBeGreaterThan(0.015);
+        expect(a.bridgeRatio).toBeGreaterThan(0.002);
+        expect(a.centralTreeCells).toBeGreaterThan(1500);
+        expect(a.centralWaterCells).toBeGreaterThan(400);
+        expect(a.centralBridgeCells).toBeGreaterThan(40);
+        expect(a.centralBridgeCells / a.centralWaterCells).toBeGreaterThan(
+          0.06,
+        );
+      } else if (THEME_OF[sel] === "dungeon") {
+        expect(a.centralWaterCells).toBeGreaterThan(50);
+        expect(a.centralBridgeCells).toBeGreaterThan(5);
+      }
       // 三个地牢系主题必须拥有各自的主题危险地形
       const kinds = new Set<TileKind>();
       for (let y = -96; y < 192; y += 3) {
@@ -387,6 +501,54 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
       } else {
         expect(kinds.has("tree")).toBe(true);
         expect(kinds.has("path")).toBe(true);
+        expect(kinds.has("water")).toBe(true);
+        expect(kinds.has("bridge")).toBe(true);
+      }
+    },
+  );
+
+  it.each(["dungeon-infinite", "forge-infinite", "frost-infinite"] as const)(
+    "%s 每个片区同时包含大/中/小/微型开放房间并保留至少 1 座屋顶房舍",
+    (sel) => {
+      const map = buildMapForSelection(sel, 777);
+      const D = MAP_DISTRICT_SIZE;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const x0 = dx * D;
+          const y0 = dy * D;
+          const structs = listStructuresInRect(
+            map,
+            x0,
+            y0,
+            x0 + D - 1,
+            y0 + D - 1,
+          ).filter(
+            (s) =>
+              Math.floor((s.x + 0.5) / D) === dx &&
+              Math.floor((s.y + 0.5) / D) === dy,
+          );
+          let roofed = 0;
+          let large = 0;
+          let medium = 0;
+          let small = 0;
+          let tiny = 0;
+          for (const s of structs) {
+            if (s.roofed) {
+              roofed++;
+              continue;
+            }
+            const area = s.w * s.h;
+            if (area >= 120) large++;
+            else if (area >= 60) medium++;
+            else if (area >= 28) small++;
+            else tiny++;
+          }
+          expect(roofed, `${sel}@${dx},${dy} roofed`).toBeGreaterThanOrEqual(1);
+          expect(large, `${sel}@${dx},${dy} large`).toBeGreaterThanOrEqual(1);
+          expect(medium, `${sel}@${dx},${dy} medium`).toBeGreaterThanOrEqual(1);
+          expect(small, `${sel}@${dx},${dy} small`).toBeGreaterThanOrEqual(1);
+          expect(tiny, `${sel}@${dx},${dy} tiny`).toBeGreaterThanOrEqual(1);
+        }
       }
     },
   );

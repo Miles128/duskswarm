@@ -201,8 +201,8 @@ describe("新特殊宝珠与宝箱掉落规则", () => {
     expect(calls).toBe(0);
   });
 
-  it("宝箱掉落：Boss 必掉黄金箱，巨型精英必掉白银箱，精英 5% 掉白银箱，普通怪不掉", () => {
-    expect(CHEST_ELITE_DROP_CHANCE).toBeCloseTo(0.05);
+  it("宝箱掉落：Boss 必掉黄金箱，巨型精英必掉白银箱，精英 25% 掉白银箱，普通怪不掉", () => {
+    expect(CHEST_ELITE_DROP_CHANCE).toBeCloseTo(0.25);
     expect(
       rollChestDrop({ elite: true, miniBoss: false, boss: true }, () => 0.9),
     ).toBe("gold");
@@ -210,10 +210,10 @@ describe("新特殊宝珠与宝箱掉落规则", () => {
       rollChestDrop({ elite: false, miniBoss: true, boss: false }, () => 0.9),
     ).toBe("silver");
     expect(
-      rollChestDrop({ elite: true, miniBoss: false, boss: false }, () => 0.049),
+      rollChestDrop({ elite: true, miniBoss: false, boss: false }, () => 0.249),
     ).toBe("silver");
     expect(
-      rollChestDrop({ elite: true, miniBoss: false, boss: false }, () => 0.05),
+      rollChestDrop({ elite: true, miniBoss: false, boss: false }, () => 0.25),
     ).toBeNull();
     expect(
       rollChestDrop({ elite: false, miniBoss: false, boss: false }, () => 0),

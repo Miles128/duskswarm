@@ -1,28 +1,57 @@
 /**
- * 地形事件纯逻辑：周期性触发的地形潮汐（熔岩喷发 / 寒霜侵袭 / 瘴气弥漫 / 符文共鸣）。
- * 每个事件同时包含「危险地形」（伤害/减速，对怪物加成更高）与「增益地形」（玩家站上去获得移速/冷却/减伤/事件限时回复），
- * 并周期性在受影响地形周围释放脉冲（主要伤害怪物，玩家仅站在危险地形上才会被波及）。
+ * 地面事件纯逻辑：周期性触发的地形潮汐（熔岩喷发 / 寒霜侵袭 / 瘴气弥漫 / 符文共鸣）
+ * 与临时场地事件（烈焰栅栏 / 地雷阵 / 空投补给），两者共用同一套加权抽取与 60 秒总间隔。
+ * 地形潮汐同时包含「危险地形」（伤害/减速，对怪物加成更高）与「增益地形」（玩家站上去获得移速/冷却/减伤/事件限时回复），
+ * 并周期性在受影响地形周围释放脉冲；场地事件由场景固定槽位表现，不改写地图图块。
  * 不依赖 Phaser 与 DOM，状态由 GameScene 持有并在 startRun 重置。
  */
 import { BALANCE } from "./balance";
 import type { Rng } from "./rng";
 import type { MapTheme, TerrainEffect, TileKind } from "./terrain";
 
-export type TerrainEventKind =
+export type TileTerrainEventKind =
   "lava-surge" | "frost-snap" | "miasma" | "rune-surge";
+
+export type FieldTerrainEventKind = "flame-wall" | "minefield" | "supply-drop";
+
+export type TerrainEventKind = TileTerrainEventKind | FieldTerrainEventKind;
+
+export const TILE_TERRAIN_EVENT_KINDS: readonly TileTerrainEventKind[] = [
+  "lava-surge",
+  "frost-snap",
+  "miasma",
+  "rune-surge",
+];
+
+export const FIELD_TERRAIN_EVENT_KINDS: readonly FieldTerrainEventKind[] = [
+  "flame-wall",
+  "minefield",
+  "supply-drop",
+];
+
+export function isTileTerrainEvent(
+  kind: TerrainEventKind | null,
+): kind is TileTerrainEventKind {
+  return (
+    kind !== null &&
+    (TILE_TERRAIN_EVENT_KINDS as readonly string[]).includes(kind)
+  );
+}
 
 export interface TerrainEventDef {
   kind: TerrainEventKind;
+  /** tile = 强化地图图块；field = 临时场地危害/补给 */
+  mode: "tile" | "field";
   title: string;
   subtitle: string;
   color: string;
-  /** 危险地形：事件期间效果加剧，并作为脉冲发源地 */
-  hazardTile: TileKind;
-  /** 增益地形：玩家站在这些格子上获得事件增益 */
+  /** 危险地形（仅 tile 事件）：事件期间效果加剧，并作为脉冲发源地 */
+  hazardTile?: TileKind;
+  /** 增益地形：玩家站在这些格子上获得事件增益（field 事件为空） */
   boonTiles: readonly TileKind[];
-  /** 增益短标签（HUD 显示） */
+  /** 增益短标签（HUD 显示，field 事件为空） */
   boonLabel: string;
-  /** 增益完整说明 */
+  /** 增益完整说明（field 事件为空） */
   boonDesc: string;
   duration: number;
 }
@@ -70,6 +99,7 @@ export const TERRAIN_EVENT_PULSE_SCAN_RADIUS =
 export const TERRAIN_EVENT_DEFS: Record<TerrainEventKind, TerrainEventDef> = {
   "lava-surge": {
     kind: "lava-surge",
+    mode: "tile",
     title: "熔岩喷发",
     subtitle: "岩浆灼烧↑（怪物更甚）· 土路/木桥移速与冷却↑",
     color: "#ff8a3d",
@@ -81,6 +111,7 @@ export const TERRAIN_EVENT_DEFS: Record<TerrainEventKind, TerrainEventDef> = {
   },
   "frost-snap": {
     kind: "frost-snap",
+    mode: "tile",
     title: "寒霜侵袭",
     subtitle: "冰面减速加剧并冻伤 · 草丛减伤 20% 且冷却回复 ↑",
     color: "#9fe4ff",
@@ -92,6 +123,7 @@ export const TERRAIN_EVENT_DEFS: Record<TerrainEventKind, TerrainEventDef> = {
   },
   miasma: {
     kind: "miasma",
+    mode: "tile",
     title: "瘴气弥漫",
     subtitle: "毒沼侵蚀加剧 · 草丛持续回复生命",
     color: "#9ee66e",
@@ -103,6 +135,7 @@ export const TERRAIN_EVENT_DEFS: Record<TerrainEventKind, TerrainEventDef> = {
   },
   "rune-surge": {
     kind: "rune-surge",
+    mode: "tile",
     title: "符文共鸣",
     subtitle: "符文脉冲伤敌 · 站上符文加速并快速回复冷却",
     color: "#f4ce62",
@@ -112,14 +145,47 @@ export const TERRAIN_EVENT_DEFS: Record<TerrainEventKind, TerrainEventDef> = {
     boonDesc: "符文移速 +15%，与基础符文叠至冷却回复 ×1.6",
     duration: TERRAIN_EVENT_DURATION,
   },
+  "flame-wall": {
+    kind: "flame-wall",
+    mode: "field",
+    title: "烈焰栅栏",
+    subtitle: "预警后燃起直线火墙 · 引怪入火可重创敌人（怪物更伤）",
+    color: "#ff6038",
+    boonTiles: [],
+    boonLabel: "",
+    boonDesc: "",
+    duration: BALANCE.fieldEvents.flameWall.duration,
+  },
+  minefield: {
+    kind: "minefield",
+    mode: "field",
+    title: "地雷阵",
+    subtitle: "地面陆续布设可引爆地雷 · 引怪踩雷并触发连锁爆炸",
+    color: "#ffb347",
+    boonTiles: [],
+    boonLabel: "",
+    boonDesc: "",
+    duration: BALANCE.fieldEvents.minefield.duration,
+  },
+  "supply-drop": {
+    kind: "supply-drop",
+    mode: "field",
+    title: "空投补给",
+    subtitle: "附近落下限时补给信标 · 靠近开启得金币与治疗宝珠",
+    color: "#8ce0d0",
+    boonTiles: [],
+    boonLabel: "",
+    boonDesc: "",
+    duration: BALANCE.fieldEvents.supplyDrop.duration,
+  },
 };
 
 export const TERRAIN_EVENT_PULSES: Record<
-  TerrainEventKind,
+  TileTerrainEventKind,
   TerrainEventPulseSpec
 > = BALANCE.terrainEventPulses;
 
-const THEME_WEIGHTS: Record<MapTheme, Record<TerrainEventKind, number>> = {
+const THEME_WEIGHTS: Record<MapTheme, Record<TileTerrainEventKind, number>> = {
   wilds: {
     "lava-surge": 1,
     "frost-snap": 1,
@@ -146,23 +212,42 @@ const THEME_WEIGHTS: Record<MapTheme, Record<TerrainEventKind, number>> = {
   },
 };
 
-/** 按主题权重抽取地形事件，尽量避免与上一次重复 */
+/** 临时场地事件权重保持低位，避免新事件挤占原有地形潮汐 */
+const FIELD_EVENT_WEIGHTS: Record<FieldTerrainEventKind, number> = {
+  "flame-wall": BALANCE.fieldEvents.flameWall.weight,
+  minefield: BALANCE.fieldEvents.minefield.weight,
+  "supply-drop": BALANCE.fieldEvents.supplyDrop.weight,
+};
+
+const ALL_EVENT_KINDS: readonly TerrainEventKind[] = [
+  ...TILE_TERRAIN_EVENT_KINDS,
+  ...FIELD_TERRAIN_EVENT_KINDS,
+];
+
+function eventWeight(theme: MapTheme, kind: TerrainEventKind): number {
+  return isTileTerrainEvent(kind)
+    ? THEME_WEIGHTS[theme][kind]
+    : FIELD_EVENT_WEIGHTS[kind];
+}
+
+/** 按主题权重 + 场地事件低权重抽取地面事件，尽量避免与上一次重复 */
 export function pickTerrainEvent(
   rng: Rng,
   theme: MapTheme,
   lastKind: TerrainEventKind | null = null,
 ): TerrainEventKind {
-  const weights = THEME_WEIGHTS[theme];
-  const all = Object.keys(weights) as TerrainEventKind[];
-  const pool = lastKind ? all.filter((k) => k !== lastKind) : all;
   let total = 0;
-  for (const k of pool) total += weights[k];
+  for (const k of ALL_EVENT_KINDS) {
+    if (k === lastKind) continue;
+    total += eventWeight(theme, k);
+  }
   let roll = rng.next() * total;
-  for (const k of pool) {
-    roll -= weights[k];
+  for (const k of ALL_EVENT_KINDS) {
+    if (k === lastKind) continue;
+    roll -= eventWeight(theme, k);
     if (roll < 0) return k;
   }
-  return pool[pool.length - 1] ?? "rune-surge";
+  return ALL_EVENT_KINDS[ALL_EVENT_KINDS.length - 1] ?? "rune-surge";
 }
 
 /** 查询某地形在事件期间的玩家增益（未站在增益地形上返回 inactive） */
@@ -190,7 +275,12 @@ function makeActiveBoon(
 }
 
 const EVENT_BOONS: Readonly<
-  Record<TerrainEventKind, { tiles: ReadonlySet<TileKind>; boon: TerrainBoon }>
+  Partial<
+    Record<
+      TerrainEventKind,
+      { tiles: ReadonlySet<TileKind>; boon: TerrainBoon }
+    >
+  >
 > = {
   "lava-surge": {
     tiles: new Set(TERRAIN_EVENT_DEFS["lava-surge"].boonTiles),
@@ -229,7 +319,7 @@ export function terrainEventBoon(
 ): TerrainBoon {
   if (!active) return INACTIVE_BOON;
   const entry = EVENT_BOONS[active];
-  return entry.tiles.has(tileKind) ? entry.boon : INACTIVE_BOON;
+  return entry && entry.tiles.has(tileKind) ? entry.boon : INACTIVE_BOON;
 }
 
 const EVENT_EFFECT_CACHE = new Map<string, TerrainEffect>();
@@ -242,12 +332,13 @@ export function terrainEventEffect(
   boss = false,
   monster = false,
 ): TerrainEffect {
-  if (!active) return base;
+  if (!active || !isTileTerrainEvent(active)) return base;
+  const def = TERRAIN_EVENT_DEFS[active];
+  if (!def.hazardTile) return base;
   const key = `${base.kind}:${base.speedMul}:${base.dot}:${base.blocked}:${active}:${boss}:${monster}`;
   const cached = EVENT_EFFECT_CACHE.get(key);
   if (cached) return cached;
 
-  const def = TERRAIN_EVENT_DEFS[active];
   const isHazard = base.kind === def.hazardTile;
   const boon = monster ? INACTIVE_BOON : terrainEventBoon(base.kind, active);
   if (!isHazard && !boon.active) return base;
@@ -339,12 +430,20 @@ export function stepTerrainEvent(
   return kind;
 }
 
-/** 推进事件脉冲计时；到点返回 true（调用方执行一次地形脉冲） */
+/** 提前结束当前事件（如空投补给被拾取/过期），不影响下一次事件倒计时 */
+export function endTerrainEvent(state: TerrainEventState): void {
+  state.active = null;
+  state.remaining = 0;
+  state.pulseTimer = TERRAIN_EVENT_PULSE_INTERVAL;
+}
+
+/** 推进事件脉冲计时；到点返回 true（仅 tile 事件执行一次地形脉冲） */
 export function stepTerrainPulse(
   state: TerrainEventState,
   dt: number,
 ): boolean {
-  if (!state.active || dt <= 0) return false;
+  if (!state.active || !isTileTerrainEvent(state.active) || dt <= 0)
+    return false;
   state.pulseTimer -= dt;
   if (state.pulseTimer > 0) return false;
   state.pulseTimer += TERRAIN_EVENT_PULSE_INTERVAL;
@@ -352,7 +451,7 @@ export function stepTerrainPulse(
   return true;
 }
 
-/** 地形事件期间的环境粒子预设与配色 */
+/** 地面事件期间的环境粒子预设与配色 */
 export function terrainEventParticle(kind: TerrainEventKind): {
   preset: "ember" | "ice" | "smoke" | "spark";
   color: number;
@@ -366,5 +465,11 @@ export function terrainEventParticle(kind: TerrainEventKind): {
       return { preset: "smoke", color: 0x8bbf5a };
     case "rune-surge":
       return { preset: "spark", color: 0xf4ce62 };
+    case "flame-wall":
+      return { preset: "ember", color: 0xff6038 };
+    case "minefield":
+      return { preset: "spark", color: 0xffb347 };
+    case "supply-drop":
+      return { preset: "spark", color: 0x8ce0d0 };
   }
 }

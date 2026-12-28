@@ -482,25 +482,30 @@ describe("学习与职能冷却规则", () => {
     expect(run.learnedSkills).toEqual([]);
   });
 
-  it("片伤技能最多学 3 个，超过职能上限抛错；全部候选只来自本职业", () => {
-    const run = createRun("mage");
+  it("片伤技能最多学 4 个，超过职能上限抛错；全部候选只来自本职业", () => {
+    const run = createRun("rogue");
     expect(
-      learnableSkillCandidates(run).every((s) => s.classId === "mage"),
+      learnableSkillCandidates(run).every((s) => s.classId === "rogue"),
     ).toBe(true);
-    const aoes = learnableSkillsOf("mage").filter(
+    const aoes = learnableSkillsOf("rogue").filter(
       (s) => s.inPool && s.role === "aoe",
     );
-    learnSkill(run, aoes[0]!.id);
-    learnSkill(run, aoes[1]!.id);
-    learnSkill(run, aoes[2]!.id);
+    expect(aoes.length).toBeGreaterThan(MAX_AOE_SKILLS);
+    for (let i = 0; i < MAX_AOE_SKILLS; i++) {
+      learnSkill(run, aoes[i]!.id);
+    }
     expect(run.learnedSkills).toHaveLength(MAX_AOE_SKILLS);
-    expect(() => learnSkill(run, aoes[3]!.id)).toThrow(/已满/);
-    expect(run.learnedSkills.length).toBeLessThanOrEqual(MAX_LEARNED_SKILLS);
+    expect(() => learnSkill(run, aoes[MAX_AOE_SKILLS]!.id)).toThrow(/已满/);
+    const rogueBurst = learnableSkillsOf("rogue").find(
+      (s) => s.inPool && s.role === "burst",
+    )!;
+    learnSkill(run, rogueBurst.id);
+    expect(run.learnedSkills).toHaveLength(MAX_LEARNED_SKILLS);
 
     for (const classId of [
       "warrior",
+      "mage",
       "hunter",
-      "rogue",
       "priest",
       "paladin",
     ] as const) {

@@ -36,7 +36,7 @@ export interface UiCallbacks {
   onStart(classId: ClassId, mapId: MapSelectionId, seedInput: string): void;
   onPickCard(cardId: string): void;
   onReroll(): void;
-  /** 点击 / 触屏施放主动技能槽（0=初始技能，1–4=已学技能） */
+  /** 点击 / 触屏施放主动技能槽（0=初始技能，1–5=已学技能） */
   onCastSkill(slotIndex: number): void;
   onUlt(): void;
   onDash(): void;
@@ -84,7 +84,7 @@ export interface HudData {
   terrainText: string;
   /** 当前地形类型（lava / ice / swamp / grass / rune，用于 HUD 图标） */
   terrainKind: string;
-  /** 技能槽：初始技能（自动连续攻击）+ 已学会的可学习技能（1–4 键主动施放） */
+  /** 技能槽：初始技能（自动连续攻击）+ 已学会的可学习技能（1–5 键主动施放） */
   skillSlots: Array<{
     id: string;
     /** 键位提示（1–5） */
@@ -444,7 +444,7 @@ export class Ui {
           </button>
         </div>
 
-        <div class="hud-hint">WASD 移动 · 自动普攻 · 1–4 职业技能 · 空格 冲刺 · Q 大招 · Esc 暂停 · M 音乐开关</div>
+        <div class="hud-hint">WASD 移动 · 自动普攻 · 1–5 职业技能 · 空格 冲刺 · Q 大招 · Esc 暂停 · M 音乐开关</div>
       </div>
 
       <div id="start-screen" class="overlay">
@@ -1006,7 +1006,7 @@ export class Ui {
       ? ""
       : `${Math.ceil(d.dashCooldown)}`;
 
-    // 技能栏（初始技能自动，1–4=已学技能）：集合 / 精研 / 蓝耗时重建 DOM
+    // 技能栏（初始技能自动，1–5=已学技能）：集合 / 精研 / 蓝耗时重建 DOM
     const skillsKey = `${c.id}|${d.skillSlots
       .map(
         (sk) =>

@@ -380,36 +380,48 @@ describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移�
 });
 
 describe("方案 A：职能槽位与分桶抽取", () => {
-  it("槽位规则为 1 单伤 + 3 片伤，与学习先后顺序无关", () => {
-    expect(MAX_LEARNED_SKILLS).toBe(4);
+  it("槽位规则为 1 单伤 + 4 片伤共 5 个，与学习先后顺序无关", () => {
+    expect(MAX_LEARNED_SKILLS).toBe(5);
     expect(MAX_BURST_SKILLS).toBe(1);
-    expect(MAX_AOE_SKILLS).toBe(3);
+    expect(MAX_AOE_SKILLS).toBe(4);
 
     const run = createRun("warrior");
-    // 先拿满 3 个片伤槽：全部为本职业专属片伤，第 4 个本职业片伤超出职能槽
     const warriorAoes = poolSkillsOf("warrior").filter((s) => s.role === "aoe");
-    expect(warriorAoes.length).toBeGreaterThanOrEqual(4);
+    expect(warriorAoes.length).toBe(4);
     learnSkill(run, warriorAoes[0]!.id);
     learnSkill(run, warriorAoes[1]!.id);
     learnSkill(run, warriorAoes[2]!.id);
-    expect(run.learnedSkills).toHaveLength(3);
-    expect(() => learnSkill(run, warriorAoes[3]!.id)).toThrow(/已满/);
+    learnSkill(run, warriorAoes[3]!.id);
+    expect(run.learnedSkills).toHaveLength(4);
     // 单伤预留槽仍然可学
     const warriorBurst = poolSkillsOf("warrior").find(
       (s) => s.role === "burst",
     )!;
     learnSkill(run, warriorBurst.id);
-    expect(run.learnedSkills).toHaveLength(4);
+    expect(run.learnedSkills).toHaveLength(5);
     expect(learnableSkillCandidates(run)).toEqual([]);
     expect(skillCardsFor(run)).toEqual([]);
 
-    // 反向顺序：先学单伤后仍可学满 3 个片伤；单伤不能学第 2 个
+    // 片伤职能槽满 4 个后第 5 个片伤超出上限（潜行者池中有 5 个 aoe）
+    const rogueRun = createRun("rogue");
+    const rogueAoes = poolSkillsOf("rogue").filter((s) => s.role === "aoe");
+    expect(rogueAoes.length).toBeGreaterThan(4);
+    for (let i = 0; i < 4; i++) learnSkill(rogueRun, rogueAoes[i]!.id);
+    expect(rogueRun.learnedSkills).toHaveLength(4);
+    expect(() => learnSkill(rogueRun, rogueAoes[4]!.id)).toThrow(/已满/);
+
+    // 反向顺序：先学单伤后仍可学满 4 个片伤；单伤不能学第 2 个
     const run2 = createRun("paladin");
     const palBurst = poolSkillsOf("paladin").find((s) => s.role === "burst")!;
     learnSkill(run2, palBurst.id);
     expect(learnableSkillCandidates(run2).every((s) => s.role === "aoe")).toBe(
       true,
     );
+    const palAoes = poolSkillsOf("paladin").filter((s) => s.role === "aoe");
+    expect(palAoes.length).toBe(4);
+    for (const s of palAoes) learnSkill(run2, s.id);
+    expect(run2.learnedSkills).toHaveLength(5);
+    expect(learnableSkillCandidates(run2)).toEqual([]);
   });
 
   it("非在池技能不会被 learnableSkillCandidates 推荐", () => {

@@ -8,7 +8,10 @@ import {
   TERRAIN_EVENT_INTERVAL,
   TERRAIN_EVENT_PULSES,
   TERRAIN_EVENT_PULSE_INTERVAL,
+  TILE_TERRAIN_EVENT_KINDS,
   createTerrainEventState,
+  endTerrainEvent,
+  isTileTerrainEvent,
   pickTerrainEvent,
   stepTerrainEvent,
   stepTerrainPulse,
@@ -16,6 +19,7 @@ import {
   terrainEventBoon,
   terrainEventEffect,
   terrainEventParticle,
+  type TerrainEventKind,
 } from "./terrainEvents";
 
 const RAW: RawMap = {
@@ -39,32 +43,62 @@ const RAW: RawMap = {
 describe("地形事件纯逻辑", () => {
   it("事件定义完整且不连续重复同一事件", () => {
     const rng = new Rng(42);
-    const seen = new Set<string>();
-    for (let i = 0; i < 200; i++) {
-      const k = pickTerrainEvent(rng, "wilds", "miasma");
-      expect(k).not.toBe("miasma");
+    const seen = new Set<TerrainEventKind>();
+    let last: TerrainEventKind | null = "miasma";
+    for (let i = 0; i < 600; i++) {
+      const k = pickTerrainEvent(rng, "wilds", last);
+      expect(k).not.toBe(last);
+      last = k;
       const def = TERRAIN_EVENT_DEFS[k];
       expect(def.title.length).toBeGreaterThan(0);
       expect(def.subtitle.length).toBeGreaterThan(0);
-      expect(def.boonLabel.length).toBeGreaterThan(0);
-      expect(def.boonDesc.length).toBeGreaterThan(0);
-      expect(def.boonTiles.length).toBeGreaterThan(0);
-      expect(def.duration).toBe(TERRAIN_EVENT_DURATION);
+      if (isTileTerrainEvent(k)) {
+        expect(def.mode).toBe("tile");
+        expect(def.boonLabel.length).toBeGreaterThan(0);
+        expect(def.boonDesc.length).toBeGreaterThan(0);
+        expect(def.boonTiles.length).toBeGreaterThan(0);
+        expect(def.duration).toBe(TERRAIN_EVENT_DURATION);
+      } else {
+        expect(def.mode).toBe("field");
+        expect(def.boonTiles.length).toBe(0);
+        expect(def.duration).toBeGreaterThan(0);
+      }
       seen.add(k);
     }
-    expect(seen.size).toBe(3);
+    expect(seen.size).toBe(7);
   });
 
-  it("主题权重偏向对应地形事件", () => {
+  it("主题权重偏向对应地形事件，低权重场地事件合计约占四分之一", () => {
     const rng = new Rng(7);
     let forgeLava = 0;
-    let frostIce = 0;
-    for (let i = 0; i < 400; i++) {
-      if (pickTerrainEvent(rng, "forge") === "lava-surge") forgeLava++;
-      if (pickTerrainEvent(rng, "frost") === "frost-snap") frostIce++;
+    let forgeFrost = 0;
+    let field = 0;
+    let tile = 0;
+    const total = 800;
+    let last: TerrainEventKind | null = null;
+    for (let i = 0; i < total; i++) {
+      const k = pickTerrainEvent(rng, "forge", last);
+      last = k;
+      if (k === "lava-surge") forgeLava++;
+      if (k === "frost-snap") forgeFrost++;
+      if (isTileTerrainEvent(k)) tile++;
+      else field++;
     }
-    expect(forgeLava).toBeGreaterThan(180);
-    expect(frostIce).toBeGreaterThan(180);
+    expect(forgeLava).toBeGreaterThan(forgeFrost * 2);
+    expect(field).toBeGreaterThan(total * 0.15);
+    expect(field).toBeLessThan(total * 0.35);
+    expect(tile).toBeGreaterThan(field);
+
+    let frostIce = 0;
+    let frostLava = 0;
+    let lastFrost: TerrainEventKind | null = null;
+    for (let i = 0; i < total; i++) {
+      const k = pickTerrainEvent(rng, "frost", lastFrost);
+      lastFrost = k;
+      if (k === "frost-snap") frostIce++;
+      if (k === "lava-surge") frostLava++;
+    }
+    expect(frostIce).toBeGreaterThan(frostLava * 2);
   });
 
   it("危险地形只影响对应地形，对怪物加成更高，玩家享受增益地形移速", () => {
@@ -118,6 +152,12 @@ describe("地形事件纯逻辑", () => {
     const pathMonster = terrainEventEffect(path, "lava-surge", false, true);
     expect(pathMonster.speedMul).toBeCloseTo(path.speedMul);
     expect(terrainEventEffect(grass, "lava-surge")).toBe(grass);
+    // 临时场地事件不改写图块效果/增益
+    expect(terrainEventEffect(lava, "flame-wall")).toBe(lava);
+    expect(terrainEventEffect(ice, "supply-drop", false, true)).toBe(ice);
+    expect(terrainEventBoon("grass", "minefield").active).toBe(false);
+    expect(terrainEventBoon("rune", "supply-drop").active).toBe(false);
+    expect(terrainCooldownRecoveryMul("rune", "flame-wall")).toBeCloseTo(1.25);
   });
 
   it("增益地形查询：各事件提供不同减伤 / 冷却 / 移速，瘴气事件草丛限时回血", () => {
@@ -162,10 +202,8 @@ describe("地形事件纯逻辑", () => {
     expect(terrainCooldownRecoveryMul("grass", "miasma")).toBe(1);
   });
 
-  it("事件脉冲规格：全部事件都能伤害怪物，玩家仅危险地形被波及", () => {
-    for (const kind of Object.keys(TERRAIN_EVENT_DEFS) as Array<
-      keyof typeof TERRAIN_EVENT_DEFS
-    >) {
+  it("事件脉冲规格：全部 tile 事件都能伤害怪物，玩家仅危险地形被波及", () => {
+    for (const kind of TILE_TERRAIN_EVENT_KINDS) {
       const spec = TERRAIN_EVENT_PULSES[kind];
       expect(spec.monsterDamage).toBeGreaterThan(0);
       expect(spec.radius).toBeGreaterThan(1);
@@ -179,9 +217,10 @@ describe("地形事件纯逻辑", () => {
     expect(TERRAIN_EVENT_PULSES.miasma.dotDps).toBeGreaterThan(0);
   });
 
-  it("状态机按首触发/间隔推进，事件到期自动结束并支持周期脉冲", () => {
+  it("状态机按 60 秒总间隔推进，事件到期自动结束并支持周期脉冲", () => {
     const rng = new Rng(123);
     const state = createTerrainEventState();
+    expect(TERRAIN_EVENT_INTERVAL).toBe(60);
     expect(state.nextIn).toBe(TERRAIN_EVENT_FIRST_TIME);
     expect(state.pulseTimer).toBe(TERRAIN_EVENT_PULSE_INTERVAL);
     expect(stepTerrainPulse(state, 10)).toBe(false);
@@ -190,23 +229,43 @@ describe("地形事件纯逻辑", () => {
     ).toBeNull();
     const started = stepTerrainEvent(state, 1, rng, "wilds");
     expect(started).not.toBeNull();
+    if (!started) throw new Error("事件未触发");
     expect(state.active).toBe(started);
-    expect(state.remaining).toBeCloseTo(TERRAIN_EVENT_DURATION);
+    expect(state.remaining).toBeCloseTo(TERRAIN_EVENT_DEFS[started].duration);
     expect(state.nextIn).toBeCloseTo(TERRAIN_EVENT_INTERVAL);
     expect(state.pulseTimer).toBeCloseTo(TERRAIN_EVENT_PULSE_INTERVAL);
-    expect(stepTerrainPulse(state, TERRAIN_EVENT_PULSE_INTERVAL - 0.1)).toBe(
-      false,
-    );
-    expect(stepTerrainPulse(state, 0.11)).toBe(true);
-    expect(state.pulseTimer).toBeGreaterThan(
+
+    // 场地事件不执行地形脉冲；tile 事件才按脉冲间隔返回 true
+    const pulseState = createTerrainEventState();
+    pulseState.active = "flame-wall";
+    expect(stepTerrainPulse(pulseState, 10)).toBe(false);
+    pulseState.active = "lava-surge";
+    expect(
+      stepTerrainPulse(pulseState, TERRAIN_EVENT_PULSE_INTERVAL - 0.1),
+    ).toBe(false);
+    expect(stepTerrainPulse(pulseState, 0.11)).toBe(true);
+    expect(pulseState.pulseTimer).toBeGreaterThan(
       TERRAIN_EVENT_PULSE_INTERVAL - 0.05,
     );
-    expect(state.pulseTimer).toBeLessThanOrEqual(TERRAIN_EVENT_PULSE_INTERVAL);
+    expect(pulseState.pulseTimer).toBeLessThanOrEqual(
+      TERRAIN_EVENT_PULSE_INTERVAL,
+    );
+
     expect(
       stepTerrainEvent(state, TERRAIN_EVENT_DURATION + 0.1, rng, "wilds"),
     ).toBeNull();
     expect(state.active).toBeNull();
     expect(state.remaining).toBe(0);
+    expect(state.pulseTimer).toBe(TERRAIN_EVENT_PULSE_INTERVAL);
+
+    // 提前结束当前事件（补给被拾取/过期）不影响下一次事件倒计时
+    const nextBefore = state.nextIn;
+    state.active = "supply-drop";
+    state.remaining = 5;
+    endTerrainEvent(state);
+    expect(state.active).toBeNull();
+    expect(state.remaining).toBe(0);
+    expect(state.nextIn).toBe(nextBefore);
     expect(state.pulseTimer).toBe(TERRAIN_EVENT_PULSE_INTERVAL);
   });
 
