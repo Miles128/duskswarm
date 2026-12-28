@@ -1,26 +1,90 @@
 import { describe, expect, it } from "vitest";
 import {
+  COMBO_BONUS_PER_KILL,
+  COMBO_CAP,
+  COMBO_WINDOW,
   DASH_COOLDOWN,
+  REROLLS_CAP,
+  ULT_MAGE_TICK_DAMAGE,
+  ULT_MAGE_TICK_INTERVAL,
+  ULT_PRIEST_PLAGUE_DOT_DPS,
+  ULT_PRIEST_PLAGUE_DOT_DURATION,
+  ULT_PRIEST_PLAGUE_LIFESTEAL_PCT,
+  ULT_PRIEST_PLAGUE_RADIUS,
+  ULT_WARRIOR_SHIELD_PCT,
+  ULT_WARRIOR_SLOW_DURATION,
+  ULT_WARRIOR_SLOW_PCT,
+  ULT_WARRIOR_SLOW_RADIUS,
+  ROGUE_BLADE_STORM_RADIUS,
+  ROGUE_BLADE_STORM_TICK_DAMAGE_MUL,
+  ROGUE_BLADE_STORM_TICK_INTERVAL,
+  PERFECT_DODGE_HEAL_PCT,
+  PERFECT_DODGE_RESOURCE_PCT,
   PRIEST_RESOURCE_INTERVAL,
+  PRIEST_FINISHER_HEAL_PCT,
+  PRIEST_FINISHER_SHIELD_PCT,
   addXp,
   applyDamage,
   applyClassPassive,
+  armPerfectDodge,
   attackIntervalOf,
+  canPayEnergy,
+  canPayMana,
+  comboBonus,
+  comboMilestone,
+  consumeGuaranteedCrit,
   createModifiers,
+  applyPlayerSlow,
   createRun,
   damageTakenMul,
+  disarmPerfectDodge,
+  tickPerfectDodge,
+  DASH_INVULN_DURATION,
+  energyRegenOf,
+  FINISHER_FLASH_DURATION,
+  finisherFlashRatio,
+  grantRerolls,
+  grantShield,
+  grantUltShield,
+  rogueBladeStormTickDamage,
+  tickRogueBladeStorm,
+  ultMageTickDamage,
+  ultPriestPlagueDps,
+  hasEnergyResource,
+  hasManaResource,
+  manaRegenOf,
+  parseRunSeedParam,
+  payEnergy,
+  payMana,
+  randomRunSeed,
+  refreshRuneSpeedBuff,
+  canReroll,
   heal,
   moveSpeedOf,
   recalcMaxHp,
+  regenEnergy,
+  regenMana,
+  registerKill,
+  resolvePerfectDodge,
+  rollEvasion,
   skillBaseDamage,
+  skillEnergyCostOf,
+  skillManaCostOf,
+  sliceAttackSpeedMul,
+  sliceSpeedMultiplier,
+  spendReroll,
+  startSkillCooldownOf,
+  tickCombatBuffs,
   ultAttackSpeedMul,
   ultCritBonus,
   ultDamageMul,
   ultDamageTakenMul,
   ultRegenPerSec,
+  updateCombo,
   xpForLevel,
 } from "./run";
 import { getClass } from "./classes";
+import { Rng } from "./rng";
 
 describe("单局状态与职业被动", () => {
   it("各职业基础生命与被动生效", () => {
@@ -54,7 +118,9 @@ describe("单局状态与职业被动", () => {
     expect(m.critDmgMul).toBe(2);
     expect(m.damageTakenMul).toBe(1);
     expect(DASH_COOLDOWN).toBe(2.2);
-    expect(PRIEST_RESOURCE_INTERVAL).toBe(1.5);
+    expect(PRIEST_RESOURCE_INTERVAL).toBe(2.5);
+    expect(PRIEST_FINISHER_HEAL_PCT).toBe(0.12);
+    expect(PRIEST_FINISHER_SHIELD_PCT).toBe(0.15);
   });
 
   it("applyClassPassive 可叠加到已有修饰器", () => {
@@ -81,22 +147,46 @@ describe("单局状态与职业被动", () => {
     run.modifiers.moveSpeedMul = 1.5;
     expect(moveSpeedOf(run)).toBeCloseTo(3.9 * 1.5);
   });
+
+  it("加速符文提供 6 秒移速增益，可刷新但不叠加，到期恢复", () => {
+    const run = createRun("rogue");
+    const base = run.classDef.moveSpeed;
+    expect(run.runeSpeedTimer).toBe(0);
+    expect(moveSpeedOf(run)).toBeCloseTo(base);
+
+    refreshRuneSpeedBuff(run);
+    expect(run.runeSpeedTimer).toBe(6);
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 1.25);
+
+    tickCombatBuffs(run, 5.9);
+    expect(run.runeSpeedTimer).toBeCloseTo(0.1);
+    refreshRuneSpeedBuff(run);
+    expect(run.runeSpeedTimer).toBe(6);
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 1.25);
+
+    tickCombatBuffs(run, 6);
+    expect(run.runeSpeedTimer).toBe(0);
+    expect(moveSpeedOf(run)).toBeCloseTo(base);
+  });
 });
 
 describe("经验与升级", () => {
-  it("经验曲线递增", () => {
-    expect(xpForLevel(1)).toBe(8);
-    expect(xpForLevel(2)).toBe(15);
-    expect(xpForLevel(3)).toBe(26);
+  it("经验曲线递增且前中期平滑、比旧二次曲线更轻", () => {
+    expect(xpForLevel(1)).toBe(7);
+    expect(xpForLevel(2)).toBe(11);
+    expect(xpForLevel(3)).toBe(17);
     for (let lv = 1; lv < 60; lv++) {
       expect(xpForLevel(lv + 1)).toBeGreaterThan(xpForLevel(lv));
     }
+    // 10 级升 11 级需求远低于旧公式（旧 10 级约 197、20 级约 768）
+    expect(xpForLevel(10)).toBeLessThan(75);
+    expect(xpForLevel(20)).toBeLessThan(230);
   });
 
   it("addXp 处理连续升级并增加上限与回血", () => {
     const run = createRun("mage");
     const hpBefore = run.hp;
-    const gained = addXp(run, 23); // 8 + 15 = 23 → 连升两级
+    const gained = addXp(run, 18); // 7 + 11 = 18 → 连升两级
     expect(gained).toBe(2);
     expect(run.level).toBe(3);
     expect(run.pendingLevelUps).toBe(2);
@@ -111,9 +201,9 @@ describe("经验与升级", () => {
   it("addXp 计入 xpMul 并保留溢出经验", () => {
     const run = createRun("warrior");
     run.modifiers.xpMul = 2;
-    const gained = addXp(run, 5); // 10 经验 ≥ 8
+    const gained = addXp(run, 4); // 8 经验 ≥ 7，溢出 1
     expect(gained).toBe(1);
-    expect(run.xp).toBe(2);
+    expect(run.xp).toBe(1);
     expect(run.pendingLevelUps).toBe(1);
   });
 
@@ -183,9 +273,9 @@ describe("受击、护盾与大招增益", () => {
     const hunter = createRun("hunter");
     expect(ultAttackSpeedMul(hunter)).toBe(1);
     expect(ultCritBonus(hunter)).toBe(0);
-    hunter.ultTimer = 5;
-    expect(ultAttackSpeedMul(hunter)).toBeCloseTo(1.8);
-    expect(ultCritBonus(hunter)).toBeCloseTo(0.15);
+    hunter.ultTimer = 6;
+    expect(ultAttackSpeedMul(hunter)).toBeCloseTo(2);
+    expect(ultCritBonus(hunter)).toBeCloseTo(0.2);
 
     const rogue = createRun("rogue");
     rogue.ultTimer = 5;
@@ -204,5 +294,478 @@ describe("受击、护盾与大招增益", () => {
     mage.ultTimer = 3;
     expect(ultAttackSpeedMul(mage)).toBe(1);
     expect(ultDamageMul(mage)).toBe(1);
+  });
+});
+
+describe("大招附加效果与剑刃乱舞纯逻辑", () => {
+  it("盾墙开启护盾按 20% 最大生命叠加、受 60% 上限夹紧并取较长持续，减速参数为 50% / 3 秒 / 6 格", () => {
+    const run = createRun("warrior");
+    grantUltShield(run, ULT_WARRIOR_SHIELD_PCT, run.classDef.ultimate.duration);
+    expect(run.shield).toBeCloseTo(run.maxHp * 0.2);
+    expect(run.shieldTimer).toBe(5);
+    grantUltShield(run, 0.5, 3);
+    expect(run.shield).toBeCloseTo(run.maxHp * 0.6);
+    expect(run.shieldTimer).toBe(5);
+
+    expect(ULT_WARRIOR_SHIELD_PCT).toBeCloseTo(0.2);
+    expect(ULT_WARRIOR_SLOW_PCT).toBeCloseTo(0.5);
+    expect(ULT_WARRIOR_SLOW_DURATION).toBe(3);
+    expect(ULT_WARRIOR_SLOW_RADIUS).toBe(6);
+  });
+
+  it("暴风雪跳伤为基础 DPS（22 / 0.4）的 1.5 倍并吃伤害修饰器，持续时长读职业配置 5 秒", () => {
+    const run = createRun("mage");
+    expect(run.classDef.ultimate.duration).toBe(5);
+    expect(ULT_MAGE_TICK_INTERVAL).toBeCloseTo(0.4);
+    expect(ULT_MAGE_TICK_DAMAGE).toBeCloseTo(33);
+    expect(ultMageTickDamage(run)).toBeCloseTo(33);
+    expect(ultMageTickDamage(run) / ULT_MAGE_TICK_INTERVAL).toBeCloseTo(
+      (22 / 0.4) * 1.5,
+    );
+    run.modifiers.damageMul = 2;
+    run.modifiers.skillDmgMul = 1.5;
+    expect(ultMageTickDamage(run)).toBeCloseTo(99);
+  });
+
+  it("牧师大招改为噬灵瘟疫：半径 9、基础 25 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
+    const run = createRun("priest");
+    expect(run.classDef.ultimate.name).toBe("噬灵瘟疫");
+    expect(run.classDef.ultimate.cooldown).toBe(30);
+    expect(ULT_PRIEST_PLAGUE_RADIUS).toBe(9);
+    expect(ULT_PRIEST_PLAGUE_DOT_DPS).toBe(25);
+    expect(ULT_PRIEST_PLAGUE_DOT_DURATION).toBe(6);
+    expect(ULT_PRIEST_PLAGUE_LIFESTEAL_PCT).toBeCloseTo(0.05, 8);
+    expect(ultPriestPlagueDps(run)).toBeCloseTo(25);
+    run.modifiers.damageMul = 2;
+    run.modifiers.skillDmgMul = 1.5;
+    expect(ultPriestPlagueDps(run)).toBeCloseTo(75);
+  });
+
+  it("剑刃乱舞旋风半径 6、每 0.5 秒按初始技能基础伤害结算一跳", () => {
+    const rogue = createRun("rogue");
+    expect(ROGUE_BLADE_STORM_RADIUS).toBe(6);
+    expect(ROGUE_BLADE_STORM_TICK_INTERVAL).toBeCloseTo(0.5);
+    expect(ROGUE_BLADE_STORM_TICK_DAMAGE_MUL).toBe(1);
+    expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(44);
+    rogue.modifiers.damageMul = 1.5;
+    rogue.modifiers.skillDmgMul = 2;
+    expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(132);
+  });
+
+  it("剑刃乱舞脉冲计时：非潜行或未开启大招不计跳并重置，5 秒大招恰好结算 10 跳且结束后清零", () => {
+    const mage = createRun("mage");
+    mage.ultTimer = 5;
+    mage.ultPulseTimer = 0.4;
+    expect(tickRogueBladeStorm(mage, 0.1)).toBe(0);
+    expect(mage.ultPulseTimer).toBe(0);
+
+    const rogue = createRun("rogue");
+    rogue.ultPulseTimer = 0.2;
+    expect(tickRogueBladeStorm(rogue, 0.1)).toBe(0);
+    expect(rogue.ultPulseTimer).toBe(0);
+
+    rogue.ultTimer = rogue.classDef.ultimate.duration;
+    rogue.ultPulseTimer = 0.15;
+    let totalTicks = 0;
+    const dt = 0.05;
+    for (let i = 0; i < 100; i++) {
+      totalTicks += tickRogueBladeStorm(rogue, dt);
+      rogue.ultTimer = Math.max(0, rogue.ultTimer - dt);
+    }
+    expect(totalTicks).toBe(10);
+    expect(rogue.ultPulseTimer).toBeGreaterThan(0);
+    expect(tickRogueBladeStorm(rogue, 0.05)).toBe(0);
+    expect(rogue.ultPulseTimer).toBe(0);
+  });
+});
+
+describe("连杀（Combo）", () => {
+  it("击杀刷新 2 秒窗口并累计连杀与最高纪录", () => {
+    const run = createRun("warrior");
+    expect(run.combo).toBe(0);
+    expect(run.comboBest).toBe(0);
+    expect(comboBonus(run)).toBeCloseTo(1);
+
+    expect(registerKill(run)).toBe(1);
+    expect(registerKill(run)).toBe(2);
+    expect(run.comboTimer).toBeCloseTo(COMBO_WINDOW);
+    expect(run.comboBest).toBe(2);
+    registerKill(run);
+    expect(run.combo).toBe(3);
+    expect(run.comboBest).toBe(3);
+  });
+
+  it("窗口耗尽清空连杀，之后重新计数但不回退最高纪录", () => {
+    const run = createRun("warrior");
+    registerKill(run);
+    registerKill(run);
+    expect(updateCombo(run, 1.0)).toBe(false);
+    expect(run.combo).toBe(2);
+    expect(updateCombo(run, 1.2)).toBe(true);
+    expect(run.combo).toBe(0);
+    expect(run.comboTimer).toBe(0);
+    expect(run.comboBest).toBe(2);
+    expect(updateCombo(run, 1)).toBe(false);
+    expect(registerKill(run)).toBe(1);
+    expect(run.comboBest).toBe(2);
+  });
+
+  it("连杀加成按层数线性提高并封顶 +30%", () => {
+    const run = createRun("warrior");
+    run.combo = 10;
+    expect(comboBonus(run)).toBeCloseTo(1 + 10 * COMBO_BONUS_PER_KILL);
+    run.combo = COMBO_CAP;
+    expect(comboBonus(run)).toBeCloseTo(1.3);
+    run.combo = COMBO_CAP + 100;
+    expect(comboBonus(run)).toBeCloseTo(1.3);
+  });
+
+  it("里程碑：10 与 25 的倍数", () => {
+    expect(comboMilestone(9)).toBe(0);
+    expect(comboMilestone(10)).toBe(10);
+    expect(comboMilestone(11)).toBe(0);
+    expect(comboMilestone(24)).toBe(0);
+    expect(comboMilestone(25)).toBe(25);
+    expect(comboMilestone(50)).toBe(50);
+    expect(comboMilestone(75)).toBe(75);
+  });
+});
+
+describe("完美闪避", () => {
+  it("冲刺标记后可触发一次：刷新冷却、计数、回血并返回资源奖励", () => {
+    const run = createRun("warrior");
+    run.hp = 80;
+    run.dashCooldown = 1.5;
+    armPerfectDodge(run);
+    const res = resolvePerfectDodge(run);
+    expect(res).not.toBeNull();
+    if (!res) return;
+    expect(res.resourceGain).toBe(
+      Math.max(
+        1,
+        Math.round(run.classDef.resource.max * PERFECT_DODGE_RESOURCE_PCT),
+      ),
+    );
+    expect(res.healed).toBeCloseTo(run.maxHp * PERFECT_DODGE_HEAL_PCT);
+    expect(run.hp).toBeCloseTo(80 + run.maxHp * PERFECT_DODGE_HEAL_PCT);
+    expect(run.dashCooldown).toBe(0);
+    expect(run.perfectDodgeCount).toBe(1);
+    expect(run.perfectDodgeArmed).toBe(false);
+    // 同一次冲刺不能重复触发
+    expect(resolvePerfectDodge(run)).toBeNull();
+    expect(run.perfectDodgeCount).toBe(1);
+  });
+
+  it("未标记时无法触发；disarm 取消失效", () => {
+    const run = createRun("mage");
+    expect(resolvePerfectDodge(run)).toBeNull();
+    armPerfectDodge(run);
+    disarmPerfectDodge(run);
+    expect(resolvePerfectDodge(run)).toBeNull();
+    expect(run.perfectDodgeCount).toBe(0);
+  });
+
+  it("法力职业完美闪避回复 15% 最大法力", () => {
+    const run = createRun("mage");
+    armPerfectDodge(run);
+    const res = resolvePerfectDodge(run);
+    expect(res?.resourceGain).toBe(
+      Math.round(run.classDef.resource.max * PERFECT_DODGE_RESOURCE_PCT),
+    );
+  });
+});
+
+describe("法力条与主动技能冷却", () => {
+  it("法力职业开局满蓝，怒气/连击职业开局为 0", () => {
+    for (const id of ["mage", "hunter", "priest", "paladin"] as const) {
+      const run = createRun(id);
+      expect(hasManaResource(run)).toBe(true);
+      expect(run.resource).toBe(run.classDef.resource.max);
+      expect(run.startSkillCooldown).toBe(0);
+    }
+    for (const id of ["warrior", "rogue"] as const) {
+      const run = createRun(id);
+      expect(hasManaResource(run)).toBe(false);
+      expect(run.resource).toBe(0);
+      expect(run.startSkillCooldown).toBe(0);
+    }
+  });
+
+  it("回蓝按职业每秒回复量推进并夹紧到上限；非法力职业不受影响", () => {
+    const mage = createRun("mage");
+    expect(manaRegenOf(mage)).toBe(mage.classDef.resource.regen);
+    mage.resource = 10;
+    regenMana(mage, 2);
+    expect(mage.resource).toBeCloseTo(10 + mage.classDef.resource.regen! * 2);
+    regenMana(mage, 999);
+    expect(mage.resource).toBe(mage.classDef.resource.max);
+    regenMana(mage, -1);
+    expect(mage.resource).toBe(mage.classDef.resource.max);
+
+    const warrior = createRun("warrior");
+    warrior.resource = 30;
+    regenMana(warrior, 3);
+    expect(warrior.resource).toBe(30);
+    expect(manaRegenOf(warrior)).toBe(0);
+  });
+
+  it("技能法力消耗：法力职业扣蓝且蓝不足时拒绝；非法力职业恒为 0", () => {
+    const mage = createRun("mage");
+    const fireball = mage.classDef.startSkill;
+    expect(skillManaCostOf(mage, fireball)).toBe(0);
+    const learned = { manaCost: 24 };
+    const cost = skillManaCostOf(mage, learned);
+    expect(cost).toBe(24);
+    expect(canPayMana(mage, cost)).toBe(true);
+    const before = mage.resource;
+    expect(payMana(mage, cost)).toBe(true);
+    expect(mage.resource).toBeCloseTo(before - cost);
+    expect(canPayMana(mage, mage.resource + 1)).toBe(false);
+    const remain = mage.resource;
+    expect(payMana(mage, mage.resource + 1)).toBe(false);
+    expect(mage.resource).toBe(remain);
+
+    const warrior = createRun("warrior");
+    expect(skillManaCostOf(warrior, learned)).toBe(0);
+    expect(canPayMana(warrior, 999)).toBe(true);
+    expect(payMana(warrior, 999)).toBe(true);
+    expect(warrior.resource).toBe(0);
+  });
+
+  it("潜行者能量：开局满能量，按秒回复夹紧上限；扣 50 能量与不足拒绝；他职业无能量", () => {
+    const rogue = createRun("rogue");
+    expect(hasEnergyResource(rogue)).toBe(true);
+    expect(rogue.energy).toBe(100);
+    expect(energyRegenOf(rogue)).toBe(20);
+    const fan = { energyCost: 50 };
+    expect(skillEnergyCostOf(rogue, fan)).toBe(50);
+    expect(canPayEnergy(rogue, 50)).toBe(true);
+    expect(payEnergy(rogue, 50)).toBe(true);
+    expect(rogue.energy).toBe(50);
+    rogue.energy = 20;
+    expect(canPayEnergy(rogue, 50)).toBe(false);
+    expect(payEnergy(rogue, 50)).toBe(false);
+    expect(rogue.energy).toBe(20);
+    regenEnergy(rogue, 1.5);
+    expect(rogue.energy).toBeCloseTo(50);
+    regenEnergy(rogue, 999);
+    expect(rogue.energy).toBe(100);
+    regenEnergy(rogue, -5);
+    expect(rogue.energy).toBe(100);
+
+    const warrior = createRun("warrior");
+    expect(hasEnergyResource(warrior)).toBe(false);
+    expect(warrior.energy).toBe(0);
+    expect(skillEnergyCostOf(warrior, fan)).toBe(0);
+    expect(canPayEnergy(warrior, 999)).toBe(true);
+    expect(payEnergy(warrior, 999)).toBe(true);
+    regenEnergy(warrior, 5);
+    expect(warrior.energy).toBe(0);
+  });
+
+  it("初始技能主动冷却时长复用攻速 / 大招攻速公式", () => {
+    const run = createRun("warrior");
+    const skill = run.classDef.startSkill;
+    expect(startSkillCooldownOf(run)).toBeCloseTo(skill.cooldown);
+    run.modifiers.attackSpeedMul = 2;
+    expect(startSkillCooldownOf(run)).toBeCloseTo(skill.cooldown / 2);
+    const hunter = createRun("hunter");
+    hunter.ultTimer = 6;
+    expect(startSkillCooldownOf(hunter)).toBeCloseTo(
+      hunter.classDef.startSkill.cooldown / 2,
+    );
+  });
+});
+
+describe("潜行者终结技增益（切割 / 烟幕 / 暗影步）", () => {
+  it("切割攻速倍率按连击点线性提升，10 点达到 200%，受上限夹紧", () => {
+    expect(sliceSpeedMultiplier(0)).toBe(1);
+    expect(sliceSpeedMultiplier(5)).toBeCloseTo(1.5);
+    expect(sliceSpeedMultiplier(10)).toBeCloseTo(2);
+    expect(sliceSpeedMultiplier(10, 0.12, 2.2)).toBeCloseTo(2.2);
+    expect(sliceSpeedMultiplier(99)).toBeCloseTo(2);
+    expect(sliceSpeedMultiplier(-3)).toBe(1);
+  });
+
+  it("切割增益只加快初始普攻间隔，不改变可学习技能冷却；计时到期自动复位", () => {
+    const run = createRun("rogue");
+    const base = attackIntervalOf(run, run.classDef.startSkill);
+    run.sliceTimer = 30;
+    run.sliceSpeedMul = 2;
+    expect(sliceAttackSpeedMul(run)).toBe(2);
+    expect(attackIntervalOf(run, run.classDef.startSkill)).toBeCloseTo(
+      base / 2,
+    );
+    expect(startSkillCooldownOf(run)).toBeCloseTo(base / 2);
+    tickCombatBuffs(run, 10);
+    expect(run.sliceTimer).toBeCloseTo(20);
+    expect(sliceAttackSpeedMul(run)).toBe(2);
+    tickCombatBuffs(run, 30);
+    expect(run.sliceTimer).toBe(0);
+    expect(run.sliceSpeedMul).toBe(1);
+    expect(sliceAttackSpeedMul(run)).toBe(1);
+    expect(attackIntervalOf(run, run.classDef.startSkill)).toBeCloseTo(base);
+  });
+
+  it("烟幕闪避按概率生效并消费玩法随机流；计时结束后不再生效", () => {
+    const run = createRun("rogue");
+    const rng = new Rng(7);
+    expect(rollEvasion(run, rng)).toBe(false);
+    run.evasionTimer = 4;
+    run.evasionBonus = 0.5;
+    const expected = new Rng(7).next() < 0.5;
+    expect(rollEvasion(run, new Rng(7))).toBe(expected);
+    run.evasionBonus = 1;
+    expect(rollEvasion(run, new Rng(7))).toBe(true);
+    tickCombatBuffs(run, 5);
+    expect(run.evasionTimer).toBe(0);
+    expect(run.evasionBonus).toBe(0);
+    expect(rollEvasion(run, new Rng(7))).toBe(false);
+  });
+
+  it("暗影步必暴击标记只能消费一次；残影计时到期清零", () => {
+    const run = createRun("rogue");
+    expect(consumeGuaranteedCrit(run)).toBe(false);
+    run.guaranteedCrit = true;
+    expect(consumeGuaranteedCrit(run)).toBe(true);
+    expect(run.guaranteedCrit).toBe(false);
+    expect(consumeGuaranteedCrit(run)).toBe(false);
+    run.decoyTimer = 2;
+    tickCombatBuffs(run, 1.5);
+    expect(run.decoyTimer).toBeCloseTo(0.5);
+    tickCombatBuffs(run, 1);
+    expect(run.decoyTimer).toBe(0);
+  });
+});
+
+describe("开局种子与表现随机流隔离", () => {
+  it("消费 fxRng 不会改变 gameplay rng 的序列", () => {
+    const a = createRun("mage", 12345);
+    const b = createRun("mage", 12345);
+    for (let i = 0; i < 200; i++) {
+      b.fxRng.next();
+      b.fxRng.range(-1, 1);
+    }
+    for (let i = 0; i < 50; i++) {
+      expect(a.rng.next()).toBe(b.rng.next());
+    }
+    // 同种子的表现流自身可复现，且独立推进
+    const c = createRun("mage", 12345);
+    expect(c.fxRng.next()).toBe(createRun("mage", 12345).fxRng.next());
+  });
+
+  it("randomRunSeed 生成非零 uint32，URL seed 参数严格校验", () => {
+    expect(randomRunSeed(() => 0)).toBe(1);
+    expect(randomRunSeed(() => 0.5)).toBe(0x8000_0000);
+    expect(randomRunSeed(() => 0.999999)).toBeGreaterThan(0);
+    expect(parseRunSeedParam("12345")).toBe(12345);
+    expect(parseRunSeedParam("4294967295")).toBe(0xffff_ffff);
+    expect(parseRunSeedParam("0")).toBeNull();
+    expect(parseRunSeedParam("-2")).toBeNull();
+    expect(parseRunSeedParam("abc")).toBeNull();
+    expect(parseRunSeedParam("4294967296")).toBeNull();
+    expect(parseRunSeedParam(null)).toBeNull();
+  });
+
+  it("终结技 HUD 闪光随时长从 1 衰减到 0", () => {
+    const run = createRun("warrior");
+    expect(finisherFlashRatio(run)).toBe(0);
+    run.lastFinisherTime = run.time;
+    expect(finisherFlashRatio(run)).toBe(1);
+    run.time += FINISHER_FLASH_DURATION / 2;
+    expect(finisherFlashRatio(run)).toBeCloseTo(0.5);
+    run.time += FINISHER_FLASH_DURATION;
+    expect(finisherFlashRatio(run)).toBe(0);
+  });
+});
+
+describe("重抽次数", () => {
+  it("每局初始 2 次重抽，用完后不可再重抽", () => {
+    const run = createRun("mage");
+    expect(run.rerollsLeft).toBe(2);
+    expect(canReroll(run)).toBe(true);
+    expect(spendReroll(run)).toBe(true);
+    expect(run.rerollsLeft).toBe(1);
+    expect(spendReroll(run)).toBe(true);
+    expect(run.rerollsLeft).toBe(0);
+    expect(canReroll(run)).toBe(false);
+    expect(spendReroll(run)).toBe(false);
+    expect(run.rerollsLeft).toBe(0);
+  });
+
+  it("grantRerolls 增加次数并受 REROLLS_CAP 夹紧", () => {
+    const run = createRun("mage");
+    expect(grantRerolls(run, 3)).toBe(3);
+    expect(run.rerollsLeft).toBe(5);
+    expect(grantRerolls(run, 100)).toBe(REROLLS_CAP - 5);
+    expect(run.rerollsLeft).toBe(REROLLS_CAP);
+  });
+});
+
+describe("玩家减速（取最强不叠乘）", () => {
+  it("技能与区域两槽独立计时、全局取最强且上限 30%，强效果过期后回落到弱效果", () => {
+    const run = createRun("mage");
+    const base = run.classDef.moveSpeed;
+    applyPlayerSlow(run, 0.15, 1.5, "skill");
+    expect(run.slowTimer).toBeCloseTo(1.5);
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 0.85);
+
+    applyPlayerSlow(run, 0.5, 0.4, "zone");
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 0.7);
+
+    tickCombatBuffs(run, 0.4);
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 0.85);
+    tickCombatBuffs(run, 2.0);
+    expect(run.slowTimer).toBe(0);
+    expect(run.slowZoneTimer).toBe(0);
+    expect(moveSpeedOf(run)).toBeCloseTo(base);
+  });
+});
+
+describe("回归：减速覆盖与非有限输入保护", () => {
+  it("同一减速槽内施加更弱减速时保留当前更强倍率，不削弱已有减速", () => {
+    const run = createRun("mage");
+    const base = run.classDef.moveSpeed;
+    applyPlayerSlow(run, 0.3, 1.2, "skill");
+    applyPlayerSlow(run, 0.1, 0.5, "skill");
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 0.7);
+    applyPlayerSlow(run, 0.15, 0.2, "skill");
+    expect(moveSpeedOf(run)).toBeCloseTo(base * 0.7);
+  });
+
+  it("addXp / applyDamage / heal 拒绝 NaN 与 Infinity，避免污染单局状态或死循环", () => {
+    const run = createRun("warrior");
+    const level = run.level;
+    expect(addXp(run, Number.NaN)).toBe(0);
+    expect(addXp(run, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(run.level).toBe(level);
+    expect(Number.isFinite(run.xp)).toBe(true);
+    applyDamage(run, Number.NaN);
+    expect(Number.isFinite(run.hp)).toBe(true);
+    heal(run, Number.POSITIVE_INFINITY);
+    expect(run.hp).toBe(run.maxHp);
+  });
+
+  it("通用护盾授予统一走最大生命 60% 上限并刷新到较长持续时间", () => {
+    const run = createRun("warrior");
+    grantShield(run, 0.5, 4);
+    expect(run.shield).toBeCloseTo(run.maxHp * 0.5);
+    grantShield(run, 0.3, 2);
+    expect(run.shield).toBeCloseTo(run.maxHp * 0.6);
+    expect(run.shieldTimer).toBe(4);
+  });
+});
+
+describe("回归：完美闪避窗口与额外无敌解耦", () => {
+  it("残影/不朽等带来的额外长无敌不会延长本次冲刺的完美闪避窗口", () => {
+    const run = createRun("rogue");
+    run.invuln = 2.5;
+    armPerfectDodge(run);
+    tickPerfectDodge(run, DASH_INVULN_DURATION * 0.5);
+    expect(resolvePerfectDodge(run)).not.toBeNull();
+    armPerfectDodge(run);
+    tickPerfectDodge(run, DASH_INVULN_DURATION + 0.05);
+    expect(run.perfectDodgeArmed).toBe(false);
+    expect(resolvePerfectDodge(run)).toBeNull();
   });
 });

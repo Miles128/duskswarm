@@ -1,63 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { CLASSES } from "./classes";
+import {
+  CLASSES,
+  MELEE_AUTO_ATTACK_RANGE_LIMIT,
+  WARRIOR_ATTACK_REACH_RATIO,
+  attackReachOf,
+  getClass,
+} from "./classes";
 import {
   LEARNABLE_SKILLS,
+  MAX_AOE_SKILLS,
+  MAX_GENERAL_SKILLS,
+  MAX_LEARNED_SKILLS,
   getLearnableSkill,
   learnSkill,
+  learnableSkillCandidates,
   learnableSkillsOf,
-  skillCardId,
   skillCooldownTotal,
+  pickBurstTarget,
+  validateProjectilePierce,
 } from "./skills";
 import { createRun } from "./run";
-import { eligibleCards, pickCard, rollCards, skillCardsFor } from "./cards";
-import { Rng } from "./rng";
+import {
+  BULLET_HIT_RECORD_CAPACITY,
+  MAX_PROJECTILE_PIERCE,
+} from "./skillPatterns";
 
 describe("可学习技能数据", () => {
-  it("共 12 个技能，每个职业恰好 2 个", () => {
-    expect(LEARNABLE_SKILLS).toHaveLength(12);
-    for (const c of CLASSES) {
-      const list = learnableSkillsOf(c.id);
-      expect(list).toHaveLength(2);
-      for (const s of list) {
-        expect(s.classId).toBe(c.id);
-        expect(getLearnableSkill(s.id)).toBe(s);
-        expect(s.name.length).toBeGreaterThan(0);
-        expect(s.desc.length).toBeGreaterThan(0);
-        expect(s.cooldown).toBeGreaterThanOrEqual(2);
-      }
-    }
-  });
-
-  it("技能 id 唯一且覆盖全部 6 种效果类型", () => {
+  it("技能 id 唯一、字段合法、描述含冷却/无冷却能量说明、觉醒文案齐全", () => {
     const ids = new Set(LEARNABLE_SKILLS.map((s) => s.id));
     expect(ids.size).toBe(LEARNABLE_SKILLS.length);
-    const kinds = new Set(LEARNABLE_SKILLS.map((s) => s.kind));
-    expect(kinds.has("projectile")).toBe(true);
-    expect(kinds.has("nova")).toBe(true);
-    expect(kinds.has("dash")).toBe(true);
-    expect(kinds.has("shield")).toBe(true);
-  });
-
-  it("初始技能冷却已整体拉长（最短也 >= 1.1 秒）", () => {
-    for (const c of CLASSES) {
-      expect(c.startSkill.cooldown).toBeGreaterThanOrEqual(1.1);
-    }
-    expect(CLASSES.find((c) => c.id === "mage")?.startSkill.cooldown).toBe(2.2);
-    expect(CLASSES.find((c) => c.id === "rogue")?.startSkill.cooldown).toBe(
-      1.1,
-    );
-  });
-
-  it("伤害 / 减速 / 持续伤害 / 护盾字段合法", () => {
     for (const s of LEARNABLE_SKILLS) {
+      expect(s.id.startsWith("skill-")).toBe(false);
+      const isEnergySkill = (s.energyCost ?? 0) > 0;
+      if (isEnergySkill) {
+        expect(s.cooldown).toBe(0);
+        expect(s.desc).toContain("无冷却");
+        expect(s.desc).toContain(`消耗 ${s.energyCost} 能量`);
+      } else {
+        expect(s.cooldown).toBeGreaterThanOrEqual(2);
+        expect(s.desc).toContain(`${s.cooldown} 秒`);
+      }
+      expect(s.damage).toBeGreaterThanOrEqual(0);
+      expect(s.awaken.name.length).toBeGreaterThan(0);
+      expect(s.awaken.desc.length).toBeGreaterThan(0);
+      expect(["burst", "aoe"]).toContain(s.role);
+      expect(typeof s.inPool).toBe("boolean");
+      if (s.inPool && s.role === "aoe") {
+        expect(s.groupDpsFactor).toBeGreaterThanOrEqual(1.6);
+        expect(s.groupDpsFactor).toBeLessThanOrEqual(3.0);
+      }
+      expect([
+        "projectile",
+        "nova",
+        "dash",
+        "shield",
+        "beam",
+        "call",
+        "orbit",
+        "cone",
+        "strike",
+        "buff",
+      ]).toContain(s.kind);
       if (s.kind === "projectile") {
         expect(s.projSpeed).toBeGreaterThan(0);
         expect(s.projRadius).toBeGreaterThan(0);
-        expect(s.damage).toBeGreaterThan(0);
       }
-      if (s.kind === "nova") expect(s.aoeRadius).toBeGreaterThan(0);
-      if (s.kind === "dash") expect(s.distance).toBeGreaterThan(0);
-      if (s.kind === "shield") expect(s.shieldPct).toBeGreaterThan(0);
       if (s.slow !== undefined) {
         expect(s.slow).toBeGreaterThan(0);
         expect(s.slow).toBeLessThanOrEqual(1);
@@ -67,12 +74,397 @@ describe("可学习技能数据", () => {
         expect(s.dotDps).toBeGreaterThan(0);
         expect(s.dotDur).toBeGreaterThan(0);
       }
+      const manaClass =
+        s.classId !== "general" && getClass(s.classId).resource.kind === "mana";
+      if (s.inPool && manaClass) {
+        expect(s.manaCost, `${s.id} 应消耗法力`).toBeGreaterThan(0);
+        expect(s.desc).toContain(`消耗 ${s.manaCost} 法力`);
+      }
+      if (s.inPool && !manaClass) {
+        expect(s.manaCost ?? 0).toBe(0);
+      }
     }
+  });
+
+  it("猎人的在池射击技能全部达到 12 格及以上（非射击向后甩击除外），突出最长射程定位", () => {
+    const hunter = getClass("hunter");
+    expect(hunter.startSkill.kind).toBe("projectile");
+    expect(hunter.startSkill.range).toBeGreaterThanOrEqual(12);
+    const pool = LEARNABLE_SKILLS.filter(
+      (s) => s.inPool && s.classId === "hunter",
+    );
+    for (const s of pool) {
+      if (s.backSwing) continue;
+      expect(s.range, `${s.id} 猎手射程不足 12 格`).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it("猎人射击技能形成快箭普攻、宽扇面多重箭、单支巨箭贯穿三种独立弹道", () => {
+    const hunter = getClass("hunter");
+    const multi = getLearnableSkill("multi-shot")!;
+    const wind = getLearnableSkill("wind-piercer")!;
+    expect(hunter.startSkill.name).toBe("迅捷射击");
+    expect(hunter.startSkill.visual).toBe("swift-arrow");
+    expect(hunter.startSkill.range).toBeGreaterThanOrEqual(12);
+
+    expect(multi.name).toBe("多重射击");
+    expect(multi.visual).toBe("arrow");
+    expect(multi.count).toBe(7);
+    expect(multi.spread).toBe(72);
+    expect(multi.pierce ?? 0).toBe(0);
+    expect(multi.aoeRadius).toBe(0);
+
+    expect(wind.name).toBe("贯星重箭");
+    expect(wind.visual).toBe("gale-lance");
+    expect(wind.count).toBe(1);
+    expect(wind.spread ?? 0).toBe(0);
+    expect(wind.pierce).toBe(8);
+    expect(wind.range).toBeGreaterThanOrEqual(12);
+    expect(wind.projSpeed).toBeGreaterThan(multi.projSpeed * 1.5);
+    expect(wind.projRadius).toBeGreaterThan(multi.projRadius * 2);
+    expect(wind.color).not.toBe(multi.color);
+    expect(wind.color).not.toBe(hunter.startSkill.color);
+    expect(multi.awaken.desc).toContain("108°");
+    expect(wind.awaken.desc).toContain("仍为单支巨箭");
+  });
+
+  it("穿透参数校验：限制为非负整数、上限留出命中记录余量且禁配爆炸半径", () => {
+    expect(MAX_PROJECTILE_PIERCE + 1).toBeLessThanOrEqual(
+      BULLET_HIT_RECORD_CAPACITY,
+    );
+    expect(
+      validateProjectilePierce({ id: "ok", pierce: 0, aoeRadius: 2 }),
+    ).toBe(true);
+    expect(
+      validateProjectilePierce({
+        id: "ok-max",
+        pierce: MAX_PROJECTILE_PIERCE,
+        aoeRadius: 0,
+      }),
+    ).toBe(true);
+    expect(() =>
+      validateProjectilePierce({ id: "neg", pierce: -1, aoeRadius: 0 }),
+    ).toThrow("pierce");
+    expect(() =>
+      validateProjectilePierce({ id: "frac", pierce: 1.5, aoeRadius: 0 }),
+    ).toThrow("pierce");
+    expect(() =>
+      validateProjectilePierce({
+        id: "overflow",
+        pierce: MAX_PROJECTILE_PIERCE + 1,
+        aoeRadius: 0,
+      }),
+    ).toThrow("pierce");
+    expect(() =>
+      validateProjectilePierce({ id: "splash", pierce: 2, aoeRadius: 1.5 }),
+    ).toThrow("aoeRadius=0");
+  });
+
+  it("向后甩击：猎人远程窄扇与潜行者近身宽扇差异化、无击退的在池风筝技能，旧技能移出池保留", () => {
+    expect(getLearnableSkill("hunter-net")!.inPool).toBe(false);
+    expect(getLearnableSkill("venom-spray")!.inPool).toBe(false);
+    const h = getLearnableSkill("hunter-backlash")!;
+    const r = getLearnableSkill("rogue-backlash")!;
+    for (const s of [h, r]) {
+      expect(s.inPool).toBe(true);
+      expect(s.role).toBe("aoe");
+      expect(s.kind).toBe("cone");
+      expect(s.backSwing).toBe(true);
+      expect(s.knockback).toBeUndefined();
+      expect(s.cooldown).toBeGreaterThanOrEqual(5.5);
+      expect(s.damage).toBeLessThan(200);
+    }
+    expect(h.range).toBe(10);
+    expect(r.range).toBe(6);
+    expect(h.halfAngle).toBeLessThan(0.5);
+    expect(r.halfAngle).toBeGreaterThan(1);
+    expect(h.classId).toBe("hunter");
+    expect(h.manaCost).toBeGreaterThan(0);
+    expect(h.desc).toContain(`消耗 ${h.manaCost} 法力`);
+    expect(r.classId).toBe("rogue");
+    expect(r.comboConsume).toBeFalsy();
+    expect(r.manaCost ?? 0).toBe(0);
+  });
+
+  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、25 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
+    const p = getLearnableSkill("devouring-plague");
+    expect(p).toBeDefined();
+    expect(p!.name).toBe("噬灵瘟疫");
+    expect(p!.inPool).toBe(false);
+    expect(p!.aoeRadius).toBe(9);
+    expect(p!.damage).toBe(0);
+    expect(p!.dotDps).toBe(25);
+    expect(p!.dotDur).toBe(6);
+    expect(p!.nonLethalDot).toBe(true);
+    expect(p!.lifestealPct).toBeCloseTo(0.05, 8);
+    expect(getLearnableSkill("sacred-halo")!.inPool).toBe(true);
+    expect(LEARNABLE_SKILLS.filter((s) => s.inPool)).toHaveLength(31);
+  });
+
+  it("圣骑士与牧师拥有圣光续航（回复生命）技能，其它职业无回复技能", () => {
+    const healClasses = new Set(["paladin", "priest"]);
+    for (const s of LEARNABLE_SKILLS.filter((x) => x.inPool)) {
+      if (s.healPct !== undefined) {
+        expect(healClasses.has(s.classId), `${s.id} 不应有回复`).toBe(true);
+        expect(s.healPct).toBeGreaterThan(0);
+        expect(s.healPct).toBeLessThanOrEqual(0.2);
+        expect(s.desc).toContain("最大生命");
+      }
+    }
+    expect(
+      LEARNABLE_SKILLS.some(
+        (s) => s.inPool && s.classId === "paladin" && s.healPct !== undefined,
+      ),
+    ).toBe(true);
+    expect(
+      LEARNABLE_SKILLS.some(
+        (s) => s.inPool && s.classId === "priest" && s.healPct !== undefined,
+      ),
+    ).toBe(true);
+    for (const cid of ["warrior", "rogue", "mage", "hunter"] as const) {
+      expect(
+        LEARNABLE_SKILLS.some(
+          (s) => s.inPool && s.classId === cid && s.healPct !== undefined,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("战士非冲锋攻击距离按形态分档：剑气 9 格、直线劈刺 7 格、其余 75% 上限 6.75 格", () => {
+    const fireball = getClass("mage").startSkill.range;
+    const limit = fireball * WARRIOR_ATTACK_REACH_RATIO;
+    expect(limit).toBeCloseTo(6.75, 6);
+    const warrior = getClass("warrior");
+    expect(attackReachOf(warrior.startSkill)).toBeLessThanOrEqual(limit);
+    const pool = LEARNABLE_SKILLS.filter(
+      (s) => s.inPool && s.classId === "warrior",
+    );
+    for (const s of pool) {
+      if (s.kind === "dash") {
+        expect(attackReachOf(s)).toBeGreaterThan(limit);
+        continue;
+      }
+      const cap =
+        s.kind === "cone" && s.id === "sword-wave"
+          ? 9
+          : s.kind === "beam"
+            ? 7
+            : limit;
+      expect(attackReachOf(s), `${s.id} 超过上限`).toBeLessThanOrEqual(cap);
+    }
+    expect(attackReachOf(getLearnableSkill("sword-wave")!)).toBe(9);
+    expect(attackReachOf(getLearnableSkill("seismic-rend")!)).toBe(7);
+  });
+
+  it("近战职业在池技能以近战范围为主，远程职业以远距离为主", () => {
+    for (const cid of ["warrior", "rogue", "paladin"] as const) {
+      const cls = getClass(cid);
+      expect(cls.startSkill.range).toBeGreaterThan(0);
+      expect(cls.startSkill.range).toBeLessThan(MELEE_AUTO_ATTACK_RANGE_LIMIT);
+      const pool = LEARNABLE_SKILLS.filter(
+        (s) => s.inPool && s.classId === cid,
+      );
+      const reachLimit =
+        cid === "warrior"
+          ? getClass("mage").startSkill.range * WARRIOR_ATTACK_REACH_RATIO
+          : 4.5;
+      for (const s of pool) {
+        // 突进类（冲锋 / 暗影步）允许作为远距起手位移；圣骑士改用投掷盾后不再有突进
+        if (s.kind === "dash") continue;
+        // 审判 / 复仇者之盾为圣骑士短程落点与投掷盾特例，烟幕弹为潜行者近身投掷特例
+        if (
+          cid === "paladin" &&
+          (s.id === "judgement" || s.id === "avengers-shield")
+        ) {
+          if (s.id === "avengers-shield") {
+            expect(s.range).toBeGreaterThan(reachLimit);
+          }
+          continue;
+        }
+        if (cid === "rogue" && s.id === "smoke-bomb") {
+          expect(s.range).toBeLessThanOrEqual(reachLimit);
+          continue;
+        }
+        if (cid === "rogue" && s.id === "rogue-backlash") {
+          expect(s.range).toBe(6);
+          continue;
+        }
+        const skillLimit =
+          cid === "warrior" && s.kind === "cone" && s.id === "sword-wave"
+            ? 9
+            : cid === "warrior" && s.kind === "beam"
+              ? 7
+              : reachLimit;
+        expect(s.range, `${s.id} 近战技能射程过远`).toBeLessThanOrEqual(
+          skillLimit,
+        );
+        expect(
+          ["nova", "beam", "orbit", "cone", "strike", "buff"],
+          `${s.id} 近战形态`,
+        ).toContain(s.kind);
+        expect(s.kind === "beam" ? s.range : 0).toBeLessThanOrEqual(skillLimit);
+      }
+      if (cid !== "paladin" && cid !== "rogue")
+        expect(pool.some((s) => s.kind === "dash")).toBe(true);
+      if (cid === "rogue")
+        expect(pool.some((s) => s.id === "vanish")).toBe(true);
+      if (cid === "warrior") {
+        expect(pool.some((s) => s.kind === "projectile")).toBe(false);
+        expect(pool.some((s) => s.kind === "call")).toBe(false);
+        // 战士以近战挥砍 / 震地 / 地缝为核心形态
+        expect(
+          pool.filter((s) => s.kind === "cone").length,
+        ).toBeGreaterThanOrEqual(2);
+      }
+    }
+    for (const cid of ["mage", "hunter", "priest"] as const) {
+      const cls = getClass(cid);
+      expect(cls.startSkill.kind).toBe("projectile");
+      expect(cls.startSkill.range).toBeGreaterThanOrEqual(9);
+      const pool = LEARNABLE_SKILLS.filter(
+        (s) => s.inPool && s.classId === cid,
+      );
+      expect(
+        pool.filter((s) => s.range >= 8).length,
+        `${cid} 远程技能数量`,
+      ).toBeGreaterThanOrEqual(3);
+      if (cid === "hunter") {
+        // 猎人保留远程箭矢为主，同时必须有明确群伤范围（箭雨 call）+ 至少一个投射物射击
+        expect(pool.some((s) => s.kind === "projectile")).toBe(true);
+        expect(pool.some((s) => s.kind === "call")).toBe(true);
+      }
+    }
+  });
+
+  it("默认在池技能不含纯护盾技能，且覆盖多种效果类型", () => {
+    const pool = LEARNABLE_SKILLS.filter((s) => s.inPool);
+    expect(pool.every((s) => s.kind !== "shield")).toBe(true);
+    const kinds = new Set(pool.map((s) => s.kind));
+    expect(kinds.size).toBe(9);
+    expect(kinds.has("projectile")).toBe(true);
+    expect(kinds.has("nova")).toBe(true);
+    expect(kinds.has("dash")).toBe(true);
+    expect(kinds.has("beam")).toBe(true);
+    expect(kinds.has("call")).toBe(true);
+    expect(kinds.has("orbit")).toBe(true);
+    expect(kinds.has("cone")).toBe(true);
+    expect(kinds.has("strike")).toBe(true);
+    expect(kinds.has("buff")).toBe(true);
+  });
+
+  it("初始技能保留职业攻击间隔差异（最短 >= 1.1 秒）", () => {
+    for (const c of CLASSES) {
+      expect(c.startSkill.cooldown).toBeGreaterThanOrEqual(1.1);
+    }
+    expect(CLASSES.find((c) => c.id === "mage")?.startSkill.cooldown).toBe(2.2);
+    expect(CLASSES.find((c) => c.id === "rogue")?.startSkill.cooldown).toBe(
+      1.1,
+    );
   });
 });
 
-describe("学习与冷却", () => {
-  it("learnSkill 记录已学技能并初始化为 0 冷却，重复学习为空操作", () => {
+describe("本批改造的技能数据与机制字段", () => {
+  it("战士 / 法师 / 猎人 / 牧师 / 圣骑士改造与新增技能字段齐全", () => {
+    const s = (id: string) => getLearnableSkill(id)!;
+    expect(s("sword-wave").slow).toBeUndefined();
+    expect(s("thunderclap").name).toBe("旋风斩");
+    expect(s("thunderclap").slow).toBeUndefined();
+    expect(s("thunderclap").knockback).toBeGreaterThan(0);
+    expect(s("meteor").name).toBe("烈焰风暴");
+    expect(s("meteor").count).toBe(1);
+    expect(s("meteor").fallDelay).toBeLessThanOrEqual(0.1);
+    expect(s("meteor").groundDuration).toBeUndefined();
+    expect(s("meteor").dotDps).toBeGreaterThan(0);
+    expect(s("meteor").dotDur).toBe(4);
+    expect(s("volley").name).toBe("箭雨");
+    expect(s("volley").duration).toBe(4);
+    expect(s("volley").scatterRadius).toBeGreaterThan(0);
+    expect(s("volley").aoeRadius).toBeGreaterThanOrEqual(3.5);
+    expect(s("holy-surge").name).toBe("神圣新星");
+    expect(s("holy-surge").kind).toBe("nova");
+    expect(s("holy-surge").range).toBe(0);
+    expect(s("holy-surge").aoeRadius).toBeGreaterThanOrEqual(6);
+    expect(s("holy-surge").healPct).toBeCloseTo(0.05, 8);
+    expect(s("holy-surge").knockback).toBeUndefined();
+    expect(s("holy-surge").scatterRadius).toBeUndefined();
+    expect(s("judgement").range).toBeGreaterThanOrEqual(10);
+    expect(s("judgement").aoeRadius).toBeLessThan(2);
+    expect(s("judgement").scatterRadius).toBe(0);
+    expect(s("vanish").inPool).toBe(true);
+    expect(s("vanish").role).toBe("burst");
+    expect(s("vanish").stealthDuration).toBeGreaterThan(0);
+    expect(s("vanish").nextCrit).toBe(true);
+    expect(s("vanish").decoyDuration).toBeGreaterThan(0);
+    expect(s("shadowstep").inPool).toBe(false);
+    expect(s("shadow-whip").inPool).toBe(true);
+    expect(s("shadow-whip").kind).toBe("beam");
+    expect(s("shadow-whip").range).toBeGreaterThanOrEqual(8);
+    expect(s("shadow-whip").duration).toBe(4);
+    expect(s("shadow-whip").tickInterval).toBe(0.5);
+    expect(s("shadow-whip").manaCost).toBeGreaterThan(0);
+    expect(s("seraph-orbit").inPool).toBe(false);
+    expect(s("serpent-sting").dotSpreadRadius).toBeGreaterThan(0);
+    expect(s("explosive-shot").inPool).toBe(false);
+    expect(s("multi-shot").inPool).toBe(true);
+    expect(s("multi-shot").classId).toBe("hunter");
+    expect(s("volley").moveBleedDur).toBeGreaterThan(0);
+    expect(s("volley").moveBleedMul).toBeGreaterThan(0);
+    expect(s("shadow-word-pain").damage).toBe(0);
+    expect(s("shadow-word-pain").dotDps).toBeGreaterThan(0);
+    expect(s("shadow-word-pain").vulnAmp).toBeGreaterThan(0);
+    expect(s("shadow-word-pain").dotSpreadRadius).toBeUndefined();
+    expect(s("shadow-word-pain").dotSplashRadius).toBe(3);
+    expect(s("shadow-word-pain").dotSplashMax).toBe(3);
+    expect(s("frost-nova").freezeDur).toBeGreaterThan(0);
+    expect(s("frost-nova").slow).toBeUndefined();
+    expect(s("frost-nova").damage).toBe(150);
+    expect(s("consecration-wave").name).toBe("奉献");
+    expect(s("consecration-wave").groundDuration).toBe(8);
+    expect(s("consecration-wave").groundDamageMul).toBeGreaterThan(0);
+    expect(s("consecration-wave").dotDur).toBeUndefined();
+    expect(s("consecration-wave").slow).toBeUndefined();
+    expect(s("seraph-orbit").name).toBe("圣光射线");
+    expect(s("judgement").executeThreshold).toBeCloseTo(0.35);
+    expect(s("judgement").executeBonusMul).toBeGreaterThan(0);
+    expect(s("shield-bash").inPool).toBe(false);
+    expect(s("avengers-shield").inPool).toBe(true);
+    expect(s("avengers-shield").kind).toBe("projectile");
+    expect(s("avengers-shield").bounces).toBeGreaterThan(0);
+    expect(s("avengers-shield").slow).toBeGreaterThan(0);
+    expect(s("sacred-halo").damage).toBeLessThan(68);
+    expect(s("sacred-halo").inPool).toBe(true);
+    expect(s("smoke-bomb").slow).toBeUndefined();
+    expect(s("fan-of-knives").kind).toBe("nova");
+    expect(s("fan-of-knives").aoeRadius).toBe(5.5);
+    expect(s("fan-of-knives").energyCost).toBe(80);
+    expect(s("eviscerate").kind).toBe("strike");
+    expect(s("eviscerate").aoeRadius).toBeGreaterThan(0);
+  });
+
+  it("潜行者：10 点连击点上限、4 个终结技与移除诡刃回旋", () => {
+    const rogue = getClass("rogue");
+    expect(rogue.resource.max).toBe(10);
+    const s = (id: string) => getLearnableSkill(id)!;
+    expect(s("fan-of-knives").comboGain).toBe(1);
+    expect(s("shadowstep").comboGain).toBe(1);
+    expect(s("shadowstep").nextCrit).toBe(true);
+    expect(s("shadowstep").decoyDuration).toBe(2);
+    expect(s("blade-dance").inPool).toBe(false);
+    expect(s("smoke-bomb").comboConsume).toBe(true);
+    expect(s("smoke-bomb").stealthDuration).toBeGreaterThan(0);
+    expect(s("smoke-bomb").evasionBonus).toBeCloseTo(0.5);
+    expect(s("venom-spray").comboConsume).toBe(true);
+    expect(s("eviscerate").comboConsume).toBe(true);
+    expect(s("slice-and-dice").kind).toBe("buff");
+    expect(s("slice-and-dice").comboConsume).toBe(true);
+    expect(s("slice-and-dice").atkSpeedPerPoint).toBeCloseTo(0.1);
+    expect(s("slice-and-dice").atkSpeedCap).toBe(2);
+    expect(getClass("rogue").startSkill.desc).toContain("1 点连击点");
+  });
+});
+
+describe("学习与职能冷却规则", () => {
+  it("learnSkill 记录已学技能并初始化冷却为 0，重复学习为空操作", () => {
     const run = createRun("warrior");
     expect(run.learnedSkills).toEqual([]);
     learnSkill(run, "charge");
@@ -80,73 +472,143 @@ describe("学习与冷却", () => {
     expect(run.skillCooldowns.charge).toBe(0);
     run.skillCooldowns.charge = 3;
     learnSkill(run, "charge");
-    expect(run.learnedSkills).toEqual(["charge"]);
     expect(run.skillCooldowns.charge).toBe(3);
   });
 
-  it("未知技能抛错", () => {
-    const run = createRun("warrior");
-    expect(() => learnSkill(run, "nope")).toThrow(/未知技能/);
-  });
-
-  it("技能冷却受 cooldownMul 影响", () => {
+  it("不能跨职业学习专属技能，未知技能抛错", () => {
     const run = createRun("mage");
-    const frost = getLearnableSkill("frostbolt");
-    if (!frost) throw new Error("missing frostbolt");
-    expect(skillCooldownTotal(run, frost)).toBeCloseTo(2.4);
-    run.modifiers.cooldownMul = 0.88;
-    expect(skillCooldownTotal(run, frost)).toBeCloseTo(2.4 * 0.88);
+    expect(() => learnSkill(run, "charge")).toThrow(/不属于职业/);
+    expect(() => learnSkill(run, "nope")).toThrow(/未知技能/);
+    expect(run.learnedSkills).toEqual([]);
   });
-});
 
-describe("技能卡池", () => {
-  it("每个职业初始都有 2 张未学习的新技能卡，且都在可抽池中", () => {
-    for (const c of CLASSES) {
-      const run = createRun(c.id);
-      const cards = skillCardsFor(run);
-      expect(cards.map((x) => x.id)).toEqual(
-        learnableSkillsOf(c.id).map((s) => skillCardId(s.id)),
-      );
-      for (const card of cards) {
-        expect(card.rarity).toBe("skill");
-        expect(card.maxStacks).toBe(1);
-        expect(eligibleCards(run).some((x) => x.id === card.id)).toBe(true);
+  it("片伤技能最多学 3 个，超过职能上限抛错；全部候选只来自本职业", () => {
+    const run = createRun("mage");
+    expect(
+      learnableSkillCandidates(run).every((s) => s.classId === "mage"),
+    ).toBe(true);
+    const aoes = learnableSkillsOf("mage").filter(
+      (s) => s.inPool && s.role === "aoe",
+    );
+    learnSkill(run, aoes[0]!.id);
+    learnSkill(run, aoes[1]!.id);
+    learnSkill(run, aoes[2]!.id);
+    expect(run.learnedSkills).toHaveLength(MAX_AOE_SKILLS);
+    expect(() => learnSkill(run, aoes[3]!.id)).toThrow(/已满/);
+    expect(run.learnedSkills.length).toBeLessThanOrEqual(MAX_LEARNED_SKILLS);
+
+    for (const classId of [
+      "warrior",
+      "hunter",
+      "rogue",
+      "priest",
+      "paladin",
+    ] as const) {
+      const other = createRun(classId);
+      for (const c of learnableSkillCandidates(other)) {
+        expect(c.classId).toBe(classId);
       }
     }
   });
 
-  it("pickCard 学习技能后，该技能卡从卡池与抽取中消失", () => {
-    const run = createRun("warrior");
-    const before = eligibleCards(run).length;
-    pickCard(run, skillCardId("charge"));
-    expect(run.learnedSkills).toEqual(["charge"]);
-    expect(run.cardStacks[skillCardId("charge")]).toBe(1);
-    expect(eligibleCards(run).length).toBe(before - 1);
-    expect(skillCardsFor(run).map((c) => c.id)).toEqual([
-      skillCardId("thunderclap"),
-    ]);
-    // 再次选择同一张卡会失败
-    expect(() => pickCard(run, skillCardId("charge"))).toThrow(/未知卡牌/);
+  it("技能冷却受 cooldownMul 影响，精研不再缩短冷却（精研收益集中在伤害）", () => {
+    const run = createRun("mage");
+    const frost = getLearnableSkill("frostbolt")!;
+    expect(skillCooldownTotal(run, frost)).toBeCloseTo(frost.cooldown);
+    run.modifiers.cooldownMul = 0.9;
+    expect(skillCooldownTotal(run, frost)).toBeCloseTo(frost.cooldown * 0.9);
+    run.cardStacks[`mastery-${frost.id}`] = 2;
+    expect(skillCooldownTotal(run, frost)).toBeCloseTo(frost.cooldown * 0.9);
+  });
+});
+
+describe("单伤爆发技能优先索敌", () => {
+  it("锁定距离内当前血量最高的目标（不被精英标签或近处小怪干扰），无人返回 null", () => {
+    const trashNear = {
+      active: true,
+      hp: 20,
+      maxHp: 20,
+      x: 1,
+      y: 0,
+      elite: false,
+    };
+    const bruteMid = {
+      active: true,
+      hp: 120,
+      maxHp: 150,
+      x: 3,
+      y: 0,
+      elite: false,
+    };
+    const eliteLowHp = {
+      active: true,
+      hp: 80,
+      maxHp: 300,
+      x: 4,
+      y: 0,
+      elite: true,
+    };
+    const tankFar = {
+      active: true,
+      hp: 500,
+      maxHp: 500,
+      x: 8,
+      y: 0,
+      elite: false,
+    };
+    expect(pickBurstTarget(0, 0, 10, [trashNear, bruteMid, eliteLowHp])).toBe(
+      bruteMid,
+    );
+    expect(pickBurstTarget(0, 0, 10, [trashNear, bruteMid, tankFar])).toBe(
+      tankFar,
+    );
+    expect(pickBurstTarget(0, 0, 5, [trashNear, tankFar])).toBe(trashNear);
+    expect(pickBurstTarget(0, 0, 10, [])).toBeNull();
+    expect(
+      pickBurstTarget(0, 0, 10, [{ ...trashNear, active: false }]),
+    ).toBeNull();
+  });
+});
+
+describe("通用技能保留兼容", () => {
+  it("默认通用在池为 0；手动学习保留通用技能仍限 1 个且不影响本职业技能", () => {
+    expect(MAX_GENERAL_SKILLS).toBe(1);
+    const run = createRun("mage");
+    const legacyGeneral = LEARNABLE_SKILLS.filter(
+      (s) => s.classId === "general" && !s.inPool,
+    );
+    expect(legacyGeneral.length).toBeGreaterThanOrEqual(2);
+    learnSkill(run, legacyGeneral[0]!.id);
+    expect(() => learnSkill(run, legacyGeneral[1]!.id)).toThrow(/已满/);
+    expect(
+      learnableSkillCandidates(run).every((s) => s.classId !== "general"),
+    ).toBe(true);
+    learnSkill(run, "flame-volley");
+    learnSkill(run, "frostbolt");
+    expect(run.learnedSkills.length).toBe(3);
+  });
+});
+
+describe("回归：单伤索敌严格血量优先与视线过滤", () => {
+  it("血量差小于距离刻度时仍优先血量最高者，不因 score 常数放大失真而选错", () => {
+    const highHpFar = { active: true, hp: 100.00005, maxHp: 100, x: 5, y: 0 };
+    const slightlyLowerNear = {
+      active: true,
+      hp: 100,
+      maxHp: 100,
+      x: 0.1,
+      y: 0,
+    };
+    expect(pickBurstTarget(0, 0, 10, [slightlyLowerNear, highHpFar])).toBe(
+      highHpFar,
+    );
   });
 
-  it("抽取 500 次也不会抽到已学技能，且每个职业的两张技能卡都可能出现", () => {
-    const run = createRun("hunter");
-    pickCard(run, skillCardId("serpent-sting"));
-    let sawVolley = false;
-    for (let seed = 1; seed <= 500; seed++) {
-      const ids = rollCards(run, new Rng(seed), 3).map((c) => c.id);
-      expect(new Set(ids).size).toBe(ids.length);
-      expect(ids.includes(skillCardId("serpent-sting"))).toBe(false);
-      if (ids.includes(skillCardId("volley"))) sawVolley = true;
-    }
-    expect(sawVolley).toBe(true);
-  });
-
-  it("学习两个新技能后该职业不再出现新技能卡", () => {
-    const run = createRun("priest");
-    const ids = learnableSkillsOf("priest").map((s) => s.id);
-    for (const id of ids) pickCard(run, skillCardId(id));
-    expect(run.learnedSkills).toEqual(ids);
-    expect(skillCardsFor(run)).toEqual([]);
+  it("支持 canTarget 过滤墙后不可达目标", () => {
+    const highHp = { active: true, hp: 500, maxHp: 500, x: 4, y: 0 };
+    const visible = { active: true, hp: 50, maxHp: 50, x: 2, y: 0 };
+    expect(
+      pickBurstTarget(0, 0, 10, [highHp, visible], (t) => t !== highHp),
+    ).toBe(visible);
   });
 });

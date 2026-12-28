@@ -1,0 +1,487 @@
+import { describe, expect, it } from "vitest";
+import { CLASSES } from "./classes";
+import { expectedCritMultiplier } from "./combat";
+import {
+  CARDS,
+  CARD_EQ_DPS_TARGET,
+  CARD_HP_GROWTH,
+  eligibleCards,
+  pickCard,
+  rollCards,
+  skillCardsFor,
+} from "./cards";
+import {
+  AOE_GROUP_DPS_FACTOR_MAX,
+  AOE_GROUP_DPS_FACTOR_MIN,
+  MAX_AOE_SKILLS,
+  MAX_BURST_SKILLS,
+  MAX_LEARNED_SKILLS,
+  POOL_AOE_PER_CLASS,
+  POOL_BURST_PER_CLASS,
+  GENERAL_POOL_SKILL_COUNT,
+  POOL_AOE_BY_CLASS,
+  LEARNABLE_SKILLS,
+  getLearnableSkill,
+  learnSkill,
+  learnableSkillCandidates,
+  learnableSkillsOf,
+  skillCooldownTotal,
+} from "./skills";
+import {
+  MASTERY_DPS_GROWTH,
+  START_SKILL_EQ_DPS_TARGET,
+  AWAKEN_SINGLE_LV3_MIN_RATIO,
+  AWAKEN_SINGLE_LV3_MAX_RATIO,
+  estimateLearnableSingleTargetDps,
+  estimateLearnableSkillDps,
+  estimateLearnableTargets,
+  estimateStartSkillDps,
+  estimateStartSkillSingleTargetDpsAt,
+  startAwakenDamageScale,
+  masteryDamageMul,
+} from "./mastery";
+import { attackIntervalOf, createRun, skillBaseDamage } from "./run";
+import { Rng } from "./rng";
+
+function poolSkillsOf(classId: (typeof CLASSES)[number]["id"]) {
+  return learnableSkillsOf(classId).filter((s) => s.inPool);
+}
+
+function defaultPoolLearnables() {
+  return LEARNABLE_SKILLS.filter((s) => s.inPool);
+}
+
+describe("方案 A：职能分桶技能池与平均化预算", () => {
+  it("每职业默认在池恰好 1 个高单伤长冷却 + 4 个高片伤长冷却（潜行者 5 个），全部为职业专属、通用池为 0", () => {
+    expect(POOL_BURST_PER_CLASS).toBe(1);
+    expect(POOL_AOE_PER_CLASS).toBe(4);
+    expect(GENERAL_POOL_SKILL_COUNT).toBe(0);
+    for (const c of CLASSES) {
+      const inPool = poolSkillsOf(c.id);
+      const expectedAoe = POOL_AOE_BY_CLASS[c.id];
+      expect(inPool).toHaveLength(1 + expectedAoe);
+      const bursts = inPool.filter((s) => s.role === "burst");
+      const aoes = inPool.filter((s) => s.role === "aoe");
+      expect(bursts).toHaveLength(1);
+      expect(aoes).toHaveLength(expectedAoe);
+      const burst = bursts[0]!;
+      expect(burst.cooldown).toBeGreaterThanOrEqual(8);
+      expect(burst.cooldown).toBeLessThanOrEqual(14);
+      for (const a of aoes) {
+        if ((a.energyCost ?? 0) > 0) {
+          expect(a.cooldown).toBe(0);
+          continue;
+        }
+        expect(a.cooldown).toBeGreaterThanOrEqual(5.5);
+        expect(a.cooldown).toBeLessThanOrEqual(8);
+      }
+      for (const s of inPool) {
+        if ((s.energyCost ?? 0) > 0) expect(s.desc).not.toContain("0 秒");
+        else expect(s.desc).toContain(`${s.cooldown} 秒`);
+      }
+    }
+    const generalPool = LEARNABLE_SKILLS.filter(
+      (s) => s.classId === "general" && s.inPool,
+    );
+    expect(generalPool).toHaveLength(GENERAL_POOL_SKILL_COUNT);
+    for (const g of generalPool) {
+      expect(g.role).toBe("aoe");
+      expect(g.cooldown).toBeGreaterThanOrEqual(5.5);
+    }
+    expect(
+      LEARNABLE_SKILLS.filter((s) => s.inPool).every(
+        (s) => s.classId !== "general",
+      ),
+    ).toBe(true);
+  });
+
+  it("移出默认池的旧技能仍保留在数据与查询中（不主动删功能）", () => {
+    const legacy = LEARNABLE_SKILLS.filter((s) => !s.inPool);
+    expect(legacy.length).toBeGreaterThanOrEqual(5);
+    for (const s of legacy) {
+      expect(getLearnableSkill(s.id)).toBe(s);
+    }
+  });
+
+  it("片伤群伤 DPS 为单伤基准的 1.6–3 倍且按覆盖分档递增，模型平均比值也在区间内", () => {
+    const pool = defaultPoolLearnables();
+    const bursts = pool.filter((s) => s.role === "burst");
+    const aoes = pool.filter((s) => s.role === "aoe");
+    expect(AOE_GROUP_DPS_FACTOR_MIN).toBe(1.6);
+    expect(AOE_GROUP_DPS_FACTOR_MAX).toBe(3);
+    for (const a of aoes) {
+      expect(a.groupDpsFactor).toBeDefined();
+      expect(a.groupDpsFactor!).toBeGreaterThanOrEqual(
+        AOE_GROUP_DPS_FACTOR_MIN,
+      );
+      expect(a.groupDpsFactor!).toBeLessThanOrEqual(AOE_GROUP_DPS_FACTOR_MAX);
+    }
+    const mean = (arr: number[]) => arr.reduce((x, y) => x + y, 0) / arr.length;
+    const avgFactor = mean(aoes.map((a) => a.groupDpsFactor!));
+    expect(avgFactor).toBeGreaterThan(2.1);
+    expect(avgFactor).toBeLessThan(2.6);
+
+    // 模型估算的群伤平均 DPS / 单伤平均 DPS 也落在 1.6–3.0
+    const modelBurstAvg = mean(
+      bursts.map((s) => estimateLearnableSkillDps(s, 0)),
+    );
+    const modelAoeAvg = mean(aoes.map((s) => estimateLearnableSkillDps(s, 0)));
+    const ratio = modelAoeAvg / modelBurstAvg;
+    expect(ratio).toBeGreaterThanOrEqual(1.6);
+    expect(ratio).toBeLessThanOrEqual(3.0);
+  });
+
+  it("DPS 计算计入冷却时间：冷却翻倍 / 能量消耗翻倍则模型 DPS 精确减半", () => {
+    for (const s of defaultPoolLearnables()) {
+      const d1 = estimateLearnableSkillDps(s, 0);
+      const doubled =
+        s.cooldown > 0
+          ? { ...s, cooldown: s.cooldown * 2 }
+          : { ...s, energyCost: (s.energyCost ?? 0) * 2 };
+      const d2 = estimateLearnableSkillDps(doubled, 0);
+      expect(d2).toBeCloseTo(d1 / 2, 8);
+    }
+  });
+
+  it("单伤位与片伤位在平均化 DPS 下保留单体强度与覆盖广度差别", () => {
+    const pool = defaultPoolLearnables();
+    const bursts = pool.filter((s) => s.role === "burst");
+    const aoes = pool.filter((s) => s.role === "aoe");
+    const mean = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length;
+    const burstTargets = mean(
+      bursts.map((s) => estimateLearnableTargets(s, 0)),
+    );
+    const aoeTargets = mean(aoes.map((s) => estimateLearnableTargets(s, 0)));
+    const burstSingle = mean(
+      bursts.map((s) => estimateLearnableSingleTargetDps(s, 0)),
+    );
+    const aoeSingle = mean(
+      aoes.map((s) => estimateLearnableSingleTargetDps(s, 0)),
+    );
+    expect(burstTargets).toBeLessThan(aoeTargets);
+    expect(burstSingle).toBeGreaterThan(aoeSingle);
+  });
+
+  it("不同职业基础技能攻击间隔有差异，且基础技能等效 DPS 平均化", () => {
+    const intervals = new Set(CLASSES.map((c) => c.startSkill.cooldown));
+    expect(intervals.size).toBeGreaterThanOrEqual(4);
+    for (const c of CLASSES) {
+      const dps = estimateStartSkillDps(c.startSkill, c.id, 0);
+      expect(dps).toBeGreaterThan(START_SKILL_EQ_DPS_TARGET * 0.9);
+      expect(dps).toBeLessThan(START_SKILL_EQ_DPS_TARGET * 1.1);
+    }
+  });
+});
+
+describe("技能专属精研卡：每层约 +25% 等效 DPS", () => {
+  it("精研倍率常数与数值正确", () => {
+    expect(MASTERY_DPS_GROWTH).toBeCloseTo(1.25, 6);
+    expect(masteryDamageMul(0)).toBeCloseTo(1, 6);
+    expect(masteryDamageMul(1)).toBeCloseTo(1.25, 6);
+    expect(masteryDamageMul(2)).toBeCloseTo(1.5625, 6);
+    expect(masteryDamageMul(3)).toBeCloseTo(1.953125, 6);
+  });
+
+  it("每个默认在池技能 Lv1/Lv2 精确 +25%，Lv3 觉醒对群正增长且对单在保护区间", () => {
+    for (const def of defaultPoolLearnables()) {
+      const d = [0, 1, 2, 3].map((lv) => estimateLearnableSkillDps(def, lv));
+      const st = [0, 1, 2, 3].map((lv) =>
+        estimateLearnableSingleTargetDps(def, lv),
+      );
+      expect(d[1]! / d[0]!, def.id).toBeCloseTo(1.25, 6);
+      expect(d[2]! / d[1]!, def.id).toBeCloseTo(1.25, 6);
+      expect(d[3]! / d[2]!, def.id).toBeGreaterThan(1.02);
+      expect(d[3]! / d[2]!, def.id).toBeLessThan(2.4);
+      for (let lv = 1; lv <= 3; lv++) {
+        const r = st[lv]! / st[lv - 1]!;
+        expect(r, `${def.id} 对单 Lv${lv}`).toBeGreaterThanOrEqual(
+          AWAKEN_SINGLE_LV3_MIN_RATIO - 1e-6,
+        );
+        expect(r, `${def.id} 对单 Lv${lv}`).toBeLessThanOrEqual(
+          AWAKEN_SINGLE_LV3_MAX_RATIO + 1e-6,
+        );
+      }
+    }
+  });
+
+  it("初始技能精研 Lv1/Lv2 严格 +25%，Lv3 群模型正增长且各距离单目标对 Boss 不倒退", () => {
+    for (const c of CLASSES) {
+      const d = [0, 1, 2, 3].map((lv) =>
+        estimateStartSkillDps(c.startSkill, c.id, lv),
+      );
+      expect(d[1]! / d[0]!).toBeCloseTo(1.25, 2);
+      expect(d[2]! / d[1]!).toBeCloseTo(1.25, 2);
+      expect(d[3]! / d[2]!).toBeGreaterThan(1.2);
+      expect(d[3]! / d[2]!).toBeLessThan(3.0);
+      expect(startAwakenDamageScale(c.startSkill, c.id)).toBe(1);
+      const range = c.startSkill.range;
+      for (let i = 0; i <= 8; i++) {
+        const dist =
+          c.startSkill.kind === "projectile"
+            ? Math.max(0.6, range * 0.12) +
+              ((range * 0.95 - Math.max(0.6, range * 0.12)) * i) / 8
+            : 0.5 + ((range * 0.95 - 0.5) * i) / 8;
+        for (const r of [0.28, 0.34, 0.95]) {
+          const d2 = estimateStartSkillSingleTargetDpsAt(
+            c.startSkill,
+            c.id,
+            2,
+            dist,
+            r,
+          );
+          const d3 = estimateStartSkillSingleTargetDpsAt(
+            c.startSkill,
+            c.id,
+            3,
+            dist,
+            r,
+          );
+          if (d2 > 1e-6) {
+            expect(
+              d3 / d2,
+              `${c.id} d=${dist} r=${r} 觉醒对单`,
+            ).toBeGreaterThanOrEqual(1.25 - 1e-6);
+          }
+        }
+      }
+    }
+  });
+
+  it("真实 RunState 公式下未觉醒精研每层伤害 +25% 且冷却不再额外缩短", () => {
+    const run = createRun("mage");
+    learnSkill(run, "frostbolt");
+    const def = getLearnableSkill("frostbolt");
+    if (!def) throw new Error("缺少 frostbolt");
+    const dpsOf = () =>
+      skillBaseDamage(run, def, `mastery-${def.id}`) /
+      skillCooldownTotal(run, def);
+    const d0 = dpsOf();
+    pickCard(run, "mastery-frostbolt");
+    const d1 = dpsOf();
+    pickCard(run, "mastery-frostbolt");
+    const d2 = dpsOf();
+    expect(d1 / d0).toBeCloseTo(1.25, 6);
+    expect(d2 / d1).toBeCloseTo(1.25, 6);
+    expect(run.modifiers.cooldownMul).toBeCloseTo(1, 6);
+    void attackIntervalOf;
+  });
+});
+
+describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移出默认池", () => {
+  it("导出预算常数符合目标", () => {
+    expect(CARD_EQ_DPS_TARGET).toBeCloseTo(0.08, 6);
+    expect(CARD_HP_GROWTH).toBeCloseTo(0.1, 6);
+  });
+
+  it("锋刃每层全伤独立乘算约 +8% 等效 DPS", () => {
+    const run = createRun("warrior");
+    let prev = run.modifiers.damageMul;
+    for (let i = 0; i < 4; i++) {
+      pickCard(run, "blade");
+      expect(run.modifiers.damageMul / prev).toBeCloseTo(1.08, 6);
+      prev = run.modifiers.damageMul;
+    }
+  });
+
+  it("急速每层同时提升攻击频率与技能冷却频率约 +8%", () => {
+    const run = createRun("hunter");
+    learnSkill(run, "volley");
+    const volley = getLearnableSkill("volley")!;
+    for (let i = 0; i < 3; i++) {
+      const startFreq0 = 1 / attackIntervalOf(run, run.classDef.startSkill);
+      const cdFreq0 = 1 / skillCooldownTotal(run, volley);
+      pickCard(run, "haste");
+      expect(
+        1 / attackIntervalOf(run, run.classDef.startSkill) / startFreq0,
+      ).toBeCloseTo(1.08, 6);
+      expect(1 / skillCooldownTotal(run, volley) / cdFreq0).toBeCloseTo(
+        1.08,
+        6,
+      );
+    }
+  });
+
+  it("技能精进每层伤害与循环复合提升约 +8.2% 等效 DPS", () => {
+    const run = createRun("paladin");
+    for (let i = 0; i < 3; i++) {
+      const beforeDmg = run.modifiers.damageMul;
+      const beforeCd = run.modifiers.cooldownMul;
+      pickCard(run, "focus");
+      const dmgRatio = run.modifiers.damageMul / beforeDmg;
+      const cdFreqRatio = beforeCd / run.modifiers.cooldownMul;
+      expect(dmgRatio * cdFreqRatio).toBeCloseTo(1.0816, 4);
+    }
+  });
+
+  it("精准暴击卡每层边际期望 DPS 约 +8%（6%–8.6% 区间）", () => {
+    for (const classId of ["warrior", "hunter", "rogue"] as const) {
+      const run = createRun(classId);
+      for (let i = 0; i < 4; i++) {
+        const before = expectedCritMultiplier(run.modifiers);
+        pickCard(run, "precise");
+        const after = expectedCritMultiplier(run.modifiers);
+        expect(after / before).toBeGreaterThan(1.06);
+        expect(after / before).toBeLessThan(1.086);
+      }
+    }
+  });
+
+  it("体质卡每层最大生命 +10%", () => {
+    const run = createRun("mage");
+    for (let i = 0; i < 3; i++) {
+      const before = run.modifiers.maxHpMul;
+      pickCard(run, "vitality");
+      expect(run.modifiers.maxHpMul / before).toBeCloseTo(1.1, 6);
+    }
+  });
+
+  it("尸爆/弹射/连锁闪电与旧功能卡保留数据但移出默认卡池", () => {
+    const excludedIds = [
+      "corpse-blast",
+      "ricochet",
+      "chain-lightning",
+      "magnet",
+      "swift",
+      "scholar",
+      "regen",
+      "wind",
+      "expanse",
+      "lethal",
+    ];
+    for (const id of excludedIds) {
+      const def = CARDS.find((c) => c.id === id);
+      expect(def, `应保留旧卡数据 ${id}`).toBeDefined();
+      expect(def!.inDefaultPool).toBe(false);
+    }
+    for (const classId of ["warrior", "mage", "hunter"] as const) {
+      const run = createRun(classId);
+      for (let seed = 1; seed <= 200; seed++) {
+        const rolled = rollCards(run, new Rng(seed), 4).map((c) => c.id);
+        for (const id of excludedIds) expect(rolled).not.toContain(id);
+      }
+      for (const id of excludedIds) {
+        expect(eligibleCards(run).some((c) => c.id === id)).toBe(false);
+      }
+    }
+    // 保留旧实现：仍可按 id 直接选取生效
+    const legacyRun = createRun("warrior");
+    pickCard(legacyRun, "magnet");
+    expect(legacyRun.modifiers.pickupMul).toBeCloseTo(1.3);
+  });
+
+  it("疗伤卡仅在非满血时进入卡池", () => {
+    const run = createRun("mage");
+    expect(eligibleCards(run).some((c) => c.id === "heal")).toBe(false);
+    run.hp = run.maxHp * 0.5;
+    expect(eligibleCards(run).some((c) => c.id === "heal")).toBe(true);
+    pickCard(run, "heal");
+    expect(run.hp).toBeGreaterThan(run.maxHp * 0.5);
+  });
+});
+
+describe("方案 A：职能槽位与分桶抽取", () => {
+  it("槽位规则为 1 单伤 + 3 片伤，与学习先后顺序无关", () => {
+    expect(MAX_LEARNED_SKILLS).toBe(4);
+    expect(MAX_BURST_SKILLS).toBe(1);
+    expect(MAX_AOE_SKILLS).toBe(3);
+
+    const run = createRun("warrior");
+    // 先拿满 3 个片伤槽：全部为本职业专属片伤，第 4 个本职业片伤超出职能槽
+    const warriorAoes = poolSkillsOf("warrior").filter((s) => s.role === "aoe");
+    expect(warriorAoes.length).toBeGreaterThanOrEqual(4);
+    learnSkill(run, warriorAoes[0]!.id);
+    learnSkill(run, warriorAoes[1]!.id);
+    learnSkill(run, warriorAoes[2]!.id);
+    expect(run.learnedSkills).toHaveLength(3);
+    expect(() => learnSkill(run, warriorAoes[3]!.id)).toThrow(/已满/);
+    // 单伤预留槽仍然可学
+    const warriorBurst = poolSkillsOf("warrior").find(
+      (s) => s.role === "burst",
+    )!;
+    learnSkill(run, warriorBurst.id);
+    expect(run.learnedSkills).toHaveLength(4);
+    expect(learnableSkillCandidates(run)).toEqual([]);
+    expect(skillCardsFor(run)).toEqual([]);
+
+    // 反向顺序：先学单伤后仍可学满 3 个片伤；单伤不能学第 2 个
+    const run2 = createRun("paladin");
+    const palBurst = poolSkillsOf("paladin").find((s) => s.role === "burst")!;
+    learnSkill(run2, palBurst.id);
+    expect(learnableSkillCandidates(run2).every((s) => s.role === "aoe")).toBe(
+      true,
+    );
+  });
+
+  it("非在池技能不会被 learnableSkillCandidates 推荐", () => {
+    const run = createRun("priest");
+    const ids = learnableSkillCandidates(run).map((s) => s.id);
+    for (const s of LEARNABLE_SKILLS.filter((x) => !x.inPool)) {
+      expect(ids).not.toContain(s.id);
+    }
+  });
+
+  it("首次升级四选一保底包含本职业单伤新技能卡，前两次保底含新技能", () => {
+    for (const c of CLASSES) {
+      for (let seed = 1; seed <= 100; seed++) {
+        const run = createRun(c.id, seed);
+        const rolled = rollCards(run, new Rng(seed * 31), 4);
+        expect(rolled).toHaveLength(4);
+        const skillCards = rolled.filter((x) => x.category === "skill");
+        expect(skillCards.length).toBeGreaterThanOrEqual(1);
+        const burstCard = poolSkillsOf(c.id).find((s) => s.role === "burst")!;
+        expect(skillCards.some((x) => x.id === `skill-${burstCard.id}`)).toBe(
+          true,
+        );
+      }
+    }
+  });
+});
+
+describe("近战 4 格内可攻击距离与片伤覆盖半径", () => {
+  it("近战自动普攻距离必须严格小于 4 格（法师火球术 9 格的 75% 仅约束战士技能）", () => {
+    for (const cid of ["warrior", "paladin", "rogue"] as const) {
+      const cls = CLASSES.find((c) => c.id === cid)!;
+      expect(cls.startSkill.range).toBeGreaterThan(0);
+      expect(cls.startSkill.range).toBeLessThan(4);
+    }
+  });
+
+  it("远程职业初始技能均为远程投射，且以远程技能为主", () => {
+    for (const cid of ["mage", "hunter", "priest"] as const) {
+      const cls = CLASSES.find((c) => c.id === cid)!;
+      expect(cls.startSkill.kind).toBe("projectile");
+      expect(cls.startSkill.range).toBeGreaterThanOrEqual(9);
+      const pool = poolSkillsOf(cid);
+      expect(pool.filter((s) => s.range >= 8).length).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("法力职业为法师 / 猎人 / 牧师 / 圣骑士，其余职业使用怒气或连击点", () => {
+    const manaIds = CLASSES.filter((c) => c.resource.kind === "mana")
+      .map((c) => c.id)
+      .sort();
+    expect(manaIds).toEqual(["hunter", "mage", "paladin", "priest"]);
+    for (const c of CLASSES) {
+      expect(c.startSkill.manaCost ?? 0).toBe(0);
+      if (c.resource.kind === "mana") {
+        expect(c.resource.regen).toBeGreaterThan(0);
+        for (const s of poolSkillsOf(c.id)) {
+          expect(s.manaCost, `${s.id} 蓝耗`).toBeGreaterThan(0);
+        }
+      } else {
+        expect(c.resource.finisherName?.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("默认在池 nova 片伤技能覆盖近身范围，远程职业的防御 nova 更大", () => {
+    for (const s of LEARNABLE_SKILLS.filter(
+      (x) => x.inPool && x.kind === "nova",
+    )) {
+      expect(s.aoeRadius, s.id).toBeGreaterThanOrEqual(3.4);
+      if (s.classId === "mage" || s.classId === "priest") {
+        expect(s.aoeRadius, s.id).toBeGreaterThanOrEqual(4.2);
+      }
+    }
+  });
+});

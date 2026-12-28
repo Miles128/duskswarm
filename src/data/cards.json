@@ -1,0 +1,279 @@
+[
+  {
+    "id": "blade",
+    "name": "锋刃",
+    "desc": "所有伤害 +8%（独立乘算，每层次稳定提升）",
+    "weight": 10,
+    "maxStacks": 6,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": true,
+    "params": {
+      "bonus": 0.08
+    }
+  },
+  {
+    "id": "haste",
+    "name": "急速",
+    "desc": "攻击与技能循环速度 +8%（攻击间隔缩短、技能冷却加快）",
+    "weight": 10,
+    "maxStacks": 6,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": true,
+    "params": {
+      "bonus": 0.08
+    }
+  },
+  {
+    "id": "focus",
+    "name": "技能精进",
+    "desc": "所有伤害 +4%，攻击与技能循环速度 +4%（复合约 +8% 等效强度）",
+    "weight": 10,
+    "maxStacks": 6,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": true,
+    "params": {
+      "bonus": 0.04
+    }
+  },
+  {
+    "id": "precise",
+    "name": "精准",
+    "desc": "暴击率 +6%，暴击伤害 +8%（约 +8% 期望伤害）",
+    "weight": 9,
+    "maxStacks": 5,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": true,
+    "params": {
+      "critChance": 0.06,
+      "critDmgMul": 0.08
+    }
+  },
+  {
+    "id": "vitality",
+    "name": "体质",
+    "desc": "最大生命 +10%（同步增加当前生命），并立即回复 15% 最大生命",
+    "weight": 11,
+    "maxStacks": 6,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": true,
+    "params": {
+      "maxHpGrowth": 0.1,
+      "healPct": 0.15
+    }
+  },
+  {
+    "id": "heal",
+    "name": "疗伤",
+    "desc": "立刻回复 35% 最大生命（仅非满血时出现）",
+    "weight": 8,
+    "maxStacks": 99,
+    "rarity": "heal",
+    "category": "heal",
+    "inDefaultPool": true,
+    "params": {
+      "healPct": 0.35
+    }
+  },
+  {
+    "id": "chest-hp",
+    "name": "体魄强化",
+    "desc": "最大生命 + 基础生命的 10%（可叠加 10 层）",
+    "weight": 10,
+    "maxStacks": 10,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "maxHpAdd": 0.1
+    }
+  },
+  {
+    "id": "chest-speed",
+    "name": "疾步",
+    "desc": "移动速度 +2%（可叠加 10 层）",
+    "weight": 10,
+    "maxStacks": 10,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "speedBonus": 0.02
+    }
+  },
+  {
+    "id": "chest-attack-speed",
+    "name": "迅击",
+    "desc": "攻击速度 +5%（可叠加 10 层）",
+    "weight": 10,
+    "maxStacks": 10,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "speedBonus": 0.05
+    }
+  },
+  {
+    "id": "chest-damage",
+    "name": "锋刃强化",
+    "desc": "所有伤害 +8%（可叠加 10 层）",
+    "weight": 10,
+    "maxStacks": 10,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "damageMul": 1.08
+    }
+  },
+  {
+    "id": "chest-regen",
+    "name": "回春",
+    "desc": "每秒回复 0.5 点生命（可叠加 10 层）",
+    "weight": 10,
+    "maxStacks": 10,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "regen": 0.5
+    }
+  },
+  {
+    "id": "lethal",
+    "name": "致命",
+    "desc": "暴击伤害 +25%（旧版保留卡）",
+    "weight": 8,
+    "maxStacks": 5,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "critDmgAdd": 0.25
+    }
+  },
+  {
+    "id": "expanse",
+    "name": "扩张",
+    "desc": "技能范围 +10%（旧版保留卡）",
+    "weight": 8,
+    "maxStacks": 5,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "areaAdd": 0.1
+    }
+  },
+  {
+    "id": "swift",
+    "name": "疾行",
+    "desc": "移动速度 +8%（旧版保留卡）",
+    "weight": 8,
+    "maxStacks": 5,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "speedAdd": 0.08
+    }
+  },
+  {
+    "id": "magnet",
+    "name": "磁力",
+    "desc": "拾取范围 +30%（旧版保留卡）",
+    "weight": 7,
+    "maxStacks": 4,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "pickupAdd": 0.3
+    }
+  },
+  {
+    "id": "scholar",
+    "name": "学识",
+    "desc": "经验获取 +15%（旧版保留卡）",
+    "weight": 7,
+    "maxStacks": 4,
+    "rarity": "rare",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "xpAdd": 0.15
+    }
+  },
+  {
+    "id": "wind",
+    "name": "疾风",
+    "desc": "冲刺、大招与新技能冷却 -12%（旧版保留卡）",
+    "weight": 6,
+    "maxStacks": 4,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "cooldownMul": 0.88
+    }
+  },
+  {
+    "id": "regen",
+    "name": "再生",
+    "desc": "每秒回复 0.5 生命（旧版保留卡）",
+    "weight": 6,
+    "maxStacks": 4,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "regen": 0.5
+    }
+  },
+  {
+    "id": "corpse-blast",
+    "name": "尸爆",
+    "desc": "击杀敌人有 25% 概率引发爆炸波及周围（旧版机制卡，默认卡池已关闭）",
+    "weight": 8,
+    "maxStacks": 3,
+    "rarity": "rare",
+    "category": "mechanic",
+    "inDefaultPool": false,
+    "params": {
+      "cap": 0.75,
+      "add": 0.25
+    }
+  },
+  {
+    "id": "ricochet",
+    "name": "弹射",
+    "desc": "所有投射物命中后弹射向附近另一名敌人 +1 次（旧版机制卡，默认卡池已关闭）",
+    "weight": 7,
+    "maxStacks": 2,
+    "rarity": "rare",
+    "category": "mechanic",
+    "inDefaultPool": false,
+    "params": {
+      "bounces": 1
+    }
+  },
+  {
+    "id": "chain-lightning",
+    "name": "连锁闪电",
+    "desc": "投射物命中时概率释放闪电链（旧版机制卡，默认卡池已关闭）",
+    "weight": 8,
+    "maxStacks": 3,
+    "rarity": "rare",
+    "category": "mechanic",
+    "inDefaultPool": false,
+    "params": {
+      "cap": 0.66,
+      "add": 0.22
+    }
+  }
+]

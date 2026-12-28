@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "暮潮幸存者 · 45° 俯视暗黑地牢割草肉鸽",
+  "description": "暮潮幸存者 · 45° 俯视亮彩场景暗黑地牢割草肉鸽",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc --noEmit && vite build",

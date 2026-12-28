@@ -1,213 +1,116 @@
 # AGENTS.md
 
-面向在此仓库工作的 AI 编码代理。**改动前先读本文件、[`README.md`](README.md)、[`docs/PRD.md`](docs/PRD.md)、[`REFERENCES.md`](REFERENCES.md) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。**
+面向在本仓库工作的 AI 编码代理。本文件只记录工程约束、架构边界与高频踩坑点；函数签名和数值以代码为准，已实现功能与操作说明见 [`README.md`](README.md)，未落地规划见 [`PROPOSAL.md`](PROPOSAL.md)。
 
-## 项目
+## 文档边界
 
-《暮潮幸存者 / Duskswarm》：45° 俯视等距的暗黑地牢割草肉鸽。Phaser 3 + TypeScript strict + Vite + Vitest；纯前端单机、零后端；DOM 覆盖层 UI；素材 = 程序化贴图 + 少量 CC0 / CC-BY 开放素材。
+- 仓库只保留三份项目 Markdown：`AGENTS.md`（工程约束）、`README.md`（现状、用法、素材来源与许可署名）、`PROPOSAL.md`（将来要做的提案）。
+- 不再新增 `docs/` 规划文档、独立 PRD、素材清单或许可声明文件。已完成事项合并进 `README.md`；新想法写进 `PROPOSAL.md`；第三方素材署名追加到 `README.md` 的「第三方素材与许可声明」附录。
+- 改动本文件记录的约定、目录职责或流程时，同步更新本文件与 `README.md`。
 
-当前状态（P0 垂直切片，可玩）：
+## 项目与验收
 
-- 6 个职业（战士 / 法师 / 猎人 / 潜行者 / 牧师 / 圣骑士），每个职业：1 初始自动技能（冷却 1.1–2.2 秒）+ 1 资源终结技（自动）+ 1 主动大招 + 1 被动 + 2 个可学习新技能（升级卡池以「新技能」卡出现）。
-- 12 个可学习技能，效果类型：`projectile`（含减速 / DoT / AOE / 扇形齐射）、`nova`（周围 AOE，可带减速与护盾）、`dash`（突进 AOE）、`shield`（自动护盾）。
-- 48×48 地牢大厅地图：中央大厅（四向闸门）+ 四角区域 / 走廊、5 种特殊地形（岩浆 / 冰面 / 毒沼 / 草丛 / 加速符文）、46 根石柱立牌；BFS 流场寻路。
-- 3 种小怪（骷髅兵 / 地狱犬 / 憎恶）、按时间加速的刷怪节奏、暴击 / AOE / 减速 / 持续伤害、金币 = 经验、升级四选一。
-- 卡池：13 张静态通用卡 + 当前职业未学会的 2 张「新技能」卡（学会后移除）；稀有度 `common / rare / heal / skill`。
-- 表现：等距投影、地面烘焙 RenderTexture、深度排序（`x+y`）、对象池、7 种预设粒子（`ParticleFx`）、50 个 game-icons SVG 图标、10 张 CC0 立牌 PNG。
-- 尚未实现：精英与词缀、Boss、事件波、威胁等级、觉醒 / 进化、稀有卡 / 诅咒卡扩展、局外成长与存档、音效 / 音乐、多地图、可破坏物、移动端专项优化。
-
-## 命令与验收
+《暮潮幸存者 / Duskswarm》：45° 俯视等距割草肉鸽（低饱和场景、暗金石铁 UI）。Phaser 3 + TypeScript strict + Vite + Vitest；纯前端零后端；DOM 覆盖层 UI；WebAudio 程序化音频。
 
 ```bash
-npm install
-npm run dev          # Vite 开发服；5173 被占用会自动顺延端口，以终端输出为准
-npm test             # vitest run（12 个测试文件 / 79 项）
+npm run dev          # Vite 开发服（127.0.0.1:5173）
+npm test             # vitest run（纯逻辑单测）
 npm run lint         # eslint src
 npm run build        # tsc --noEmit && vite build
-npm run format       # prettier 格式化（src/**/*.{ts,css} 与根目录 json/md/html）
-npm run format:check # 格式门禁
+npm run format:check # prettier 门禁（npm run format 修复）
 ```
 
 - **验收标准**：`npm test` / `npm run lint` / `npm run build` / `npm run format:check` 全部零错误。
-- **默认不要开浏览器做验收**：只做单测、类型检查与构建；仅在用户当次明确要求看画面时才允许启动开发服、截图或人工检查。开发服通常跑在 `http://127.0.0.1:5176/`（若 5173 起其他项目占用）。
-- 机制改动必须补纯逻辑单测，不接受“靠试玩代替验证”。
-- 调试入口：`window.__DUSKSWARM__` 为 `Phaser.Game` 实例。
-- Bun 已验证可用：`bun run test /* build / lint / format:check` 与 `bunx --bun vitest run` 均通过；但仓库锁文件目前仍是 `package-lock.json`，**未经用户要求不要切换 lockfile / 包管理器**。
-- 提交信息用 `<type>(scope): <summary>`（如 `feat(skills): ...`）；不要直接 push 到 `main`，需要推送时走分支 / PR。
+- **默认不开浏览器验收**：只做单测、类型检查与构建；仅当用户当次明确要求看/听画面时才启动开发服或截图。
+- **机制改动必须补纯逻辑单测**：数值与状态推导放 `core/*.ts` 或 `ui/hudState.ts`，单测与源码同目录；场景层（Phaser）不写单测。
+- 调试入口：`window.__DUSKSWARM__`（`Phaser.Game`）。包管理器用 npm，未经用户要求不要切换 Bun 等。
+- 提交信息 `<type>(scope): <summary>`；不直接 push 到 `main`，推送走分支 / PR；未明确要求不要 commit。
 
-## 目录地图
+## 架构与文件职责
 
-| 路径                              | 职责                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.html` / `src/main.ts`      | 页面骨架；创建 `Phaser.Game`（`Phaser.Scale.RESIZE`、`parent: "game"`），注册 `BootScene` + `GameScene`，暴露 `window.__DUSKSWARM__`                                                                                                                                                                                                                                                                                                                 |
-| `src/style.css`                   | 全部 DOM 覆盖层样式（单文件；`.icon`、HUD、技能栏、升级卡、开始页、暂停、结算、虚拟摇杆、移动端 `@media (max-width: 640px)`）                                                                                                                                                                                                                                                                                                                        |
-| `src/core/iso.ts`                 | 等距投影：`ISO_K = 40`、`project`、`depthOf`、`screenDirToWorld`、`worldDirToScreen`                                                                                                                                                                                                                                                                                                                                                                 |
-| `src/core/rng.ts`                 | 种子随机数（mulberry32）：`next / range / int / pick / shuffle`                                                                                                                                                                                                                                                                                                                                                                                      |
-| `src/core/terrain.ts`             | `TileKind`、`parseMap`、`tileAt`、`validateSpawnSafe`、`terrainEffectAt`（Boss 豁免规则）与地形效果；地图字符：`.` 地面、`#` 墙、`P` 石柱、`~` 岩浆、`I` 冰面、`S` 毒沼、`G` 草丛、`R` 符文                                                                                                                                                                                                                                                          |
-| `src/core/collision.ts`           | 实体（圆形半径 + AABB 近似）对阻挡格的逐轴滑动碰撞 `moveWithCollision`、`isBlockedAt`、`isBlockedPoint`                                                                                                                                                                                                                                                                                                                                              |
-| `src/core/flowField.ts`           | 32×… 任意尺寸地图的 BFS 流场（以玩家格为源），敌人共享距离场；`directionAt` 输出归一化方向                                                                                                                                                                                                                                                                                                                                                           |
-| `src/core/classes.ts`             | `ClassId` / `SkillDef` / `ClassDef`、`CLASSES`（来自 `classes.json` 并校验）、法师充能 `consumeMageCharge`、`gainResource`、`resetResource`                                                                                                                                                                                                                                                                                                          |
-| `src/core/skills.ts`              | 可学习技能 `LearnableSkillDef`、`LEARNABLE_SKILLS`（来自 `skills.json`，校验每职业 2 个）、`getLearnableSkill`、`learnableSkillsOf`、`skillCardId`、`learnSkill`、`skillCooldownTotal`                                                                                                                                                                                                                                                               |
-| `src/core/enemies.ts`             | `EnemyKindId`、`EnemyDef`、`ENEMIES`（来自 `enemies.json`）、`getEnemy`                                                                                                                                                                                                                                                                                                                                                                              |
-| `src/core/spawn.ts`               | 刷怪节奏 `spawnTuning(time)`（间隔 / 批量 / 血量倍率 / 伤害倍率）与 `pickEnemyKind(time, rng)`                                                                                                                                                                                                                                                                                                                                                       |
-| `src/core/run.ts`                 | `RunState`（单局全部状态：等级 / 经验 / 生命 / 护盾 / 资源 / 修饰器 / 卡牌层数 / `pendingLevelUps` / `learnedSkills` / `skillCooldowns` / 冲刺与大招冷却等）、`createRun`、`applyClassPassive`、`xpForLevel` / `addXp`、`recalcMaxHp`、`heal`、`skillBaseDamage`、`attackIntervalOf`、`moveSpeedOf`、大招增益函数（`ultAttackSpeedMul` / `ultCritBonus` / `ultDamageMul` / `ultDamageTakenMul` / `ultRegenPerSec`）、`applyDamage`、`damageTakenMul` |
-| `src/core/cards.ts`               | 13 张静态卡 `CARDS`、动态技能卡 `skillCardsFor(run)`、`eligibleCards`、`rollCards`（权重不放回）、`pickCard`（静态 + 动态技能卡）                                                                                                                                                                                                                                                                                                                    |
-| `src/core/combat.ts`              | `rollDamage`（暴击率 + 额外暴击 + 强制暴击）                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `src/data/classes.json`           | 6 职业：颜色、基础生命、移速、被动、初始技能（cooldown / damage / range / halfAngle / projSpeed / projRadius / aoeRadius）、资源与终结技名、大招冷却与持续时间                                                                                                                                                                                                                                                                                       |
-| `src/data/skills.json`            | 12 个可学习技能（每职业 2 个）：`id / classId / name / desc / kind / cooldown / damage / range / halfAngle / projSpeed / projRadius / aoeRadius` + 可选 `slow / slowDur / dotDps / dotDur / count / spread / distance / duration / shieldPct / critBonus`                                                                                                                                                                                            |
-| `src/data/enemies.json`           | 3 种小怪：`id / name / hp / speed / radius / damage / xp / size / color / colorDark`                                                                                                                                                                                                                                                                                                                                                                 |
-| `src/data/maps/dungeon-hall.json` | 48×48 地图：`rows`（48 行 × 48 字符）+ `spawn`（默认 `[24, 24]`）                                                                                                                                                                                                                                                                                                                                                                                    |
-| `src/scenes/BootScene.ts`         | `preload()` 加载 `src/assets/sprites/` 的 CC0 立牌（敌人 / 英雄 / 石柱，注册在 `UNIT_TEXTURES`）并设 `NEAREST` 过滤；`create()` 用 Graphics 生成地砖（80×40 菱形）、程序化兜底立牌、`fx-bullet / fx-coin / fx-ring / fx-burst / fx-particle / fx-shard`。导出 `UNIT_ORIGIN_Y = 62/72`、`PROP_PILLAR_ORIGIN_Y = 104/120`                                                                                                                              |
-| `src/scenes/GameScene.ts`         | 主编排：视图尺寸 `setupView(map)`、地面烘焙 `bakeGround()`、石柱立牌 `buildProps()`、开始 / 重开 / 清场、输入（键盘 + 指针 / 触屏摇杆）、冲刺、大招、初始技能（`cone / strike / projectile`）、可学习技能（`tryCastLearnable`）、敌人刷新 / 流场移动 / 接触伤害 / DoT、弹体 / 爆炸 / 持续区域、金币与升级、粒子调用、飘字、环形 / 爆发特效、受伤与死亡、HUD 同步、升级三选一流程                                                                     |
-| `src/scenes/particles.ts`         | `ParticleFx`：7 种预设 `spark / ember / shard / smoke / ice / heal / trail`，每种复用一个 `ParticleEmitter`；`burst(preset, color, wx, wy, count, { z, angle, spread })`、`emit(...)`；世界坐标 → `project`（`toScreen`）                                                                                                                                                                                                                            |
-| `src/ui/ui.ts`                    | DOM 覆盖层：`Ui` 类（开始页、HUD、技能栏 `#hud-skills`、升级选卡、暂停、结算、虚拟摇杆）、回调 `UiCallbacks`（`onStart / onPickCard / onUlt / onDash / onPauseToggle / onResume / onRestartSame / onBackToStart`）、`HudData`、`GameOverData`                                                                                                                                                                                                        |
-| `src/ui/icons.ts`                 | 50 个 game-icons `?raw` 导入；`icon(raw)`、`CLASS_ICON`、`START_SKILL_ICON`、`FINISHER_ICON`、`ULT_ICON`、`CARD_ICON`、`SKILL_ICON`（键为技能 id）、`DASH_ICON`、`cardIconSvg(cardId)`                                                                                                                                                                                                                                                               |
-| `src/assets/icons/*.svg`          | 50 个处理过的单色 SVG（`fill="currentColor"`，无背景）                                                                                                                                                                                                                                                                                                                                                                                               |
-| `src/assets/sprites/*.png`        | 10 张 CC0 立牌 PNG：`enemy-*.png`、`hero-*.png`、`prop-pillar.png`                                                                                                                                                                                                                                                                                                                                                                                   |
-| `docs/PRD.md`                     | 产品需求文档（注意：部分内容为早期规划，与现状差异以本文件为准）                                                                                                                                                                                                                                                                                                                                                                                     |
-| `REFERENCES.md`                   | 可用美术资源与参考项目清单（含许可、来源、已接入状态、接入规范）                                                                                                                                                                                                                                                                                                                                                                                     |
-| `THIRD_PARTY_NOTICES.md`          | 第三方素材逐文件署名（CC BY 3.0 的 50 个图标、CC0 的 10 张立牌、Phaser）                                                                                                                                                                                                                                                                                                                                                                             |
-| `src/core/*.test.ts`              | 12 个测试文件覆盖投影、RNG、地形、碰撞、流场、职业 / 技能 / 资源、经验升级、卡池、刷怪、伤害、真实地图数据                                                                                                                                                                                                                                                                                                                                           |
+分层边界：
 
-## 架构与关键机制
+- `src/core/`：**纯逻辑，禁止 import Phaser 或访问 DOM**，规则尽量纯函数可单测。
+- `src/scenes/`：Phaser 渲染、输入、粒子与战斗编排；可抽出的规则下沉到 `core/` 或 `ui/hudState.ts`。
+- `src/ui/`：只操作 DOM，经 `UiCallbacks` 回调场景；纯展示状态推导放 `hudState.ts`。
+- `src/audio/`：WebAudio 音乐音效；强度推导等纯逻辑放 `core/audioState.ts`。
+- `src/data/`：全局数值表 `balance.json`、职业 / 技能 / 敌人 / 静态卡牌 / Boss JSON 与样例地图，由 `core/` 加载时校验，非法数据直接抛错。
 
-- **分层**：`src/core/` 是纯逻辑（**不 import Phaser**，不碰 DOM）；`src/scenes/` 负责 Phaser 渲染 / 输入 / 编排与粒子；`src/ui/` 只操作 DOM 并通过 `UiCallbacks` 回调 `GameScene`。规则改动先改 `core/` 并补单测。
-- **等距投影**：世界坐标是平面 `(x, y)`（1 单位 = 1 格）；`sx = (x-y)·K`、`sy = (x+y)·0.5·K - z·K`，`depth = x+y`。`GameScene.toScreen(x,y,z)` 额外加 `OFF_X` 水平偏移，与烘焙地面同一坐标系；规则层不要感知屏幕坐标。
-- **视图尺寸**：`setupView(map)` 推导 `GROUND_W = (w+h)·K`、`GROUND_H = (w+h)·K/2`、`OFF_X = h·K`。48×48 地图的 `RenderTexture` 为 3840×1920（约 29.5 MB GPU）。`camera.setBounds(0, 0, GROUND_W, GROUND_H)` 并跟随 `playerSprite`；`updateZoom()` 按视口尺寸缩放（0.58–1.08）。
-- **模式状态机**：`this.mode: "start" | "playing" | "levelup" | "paused" | "dead"`。`update()` 仅在 `playing` 时推进逻辑；升级 / 暂停 / 死亡时冻结。恢复时必须 `resetStick()`。
-- **输入**：键盘 WASD / 方向键（屏幕方向）经 `screenDirToWorld` 转世界方向；空格 / Shift 冲刺；Q / E 大招；Esc / P 暂停；数字键 `1/2/3` 由 `Ui` 的 window `keydown` 选卡。指针 / 触屏：画布上按住生成虚拟摇杆（`onPointerDown/Move/Up`，阈值 0.15，最大半径 46px），摇杆偏移存 `stickVec`（屏幕坐标系）。
-- **职业资源**：法师在施放时用 `consumeMageCharge(resource, max)` 结算（满 4 层后下一发火球强化为炎爆并清零）；其余职业在命中 / 受击 / 定时调用 `gainClassResource(amount)`，满值立即 `castFinisher()` 并清零。初始技能伤害 = `skillBaseDamage(run, skill)`（含 `damageMul × skillDmgMul × ultDamageMul`）；初始技能间隔 = `attackIntervalOf(run, skill)`（`cooldown / (attackSpeedMul × ultAttackSpeedMul)`，只影响初始技能）。
-- **可学习技能**：`updateAutoAttack` 中遍历 `run.learnedSkills`，递减 `run.skillCooldowns[id]`；冷却为 0 时调用 `tryCastLearnable(def)`，成功才把冷却设为 `skillCooldownTotal(run, def)`（= `def.cooldown × cooldownMul`）；没有目标 / 条件不满足时返回 `false`，冷却保持 0，等条件满足立即施放。`tryCastLearnable` 按 `kind` 分支：`projectile`（可 `count` 发扇形齐射 + 可选 slow / DoT / AOE）、`nova`（周围 AOE，可减速 / 加护盾 / 触发护盾）、`dash`（按 0.25 步长 `moveWithCollision` 突进到最近敌人附近，落点 AOE）、`shield`（已有护盾时等待，护盾消失后自动补盾）。`cone / strike` 只用于初始技能。
-- **减速与 DoT**：敌人 `slowTimer / slowMul`（`applySlow` 取更强减速与更长时间；到期恢复 1）；`dotTimer / dotDps`（`applyDot` 取更大 DPS 与更长时间；在 `updateEnemies` 里按 `dotDps * dt` 扣血，死亡走 `killEnemy`）。弹体携带 `slow / slowDur / dotDps / dotDur`，命中或爆炸时传递（`explode` 同样带这 4 个可选参数）。地形效果也复用 `slowMul` 思路（`terrainEffectAt` 独立计算，不写入实体）。
-- **卡池**：`CARDS` 是 13 张静态卡；`skillCardsFor(run)` 为当前职业尚未学习的可学习技能生成 `id = "skill-" + skillId`、`rarity = "skill"`、`weight = 11`、`maxStacks = 1` 的动态卡。`eligibleCards = 静态可用卡 + 动态技能卡`。`pickCard` 先查静态表再查动态卡；学会后 `learnedSkills` 包含该技能，动态卡自动从池中消失；`cardStacks[cardId]` 记为 1。
-- **刷怪**：`spawnTuning(time)` 给出 `interval`（1.25→下限 0.32 秒）、`batch`（2→5）、`hpMul`、`dmgMul`；`pickEnemyKind` 控制 骷髅兵 / 地狱犬 / 憎恶权重（40 秒后出现憎恶）。`spawnEnemy()` 在玩家周围 11–14.5 格环形取点，重试 6 次（避开阻挡与 < 5.5 格），池上限 260。`run.rng` 用于刷怪 / 卡牌 / 掉落，种子固定（`createRun` 默认 `20261223`）。
-- **地形**：阻挡（`wall / pillar`）挡玩家、敌人与弹道；岩浆 / 毒沼每 0.25 秒跳伤（Boss 减半）；冰面 / 毒沼 / 草丛 / 符文影响移速（`terrainEffectAt`）。植物 / 特殊地形不挡弹道。石柱 `pillar` 图块除烘焙底座外由 `buildProps()` 放置 `prop-pillar` 立牌参与深度排序。
-- **粒子**：`ParticleFx` 懒创建发射器（depth 2500）；`burst()` 前调用 `setParticleTint(color)`，改方向直接写 `emitter.ops.angle.start/end`（见常见坑）；`emit()` 用于拖尾；预设各带 `maxParticles` 上限（60–160）。挂点：初始技能（扇形 / 突刺 / 施法口）、可学习技能、爆炸、区域（`spawnZone` 初始 + `updateZones` 每跳）、终结技、大招（增益类在 `updateUltAura` 每 0.06 秒环绕发射）、击杀 / 暴击 / 拾取 / 冲刺 / 受伤 / 升级。
-- **游戏流程**：`startRun(classId)` → `createRun` → 清场 `clearField()` → 重置计时器 → `flow.update` → `ui.startGame()` → `syncHud()`。`onPickCard`：校验 `offeredCards` → `pickCard` → `hideLevelUp` → `openNextLevelUp()`（`pendingLevelUps` 减一，仍 >0 继续弹面板，否则回到 `playing` 并给 0.35 秒无敌）。`die()` → 显示结算；`onRestartSame` 重建同职业，`onBackToStart` 清场回开始页。
+| 模块                                                                                                        | 职责                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts` / `index.html`                                                                                | 创建 `Phaser.Game`（`Scale.RESIZE`、`parent: "game"`），注册 `BootScene` + `GameScene`                                                                                                                                                                                            |
+| `src/style.css`                                                                                             | 全部 UI 样式（px，640px 移动端断点；`#ui` 默认 `pointer-events: none`）                                                                                                                                                                                                           |
+| `src/data/balance.json` + `core/balance.ts`                                                                 | 集中数值表（战斗/经验/大招/被动/掉落/遗物/刷怪/Boss/AI/事件/精研参数与对象池上限等），`balance.ts` 校验有限数并深冻结，各模块原 `export const` 从 `BALANCE` 转发兼容                                                                                                              |
+| `src/data/classes.json` / `skills.json` / `enemies.json` / `cards.json` / `bosses.json`                     | 6 职业（初始技能/资源/大招）、可学习技能、15 种敌人、静态卡牌元数据与效果参数（`params`）、3 只大关 Boss 基础表                                                                                                                                                                   |
+| `src/data/maps/dungeon-hall.json`                                                                           | 48×48 固定地图样例，仅供 `parseMap` 与数据测试（非开始页可选地图）                                                                                                                                                                                                                |
+| `core/iso.ts` / `rng.ts` / `pool.ts` / `combat.ts`                                                          | 等距投影与方向换算（`ISO_K=40`）、mulberry32 种子随机、池槽位分配、暴击与主副伤害折算                                                                                                                                                                                             |
+| `core/terrain.ts` / `collision.ts` / `flowField.ts`                                                         | `TileKind` 与预计算只读地形效果、弹道/移动阻挡、圆形沿墙滑动碰撞、`segmentCircleFirstHit` 与 DDA `firstProjectileBlockT/Point` / `hasProjectileLineOfSight` 线段扫掠、80×80 窗口 Dial 桶队列加权流场                                                                              |
+| `core/districtMapgen.ts` / `mapgen.ts` / `minimap.ts` / `landmarks.ts` / `terrainEvents.ts`                 | 96×96 片区蓝图（6 原型/主题 × 路网/广场/建筑文法/危险地形贴片/全主题地标，3×3 数据块采样与 LRU 缓存）、无限地图入口与结构元数据查询、雷达像素与方向指引、灵泉与藏宝守卫状态机、周期地形事件                                                                                       |
+| `core/classes.ts` / `skills.ts` / `mastery.ts`                                                              | 职业与资源类型（`rage` / `combo` / `mana`）、可学习技能校验与槽位限制、精研倍率/觉醒规格（`damageMul`/`dotMul` 由 `skillModel` 反解）与 DPS 模型                                                                                                                                  |
+| `core/run.ts` / `cards.ts` / `mechanics.ts` / `loot.ts`                                                     | `RunState` 与经验/重抽/被动/法力/连杀/完美闪避公式、静态与动态卡池及保底抽取、保留机制卡参数、磁吸与宝珠掉落                                                                                                                                                                      |
+| `core/enemies.ts` / `spawn.ts` / `enemyAi.ts` / `enemyAbilities.ts` / `events.ts`                           | 敌人表与 `ability` 校验、刷怪曲线与扩充怪份额/主题权重/软上限、萨满/蛮兵 AI、10 种扩充怪纯逻辑状态机（吟唱/自爆/俯冲/环绕/毒池/钩索）与几何规则、周期短事件                                                                                                                       |
+| `core/skillPatterns.ts` / `skillModel.ts` / `skillVisuals.ts` / `artStyle.ts` / `audioState.ts`             | 技能几何、`findSweptBulletTargetIndex` 扫掠最近目标与墙前过滤、`callStrikeSplashRule` 坠落溅射共享规则与弹幕判定、`skillModel.ts` 场景一致单轮伤害模型（归一与 `estimate*` 共用）、技能视觉签名表（`motif` 唯一）、`?art`/`?fx`/立牌正背/主题材质/调色/状态环、音乐强度与音色映射 |
+| `scenes/BootScene.ts` / `GameScene.ts`                                                                      | 资源预载与兜底贴图；主编排器（地图相机、输入、自动普攻与主动技能、刷怪 AI、弹体 DoT、掉落升级、事件地标与 HUD）；池上限名 `MAX_*` 在顶部转发自 `BALANCE.scene`                                                                                                                    |
+| `scenes/groundChunks.ts` / `propPool.ts` / `structurePool.ts` / `structureTextures.ts` / `worldDressing.ts` | v2 地面分块画布池（1280×640 独占 `CanvasTexture`，含开放建筑室内暗色地板与封闭建筑基座）、自然立牌池与树冠淡出、建筑墙片+程序化坡屋顶池（主题染色/遮挡淡出）、火盆暖光与软投影池                                                                                                  |
+| `scenes/particles.ts` / `spriteFxPools.ts` / `skillSignatureFx.ts` / `skillSignatureTextures.ts`            | 粒子预设发射器复用、爆炸/刀光/焦痕/尸体倒地固定池、技能专属视觉签名池与程序化贴图烘焙                                                                                                                                                                                             |
+| `scenes/skillImpactVfx.ts` / `fxPalette.ts` / `core/rewardQueue.ts`                                         | 技能命中/范围表现协调器（经宿主接口驱动，不碰战斗状态）、共享特效配色；`rewardQueue.ts` 纯函数 `peekNextRewardPrompt` 决定下一弹窗（宝箱 > 升级 > Boss 通关选择）                                                                                                                 |
+| `core/relics.ts` / `chest.ts` / `boss.ts` / `meta.ts` / `stats.ts`                                          | 8 件圣遗物与升星/宝箱奖励、宝箱属性卡与圣遗物混合三选一（`chest.ts`）、3 只大关 Boss 技能循环状态机、局外存档与钱包结算（`meta.ts` 纯函数序列化/StorageLike 注入）、单局伤害来源与滑动窗口峰值 DPS 统计                                                                           |
+| `ui/ui.ts` / `icons.ts` / `hudState.ts`                                                                     | DOM 覆盖层与 `UiCallbacks`、SVG `?raw` 导入与映射、HUD 纯状态推导                                                                                                                                                                                                                 |
+| `audio/core.ts` / `music.ts` / `sfx.ts` / `audio.ts`                                                        | AudioContext 与总线/持久化、分层同步音乐、合成音效、`GameAudio` 门面                                                                                                                                                                                                              |
 
 ## 硬性约定
 
-- **TypeScript strict**：禁止 `any`、`@ts-ignore`、关闭类型检查；`noUnusedLocals / noUnusedParameters` 开启。
-- **纯逻辑层**：`src/core/` 不 import Phaser / 不访问 DOM；所有规则函数尽量纯函数、可单测。
-- **数据驱动 + 校验**：职业、技能、敌人、地图都放 `src/data/*.json`；模块加载时校验（`classes.ts` / `skills.ts` / `enemies.ts` / `terrain.parseMap`）。加数据后先 `npm test`。
-- **零新建依赖**：除 `phaser` 外不新增运行时依赖；不引入物理引擎 / 3D 引擎；测试与工具链保持现有 devDependencies（当前未引入额外库）。
-- **素材许可**：仅 CC0 / CC-BY / MIT / ISC / BSD / Apache-2.0；来源、作者、许可、修改与本仓库文件逐一登记在 `THIRD_PARTY_NOTICES.md`（新增前先更新 `REFERENCES.md` 的状态）。禁用 GPL / AGPL / CC-BY-SA / 无 LICENSE / 暴雪官方素材 / AI 生成图片。
-- **字体**：当前用系统字体栈（不加载外部字体文件）；若改像素字体需自带 OFL 许可、按文案子集化并同步 `style.css`。
-- **对象池优先**：敌人 / 弹体 / 金币 / 区域 / 环 / 爆闪 / 飘字全部是固定槽位数组（`MAX_ENEMIES=260`、`MAX_BULLETS=140`、`MAX_COINS=260`、`MAX_ZONES=6`、`MAX_RINGS=14`、`MAX_BURSTS=30`、`MAX_TEXTS=30`）；每帧循环不新建对象 / 不建 tween；Sprite 懒创建后复用，归还时 `setVisible(false).setActive(false)`。
-- **单局状态集中**：所有跨帧数值放 `RunState`；不要在 `GameScene` 新增散落单局字段（场景字段只放计时器、对象池、视图引用）。重开走 `startRun()` 重建 `RunState` 并清场。
-- **粒子统一走 `ParticleFx`**：不要每次施法新建 `ParticleEmitter`；新增爆发效果注意 `maxParticles` 上限与粒子数量；方向用屏幕度（0 = 向右，顺时针，来自 `screenAngle(dx, dy)`）。
-- **图标统一走 `src/ui/icons.ts`**：DOM 里不要手写内联 SVG 字符串；新图标文件放 `src/assets/icons/`，处理为单色 `fill="currentColor"`，在 `icons.ts` 加映射与 `THIRD_PARTY_NOTICES.md` 加署名。
-- **中文文案与注释**：界面文本、按钮、报错信息、注释使用中文。
-- **样式**：全部写在 `src/style.css`（当前单文件、px 值、系统字体栈、移动端断点 640px）；新 HUD 元素注意 `pointer-events`（`#ui` 为 none，可交互元素显式 `pointer-events: auto`）。
-- **响应式**：依赖屏幕尺寸的逻辑兼容 `Phaser.Scale.RESIZE`；resize 时通过 `updateZoom()` 调整缩放。
-- **不主动删功能**：关闭 / 替换内容用数据开关或保留旧实现，不要静默删除数据与代码。
+- **TypeScript strict**：禁 `any` / `@ts-ignore`；`noUnusedLocals / noUnusedParameters` 已开启。
+- **数据驱动 + 校验**：改职业 / 技能 / 敌人 / 卡牌 / Boss 走 `src/data/*.json` 与加载校验；零新建运行时依赖（运行时只有 `phaser`）。
+- **数值集中**：玩法平衡数、概率/倍率/时长/冷却与对象池上限统一放 `src/data/balance.json`（经 `core/balance.ts` 导出冻结 `BALANCE`）或对应 `data/*.json` 表；模块原有命名常量保留并从 `BALANCE.xxx` 转发以免破坏测试与调用方，新增平衡值不要再硬编码在函数体里。纯数学公式常数（0/1/π 等）、像素贴图尺寸与表现帧规格可留在美术/算法模块。
+- **素材许可**：仅 CC0 / CC-BY / MIT / ISC / BSD / Apache-2.0 / OFL-1.1；禁 GPL / AGPL / CC-BY-SA / 无 LICENSE / 暴雪官方素材 / AI 生成图片与音频。新素材：原始包放 gitignore 的 `assets_src/`，在 `tools/art/sources.json` 记录固定 URL + SHA256，在 `README.md` 附录登记来源、作者、许可、修改说明与逐文件清单（CC-BY 必须逐条列作者与链接；OFL 字体随包附许可文本）。
+- **字体**：英文展示 `CinzelDS`，中文大标题 `--font-serif-cn`，HUD 数字/按钮/小标签 `PixelCN`（字号取 12 的倍数），正文系统字体栈。
+- **对象池优先**：敌人、弹体、金币、区域、特效、飘字、预警等全部固定槽位数组（`MAX_*` 名称保留在 `GameScene.ts` 顶部、值取 `BALANCE.scene`，满载回收用 `core/pool.ts`）。**每帧循环不新建对象、不新建 tween 或 ParticleEmitter**；Sprite 懒创建复用，归还时 `setVisible(false).setActive(false)`。动态卡不塞进静态 `CARDS` 缓存；静态映射缓存避免每帧解析。
+- **单局状态集中**：跨帧单局数值放 `RunState`；`GameScene` 字段只放计时器、对象池、视图引用。重开统一走 `startRun()` 重建 `RunState` 并清场。
+- **粒子与图标**：统一走 `ParticleFx`；屏幕角度 0=向右顺时针（`screenAngle(dx,dy)`）。图标统一走 `src/ui/icons.ts` 映射，DOM 不手写内联 SVG；新图标放 `src/assets/icons/`（去背景、`fill="currentColor"`）并补署名或原创说明。
+- **中文与样式**：界面文本、按钮、报错、注释用中文。样式全在 `src/style.css`（px，断点 640px）；可交互控件显式 `pointer-events: auto`。兼容 `Scale.RESIZE`，resize 走 `updateZoom()`。
+- **不主动删功能**：关闭 / 替换内容用 `inPool: false` / `inDefaultPool: false` 保留旧实现，不静默删数据与代码。
+- **测试硬断言**：浮点用 `toBeCloseTo` 或按公式断言；`data` / `skills` / `balancePlanA` / `classes` / `mastery` / `mapgen` / `skillVisuals` 等测试含数量与数值硬断言，改设计时同步更新测试。
 
-## 扩展指南
+## 关键机制与踩坑点
 
-### 新增可学习技能
+- **坐标与边界**：世界平面 `(x,y)`（1 单位=1 格），`depth=x+y`，屏幕坐标 `sx=(x-y)*ISO_K`、`sy=(x+y)*0.5*ISO_K`（**不加 OFF_X**，支持负坐标）。有限地图 bounds 由 `applyCameraForMap` 设置，无限地图 `removeBounds()`；场景里不要写死 `map.w - margin`，统一用 `inPlayableBounds` / `clampMapX` / `clampMapY`。立牌平铺不进 `Container`。
+- **模式状态机**：`mode: "start" | "playing" | "levelup" | "paused" | "dead"`，仅 `playing` 推进逻辑（冷却/计时/灵泉/守卫冻结）。切状态（`openNextLevelUp` / `setPaused(true)` / `backToStart` / `die`）必须 `resetStick()`。
+- **自动普攻 vs 主动技能**：初始技能由 `updateStartSkillAuto` 在 `startSkillCooldown === 0` 且有目标时自动调用 `tryCastStartSkill`，不耗蓝，`classes.json` 初始技能不得配 `manaCost`；已学习的可学习技能（含突进）只能由 1–4 键或点击 HUD 主动施放，`updateSkillCooldowns` 只推进冷却。施放失败（冷却/蓝量/能量/连击点/无目标）不扣资源不进冷却。初始技能索敌统一取射程内最近敌人（`core/combat.ts` 的 `pickStartSkillTarget`，爆发索敌 `pickBurstTarget` 锁最高血量只用于 burst 技能）；隐身期间自动普攻停手（`canAutoCastStartSkill`），手动施放成功才打破隐身。初始技能冷却用 `startSkillCooldownOf` / `attackIntervalOf`；可学习技能用 `skillCooldownTotal`（只乘 `cooldownMul`）；冲刺/大招冷却也吃 `cooldownMul`。
+- **职业资源与定位**：战士怒气（近战命中额外积攒，满值自动狂怒旋风）；潜行者连击点（上限 10，影袭/刀扇积攒，不自动放终结技；暗影步 `shadowstep` 已 `inPool: false` 保留，由 `vanish` 消失接替在池 burst）+ 能量（上限 100、回复 20/s；刀扇为 5.5 格全向 `nova`、`cooldown: 0`、耗 80 能量；烟雾弹/剔骨/切割消耗全部连击点增伤或加速，毒雾已 `inPool: false` 保留，回身甩刃不耗连击；烟雾弹仅自身短隐身 1.5s 但 `evasionDuration: 4` 保留 4s 闪避，长隐身归 `vanish`）；法师/猎人/牧师/圣骑士为 `mana`（`regenMana` 每帧按 `manaRegenOf` 回蓝，`manaRegenOf` 基础回蓝乘 `min(cap, (1/cooldownMul)^exp)`（参数在 `balance.json#run.manaRegenCooldown*`），使急速/精进缩冷却时回蓝同步加快；在池 burst 蓝耗收窄至 30、AoE 蓝耗收窄至 10–22，避免低价 AoE 抽干蓝量锁死 burst，无自动终结技）。`consumeMageCharge` 等旧常量仅保留兼容。
+  - 近战初始普攻距离严格 `< 4`（`MELEE_AUTO_ATTACK_RANGE_LIMIT`）；战士非冲锋技能分档：剑气 `sword-wave` ≤ 9、直线 `beam` ≤ 7、其余 ≤ `WARRIOR_ATTACK_REACH_RATIO`（0.75 → 6.75 格），由 `warriorReachLimitOf` 校验。
+  - 法师/猎人/牧师至少 3 个在池技能射程 ≥ 8；猎人初始与全部在池射击技能射程 ≥ 12（非射击 `backSwing` cone `hunter-backlash` 10 格窄扇除外）。`healPct` 仅圣骑士/牧师可用。近战三职以 `cone`/`nova`/短 `beam`/`orbit`/`dash` 为主（特例：圣骑士 `judgement` 10 格远程小范围 1.7 格天降与 `avengers-shield` 9 格投掷盾、潜行者 `smoke-bomb` ≤ 4.5 格投掷弹体与 `rogue-backlash` 6 格 120° 宽扇甩刃；圣骑士与潜行者均不再有在池突进）。`cone` 射程默认 ≤ 9，`backSwing` cone 放宽至 ≤ 10（`skills.ts` 校验）。自中心圆环 `nova` 用于冰霜新星（冻结）、旋风斩、刀扇（5.5 格全向环）、神圣新星（`holy-surge` 6 格圣光爆+回 5% 血、无击退，原光柱改造；`novaAllowsEmptyCast` 放行使周围无敌人也可空放自疗；牧师大招已改为「噬灵瘟疫」，不再同名）、奉献（`consecration-wave` 脚下 8 秒持续地面圈）与盗贼消失（`vanish` 影烟+隐身脱战），其他新群攻不要泛滥为地面圆环。
+- **技能槽、卡池与形态**：1 burst + 3 aoe 共 4 个可学习槽；默认在池每职业 1 burst + 4 aoe 全本职业专属（潜行者额外 1 个片伤选项，共 5 aoe；其中 `rogue-backlash` 为不耗连击的风筝甩刃而非终结技，盗贼 burst 为 `vanish` 消失；合计 31 个在池技能，另有 16 个 `inPool: false` 保留技能；牧师片伤默认池为神圣新星/暗影球/光轮/鞭笞，`devouring-plague` 条目随升为大招生技能转 `inPool: false` 保留），`POOL_AOE_BY_CLASS` / `GENERAL_POOL_SKILL_COUNT=0`，`learnableSkillCandidates` 只返回本职业；`learnSkill` 保留通用旧技能限带 1 个兼容。所有在池技能在 `skillVisuals.ts` 配 `owner` 一致、`motif` 唯一的签名。
+  - `dash` 索敌距离须与 `distance` 对齐；`pierce` 仅用于 `aoeRadius=0` 非爆炸弹，须为 0–`MAX_PROJECTILE_PIERCE`（14，由 `validateProjectilePierce` 校验并留出 `BULLET_HIT_RECORD_CAPACITY` 去重余量）的整数，用 `hitIds` 去重且不回收弹体；投射物觉醒 `spec.radiusMul` 同步缩放碰撞半径、模型与贴图缩放（如贯星重箭 `wind-piercer` 觉醒仍为 1 支巨箭）。
+  - **向后甩击 `backSwing`**：仅用于 `cone` 且不配 `knockback`（加载校验强制）。场景取 `moveBackSwingDir(run.moveFacingX, run.moveFacingY, this.facing.x, this.facing.y)`（优先取 `RunState.moveFacingX/Y` 独立移动朝向的反方向，`moveFacing` 仅由移动输入/冲刺/突进位移更新，避免被自动普攻与技能瞄准 `this.facing` 覆盖导致甩向空地），不改 `this.facing`、不播转身攻击动画，用共享 `pointInCone` 结算；身后扇区 `hits === 0` 直接返回 `false`（不扣蓝/能量、不进冷却，`rollPlayerDamage` 延迟到首次命中再掷以免白消费必暴击）。模型 `skillModel` 在甩击局部坐标系中以 `+x` 为甩击轴向（探针与参考怪群同侧），觉醒 `rangeMul`/`halfAngleMul` 由 `getOrBuildSpec` 正常反解 `damageMul`。
+  - 形态模型与觉醒在 `mastery.ts`：`beam`（多光束/十字并集只结算一次；牧师 `shadow-whip` 鞭笞为持续通道特判：持续 4s、每 `tickInterval` 0.5s 重索射程内最近敌人跳伤，场景 `startShadowWhipCast`/`updateShadowWhips` 用固定池 `MAX_SHADOW_WHIPS` 与整数跳数 `ticksFired` 结算，共享 `enemyBars` Graphics 每帧画连续暗影波线，模型 `channel` 同整数跳数规则模拟、初始无目标返回 false 不耗蓝不进 CD、觉醒 `lengthMul` 扩射程）、`call`（预警 + 绝对落地时间 `callStrikeDelay` + 独立下落时长；`meteor` 烈焰风暴 `fallDelay 0.05` 瞬爆 + 点燃 DoT、`volley` `duration 4` 区域散布持续落箭、`judgement` 远程小范围单锤，后两者与 `meteor` 觉醒形状定制在 `learnableCallSpec`）、`orbit`（每 tick 每怪最多受击一次；tick 间隔内按 `skillModel.orbitTickSubsteps` 子步调用共享 `skillPatterns.orbitSweepHitsPoint` 扫掠判定刀体命中、场景用 `cast.lastTickElapsed` 记录上次 tick 时刻，`skillModel` 同规则同步模拟，消除刀体角度跳变采样空洞）、`nova`（`groundDuration>0 && groundDamageMul>0` 如奉献时在脚下铺持续 `groundDuration + spec.zoneDuration` 的地面区，奉献觉醒 `zoneDuration` 表示额外延长秒数）、`cone`、`buff`（切割按 `computeSliceBuff` 攻速增益与窗口折算名义伤害，不直接伤害）。能量无冷却技能模型按 `energyCost / 回复速率` 折算等效冷却 `skillModelCooldown`；`comboConsume` 用 `comboDamageMultiplier`，模型默认参考连击点取 `BALANCE.mastery.comboConsumeModelPoints`（当前 5，贴近实战 5–8 连击而非 3 点下限）。`estimateLearnableSkillDps` / `estimateLearnableSingleTargetDps` 可选传 `critMultiplier` 仅放大直伤期望（DoT 不暴击），觉醒归一内部仍用 `critMultiplier=1` 保持几何比例纯净。DoT 不随 `damage` 缩放而随 `dotMul`/`masteryDamageMul` 缩放，标定用线性斜率或差值。
+  - **觉醒归一与切割纯规则**：`learnable*Spec`（除护盾外）的 `damageMul`/`dotMul` 由 `mastery.ts` `getOrBuildSpec` 用 `skillModel.ts` 反解（WeakMap 按 `def` 缓存，施放只读缓存不每帧模拟）：默认按参考怪群归一使 Lv1/Lv2 与未介入保护时的群伤每层 ×1.25，并用与形状解耦的同一空间对单探针集（`singleTargetProbePoints`；`pA` 必须在 `probesB` 坐标上求值，禁止用觉醒 `radiusMul` 另算 `probesA` 再按索引配对）施加单伤上下限保护（所有探针点 Lv3/Lv2 ≥ `AWAKEN_SINGLE_LV3_MIN_RATIO` 1.08 且 ≤ `BALANCE.mastery.awakenSinglePointMaxRatio` 4.0；`estimateLearnableSingleTargetDps` 为同点探针均值，均值 Lv3 比值上限 `AWAKEN_SINGLE_LV3_MAX_RATIO` 2.8），覆盖全部在池与保留非护盾非 buff 技能，杜绝扇形展开后在远距对单体单伤塌陷/漏单/0 伤或夹紧越界；形态定制的 `shape.dotMul` 通过 `build` 可选 `dotMul` 参数保留（`dotMul ?? shape.dotMul ?? 1`），禁止 `build(true,1,1)` 把 `dotMul` 覆盖成 1；投射扇面 `holy-fan` 觉醒为 10 枚 40° 扇（`awakenHolyFanSpreadDeg`），其余扇面保证下限非夹紧或 `damageMul=1` 时全点 ≥1.25，且模型 `swp` 溅射同步 `dotSplashRadiusMul`/`dotSplashMaxAdd`、burst `call` 溅射共享 `callStrikeSplashRule`。`groupDpsFactor` 不乘场景伤害，仅作与模型群伤排序一致的分档标签并经 `learnableSkillEqDpsTarget` / `learnableGroupBudgetRatio` 折算离线标称预算与兑现率（普通伤害 AoE 兑现率单测收拢在 0.6–2.0 内且 `gdf` 均值在 2.1–2.6；`slice-and-dice` buff 与单体通道 `shadow-whip` 不以群伤兑现率考核，调标签不改反写伤害）。初始技能觉醒 `startAwakenDamageScale` 恒返回 1（主伤害满额精研成长，附加形态纯增量，`estimateStartSkillSingleTargetDpsAt` 保证各距离单目标 L3/L2 ≥ `startAwakenSingleMinRatio` 1.25），`startSkillPower` 群模型中环/余震附加目标按重叠净面积折算，`masteryDesc` Lv3 文案明确写基础成长与形态重平衡、不硬承诺每技能对单精确 +25%。切割在场景与模型共用 `computeSliceBuff`：固定持续 12s（`slice-and-dice.duration` 同步为 12），剩余 >1s 时返回 `canCast: false`（`tryCastLearnable` 在扣费前返回 false），每次覆盖倍率不锁历史最高，`atkSpeedPerPoint` 与 `atkSpeedCap` 乘 `growthMul = masteryDamageMul(lv)` 使增益部分每层 ×1.25。
+  - 抽卡走 `skillCardsFor` / `rollCards`（四选一；首次保底本职业 burst 新技能、前 `EARLY_SKILL_GUARANTEE_PICKS` 次保底新技能）。`onPickCard` 只接受 `offeredCards` 中的 id；弹窗优先级统一由 `core/rewardQueue.ts` 的 `peekNextRewardPrompt` 推导（宝箱 > 升级 > `bossClear` > 回 `playing` 给短暂无敌），场景 `openNextLevelUp` 只消费并执行描述符；重抽走 `spendReroll`，`Ui` 用 `picked` 防连点。DPS 均计真实冷却；burst 主目标满伤、非主目标按 `combat.ts` 折算；片伤几何结算以 `skillModel` 模拟为准，`groupDpsFactor` 仅作离线预算参考（不乘伤害）。
+- **减益、DoT 与击杀衍生**：`applySlow` 取更强更久（`mergeSlowState` 在旧计时已归零时不读取残留倍率）；玩家 `applyPlayerSlow` 同槽内弱减速不覆盖强减速；Boss 冻结用 `freezeDurationForTarget` 只乘一次 0.35（不再叠加精英减半）。DoT 走 `core/combat.ts` 固定槽实例叠加（`MAX_DOT_SOURCES = 8`，预分配在每敌人 `dotSlots`/`dotSummary` 上，纯逻辑单测在 `combat.test.ts`）：**每次施加都是独立 DoT 实例各占一槽、各自独立计时，同一来源/同一技能也可叠层累加 DPS**，8 实例满员时替换剩余时间最短者（保证单怪总 DoT DPS 有界）；`skillModel` 用同上限扁平槽数组 `dotRate/dotTimer` 模拟多实例跳伤（单技能多弹 DoT 在模型与场景同样叠加）；`e.dotDps`/`e.dotTimer` 为活跃槽汇总缓存供跳血与状态环读取，`vulnAmp` 易伤仍为单槽取最大（同时作用于 `damageEnemy` 与 DoT 跳伤）。DoT 槽另支持 `nonLethal` 非致死（单实例最低打到剩 1 血，多实例叠加也不跌破 1）与 `lifestealPct` 按该实例实际掉血比例回血（共用 `core/combat.ts` `resolveDotDamageStep` 先算致死槽再算非致死槽，字段在复用/重置时清空；噬灵瘟疫大招在 `tryUlt` priest 分支先对 `9 * area` 格内敌人结算即时冲击伤害 `ultPriestPlagueImpactDamage`（`ULT_PRIEST_PLAGUE_IMPACT_DAMAGE=150` 乘 `damageMul`/`skillDmgMul`，可致死，`rollPlayerDamage` 逐怪掷骰并做 `isSameActiveTarget` 校验）再挂非致死腐蚀：腐蚀 dps 取 `ultPriestPlagueDps`（`ULT_PRIEST_PLAGUE_DOT_DPS=25` 乘 `damageMul`/`skillDmgMul`，不走可学习技能精研）、持续 6 秒、sourceKey `"ult-plague"`、`nonLethal=true`、`lifestealPct: 0.05`；`skills.json` 的 `devouring-plague` 条目保留同数值 `inPool: false` 并由单测对齐）。`applyDot` 来源 key 优先取显式 `sourceKey`，否则取当前 `damageTag`（脱离子弹/区域异步命中须传 `b.sourceTag` 或 `s.skillId`，地形脉冲传 `terrain:<kind>`）。DoT 致死直接 `killEnemy(e); continue;`；`killEnemy` 用 `pickDotSpreadSource` 只挑带 `spreadRadius` 的单个来源槽实例 DoT 调 `spreadDeathDebuffs`（不打包其它实例或来源高 DoT，最多传 2 目标、2 层，`spreadDepth` 随槽记录）。额外字段（`knockback`、`moveBleedMul/Dur`、留场 `ground*`、`executeThreshold/BonusMul`、`nextCrit/decoyDuration`、`stealthDuration/evasionBonus/evasionDuration`）校验在 `skills.ts`（`evasionDuration` 独立控制闪避时长，避免缩短烟雾弹隐身时误伤闪避覆盖）。`rollPlayerDamage` 消费必暴击；隐身停止被追逐/开火/接触、自动普攻停手，主动出手打破；非突进带 `decoyDuration` 技能（消失）施放成功后在脚下留残影；`vanish` 周围无敌人也可施放；`handlePlayerHit` 先判闪避。
+- **弹体与范围结算**：玩家弹体每帧用 DDA `firstProjectileBlockT` + `segmentCircleFirstHit` 整段扫掠并经 `findSweptBulletTargetIndex` 取墙前最早命中目标（不按数组先后误穿近处怪、不穿过薄墙打墙后怪）；非穿透命中后**先快照参数并 `deactivateBullet`**，再触发爆炸/连锁/弹射等衍生效果（衍生弹带 `lastHitId`/`ignoreId` 与快照 `sourceTag`）。范围伤害统一走 `resolveCombatTargets`（激活序号快照，分裂子怪不被同击二次命中）；单体或伤害回调内若目标死亡，`killEnemy` 内尸爆/分裂可能立即复用该槽位，后续减速/DoT/特效须先经 `isSameActiveTarget` 校验激活序号，`killEnemy` 内跨递归读取的属性（`bossKind`/`landmarkId` 等）提前快照。异步弹体/爆炸/落锤/环绕/地面区伤害传明确 `sourceTag`（尸体爆炸 `corpse-blast`、连锁 `chain-lightning`、终结技 `finisher`），不要用默认 `skill` 兜底英文标签。`cone`/`nova`/`beam`/`orbit`/`explode`/`call` 的 `rollPlayerDamage` 统一延迟到首个有效直伤目标再掷，空 tick、空爆炸、失败施放或纯护盾无命中不得白消费 `guaranteedCrit` 与随机流。剑刃乱舞 `castRogueBladeStormTick` 不再因自身 `stealthTimer > 0` 跳过跳伤（开大后接烟雾弹/消失不吞旋风伤害）。尸爆递归受 `MAX_CORPSE_CHAIN_DEPTH` 限制。`restoreEnemyTint` 优先级：减速 > 蛮兵蓄力 > 斥候 > 精英词缀 > 原色；v2 不染色而用 `updateStatusRings` 地面环。
+- **扩充怪与召唤物约定**：`ability` 参数在 `enemies.json` 由 `parseEnemyDef` 校验；`enemyAbilities.ts` 状态机写入 `out` 复用对象不每帧分配。死灵召唤物直接 `activateEnemy`（绕过 `placeEnemy` 的 `Math.max(1, xp)`）设 `xp=0, summoned=true, summonerId`，`killEnemy` 对 `summoned` 跳过掉币/连杀续窗/尸爆/治疗宝珠；`medic`/`necro` 禁 `split` 词缀，医师禁自疗互奶与奶巨型精英。爆桶自爆 `despawnEnemy` 无奖励、被杀走小殉爆且不叠 `volatile` 双爆；霜语母弹仅在到期或撞墙时裂变（墙点经 `firstProjectileBlockPoint` 退到墙外），直击玩家或被光轮/残影挡下不裂变；裂变走 `frostBurstQueue` 在遍历 `enemyShots` 结束后统一发射防池槽复用。远程怪（萨满/织网/霜语）开火前查 `hasProjectileLineOfSight`，无视线时沿流场绕路且停火。玩家减速分 `skill`/`zone` 两槽取最强上限 30%（`slowTimer/slowMul` 与 `slowZoneTimer/slowZoneMul`），由 `tickCombatBuffs` 推进。
+- **宝箱、圣遗物与大关 Boss**：圣遗物 8 件在 `core/relics.ts`（最多 6 种、同名升 ★2 上限 2 星），不进静态 `CARDS` 池；宝箱专属属性卡 5 张定义在 `src/data/cards.json`、效果分支在 `core/cards.ts`（`inDefaultPool: false`、`cardStacks` 上限 10、不计 `cardPicks`），混合抽取在 `core/chest.ts`（白银 75% / 黄金 50% 走属性卡分支，不足用圣遗物/补给补齐；Boss 掉黄金箱、巨型精英必掉白银箱、普通精英 5% 白银箱）。宝箱三选一用动态伪 `CardDef`（圣遗物/补给 id `relic-*`，属性卡直接用卡牌 id）复用 `levelup` 模式展示，设场景 `inChestChoice=true` 且 `Ui.rerollsLeft` 置 0 防 `R` 键重抽锁死，不增加 `cardPicks`。宝箱（`run.pendingChestTiers` FIFO 队列）优先于 `run.pendingLevelUps` 由 `openNextLevelUp` 消费；`openChestChoice` 统一在开启时发回血/治疗宝珠/重抽再弹三选一。第 3 只 Boss 死设 `run.bossClearPending`，待宝箱与升级队列排空后由 `peekNextRewardPrompt` 返回 `bossClear`，`openNextLevelUp` 在 `levelup` 模式弹 `bossClear` DOM（继续无尽或凯旋 `die()`，无新增 `mode` 枚举值），切状态均 `resetStick()`。
+  - 圣遗物增伤钩子（猩红项链在场景 `rollPlayerDamage` 乘 `relicDamageMul`；雷暴指环/磁暴核心/残影尾迹独立 `damageEnemy` 带 `sourceTag: "relic"`）不写入 `mastery.ts` 觉醒 `damageMul` 反解参数，避免破坏单伤/群伤标尺测试。伤害统计在 `damageEnemy` 经 `opts.isDot` / `opts.sourceTag` 或场景 `damageTag`（包裹 `tryCastStartSkill` 与 `tryCastLearnable` 的 `try/finally`）记入 `RunState.damageStats`，DoT 直扣血处也记 `"dot"`。
+  - 大关 Boss（数据在 `src/data/bosses.json`，状态机在 `core/boss.ts`）写预分配 `bossActionBuf` 不每帧新建动作对象；场景复用 `charger`/`brute`/`spitter` 底模与 `EnemyEntity` 池（可选字段 `bossKind`/`bossBrain`），不占新 `EnemyKindId`。Boss 分支在普通 `role` AI 之前且跳过普通 `charger` AI，开启地形 `boss=true` 豁免与 `effectiveTerrainAt` Boss 参数，冻结减免 65%，医师治疗循环跳过 `target.bossKind`。Boss 死直接推 `"gold"` 进宝箱队列并全屏磁吸金币，避免「未开 Boss 箱就结算丢奖励」。
+  - 局外存档只在 `core/meta.ts` 经 `StorageLike` 读写 `duskswarm.meta.v1`（坏 JSON/版本不符回默认），结算 `die()` 统一调 `applyRunResultToMeta` 并 `persistMetaSave`；`RunState.victory` 区分凯旋与阵亡标题。狂热 `frenzyTimer` 在 `tickCombatBuffs` 推进，作用于 `run.ts` 移速/普攻间隔与场景 `terrainCooldownMul` 冷却恢复倍率。
+- **流场与地形事件**：`FlowField` 默认 80×80，`distanceAt` 返回代价距离（不可达/窗外为 `FLOW_UNVISITED`），窗外退化为直线 + 滑墙。`isBlockedPoint` 只查单点格（弹体推进禁用单点终点判断，统一走 DDA 线段扫掠防穿薄墙）；墙/柱/树挡弹道，深水只挡移动。基础地形效果只保留岩浆/冰面/毒沼与土路/木桥；草丛无基础移速（仅事件增益地形），加速符文移速由 `RunState.runeSpeedTimer` 限时 6 秒承载（踩上刷新、离开后仍持续，`moveSpeedOf` 乘 `RUNE_SPEED_MUL`；站在符文上的冷却回复 ×1.25 仍留在 `terrainCooldownRecoveryMul`，不要写回 `terrainEffectAt` 以免与限时增益重复叠加）。地形事件状态机在 `terrainEvents.ts`（增益地形给移速/冷却/减伤，瘴气事件期间草丛限时回血 1.5%/s；常驻地形回血仅灵泉）。
+- **片区蓝图、建筑元数据与全主题地标**：无限地图由 96×96 片区蓝图生成（`districtMapgen.ts`），每片区 6 种主题原型、路网、广场、主建筑/中型建筑/小掩体、危险地形贴片、断柱与 4 处地标空地；2×2 片区超级块块内全通、块间按哈希桥接。`MapStructure`（世界格坐标 `x/y/w/h`、`role`、`roofed`、`doors`）经 `structureAt` / `listStructuresInRect` 暴露，**禁止把建筑信息塞进 `TileKind`**；封闭建筑整块占地为 `wall` 且由 `StructurePool` 画屋顶，开放建筑外墙为 `wall`、门洞 2 格、室内地板须与门连通（生成器贪心选门+覆盖校验，禁止封闭死室）。地标全主题开放，状态存 `RunState.landmarks`（UI 只读不懒建），落点须落在蓝图预留空地且交互半径内无阻挡/伤害地形；守卫带 `landmarkId`（在 `activateEnemy` 重置、分裂子怪继承），`placeEnemy` 失败须 `abortCacheSpawn` 回退重试；小地图点色走 `landmarkMarkerStyle`。片区规划 LRU 缓存上限 `districtPlanCacheMax`、建筑间距/边界带宽/地标净空等参数统一放 `balance.json#mapgen`。**地图随机只用 `mapSeed` / 独立哈希，不得消费 `run.rng`**。
+- **离线美术管线**：`python3 tools/art/fetch_assets.py` 拉取，`bash tools/art/build_all.sh` 复现（Blender + PIL/fontTools，不加 npm 依赖）。Blender 骨架 `rotation_mode` 用 QUATERNION（角度 `math.radians`），旋转模型套外层 Empty，切动作同步 `action_slot`；正面全量渲染写 `_frames/<key>/cam_meta.json`，背面/死亡/攻击经 `apply_saved_front_camera` 复用同相机（正背同比例不跳），PIL 水平镜像对齐投影手性并经 `sprite_post.add_outline` 加 1px 外描边；布料染色优先用 `restyle_polygons` UV 分面避免染绿皮肤。改皮肤走 `artStyle.ts` 的 `themeGroundTextureKey` / `wallTextureKey` / `pillarTextureKey`。
+- **立牌规格**：v2 正/背 128×144 帧（1024×288，0–7 待机 / 8–15 奔跑，脚底 y=124，`LINEAR`），`<key>-back.webp` / `<key>-death.webp`（1024×144）/ `<hero>-attack.webp`（1024×144）。英雄与怪物均为整体 Q 版卡通化（`cartoon: True` 走 `add_hero_lighting` 明亮卡通布光；正/背/死亡/攻击与 `render_unit` 正面标定都必须传 `hero_light=bool(spec.get("cartoon", False))`）；Q 版指高饱和固有色 + 赛璐璐三阶色阶材质（`convert_material_to_cel` 在配件挂完后统一把各材质 Base Color 转为白漫射→`ShaderToRGB`→CONSTANT 色阶→Emission 直出，跳过 `keep_emissive`/`Glow`/宝石/光环材质；新增自定义材质记得打 `keep_emissive` 或放在转换前）+ 明亮布光 + 1px 描边，**不通过缩放头部网格实现 Q 版**（英雄怪物均不配 `head_scale`，保持底模原生比例）。材质 `flat` 色值为线性 RGB（需做线性→sRGB 换算，勿直接填 sRGB 数值否则发白）；地狱犬用 `recolor_uv_palette` 换 UV 色板，兽人皮肤用 `dye_polygons` 的 `non_skin` 只染皮肤保留皮甲毛发。正背由 `stepUnitFacing` 迟滞驱动，仅在 `FACING_BACK_CHANGED` 时 `setTexture` 并立即 `setFrame`；攻击贴图按 `texture.key` 差异切换，结束恢复正/背底图。legacy（`?art=legacy`）用 64×72 立牌（脚底 y=62，`NEAREST`）。
+- **地面烘焙坑（v2）**：分块为屏幕轴对齐矩形（`left = cx*1280, top = cy*640`），每槽位独占 `CanvasTexture + Image`（`setDepth(-1000)` 直接显示，不入 RT），跨块元素按确定性哈希与外扩格范围画进各 canvas 自然裁切。**不要改回多块共享 CanvasTexture + `RenderTexture.batchDraw`**（`refresh()` 立即上传而 `batchDraw` 延迟 flush，会串图）。石台边缘用 `wallCov` 权重平滑暗角，不画逐格折线檐口。大型怪血条/预警线/闪电链共用 `enemyBars` Graphics 重绘。开始页展示台与立绘仅在 `mode==='start' && art.isV2` 运行。
+- **粒子与特效池**：`setEmitterAngle` 只改 `current` 无效，必须改 `emitter.ops.angle.start/end`（`ParticleFx` 已封装）；`setParticleTint` 只影响之后发射的粒子；不要临时改发射器 `scale / alpha` 的 `{start,end}`。`SpriteFxPools`（独立尸体池）与 `WorldDressingPool` 在 `clearField` 清理。`?fx=low` 关 Bloom 与调色矩阵并缩池；调色常量名仍为 `DOPAMINE_COLOR_GRADE`（brightness 1.03 / saturation +0.12 / contrast +0.08，Bloom 0.32），高饱和留给技能与预警。
+- **特殊怪、掉落与 UI 性能**：萨满/蛮兵 AI 与短事件在纯逻辑层，场景只执行；敌方弹体走独立 `enemyShots` 池。宝箱斥候 `lifeTimer` 超时无奖励消失；巨型精英（90s）与短事件（首 45s、后 50s）计时器在 `startRun` 重置；磁吸/治疗/狂热/雷暴四种特殊宝珠槽统一用 `acquireSpecialOrbSlot` 分配（`SpecialOrbSlotLike` 可选字段识别，不顶掉其它宝珠），普通金币满池合并走 `acquireCoinSlot` 的 `canMergeInto` 只进普通金币。技能栏只在 `skillKey` 变化时重建 DOM，每 tick 只更新数字；纯推导复用 `hudState.ts`。
+- **音乐后期平和**：局内 5–7 分钟 `calm` 渐入；鼓点编配必须走 `combatPercussion` / `elitePercussion`，后期只留稀疏慢拍底鼓与半拍贝斯，禁止十六分连击与三连过门。`boss` 音乐层已由场景 `refreshMusic` 在 Boss 存活时传 `boss=true` 接入。
 
-1. `src/data/skills.json` 增加条目：`id`（不要以 `skill-` 开头）、`classId`、`name`、`desc`（写清冷却与数值）、`kind`（`projectile / nova / dash / shield` 之一）、`cooldown`（≥ 2）、`damage`、`range`、`halfAngle`、`projSpeed`、`projRadius`、`aoeRadius`，以及所需可选字段（`slow / slowDur / dotDps / dotDur / count / spread / distance / duration / shieldPct / critBonus`）。当前校验要求每个职业恰好 2 个。
-2. 若使用新效果类型，在 `GameScene.tryCastLearnable` 加 `case`；现有字段已覆盖：减速、DoT、扇形齐射、AOE、护盾、突进。
-3. 图标：新增 `src/assets/icons/skill-<id>.svg`（game-icons，去背景、`currentColor`）→ `src/ui/icons.ts` 导入并加入 `SKILL_ICON`（键为技能 id，不是文件名）→ 在 `THIRD_PARTY_NOTICES.md` 追加署名行。
-4. 单测：`src/core/skills.test.ts` 会校验每职业数量、字段合法性；如改数量 / 类型，请同步更新断言。开始页「可学新技能」与 HUD 技能栏自动读取，无需改 UI 模板。
+## 扩展清单（改前先查现有实现与测试）
 
-### 新增职业
+- **新增可学习技能**：`skills.json`（`role`、`inPool`、专属 `awaken`；`desc` 含 `${cooldown} 秒` 及法力技能的 `消耗 ${manaCost} 法力`；能量无冷却技能配 `cooldown: 0`、`energyCost > 0` 且 `desc` 含「无冷却」「消耗 N 能量」；常规在池 burst CD 8–14s、aoe CD 5.5–8s 并填 `groupDpsFactor`；法力在池技能 `manaCost > 0`；近战射程与上述分档一致；`comboConsume` 配 `comboDmgPerPoint` 或 `buff` 配 `atkSpeedPerPoint`/`atkSpeedCap`/`duration`；id 不以 `skill-` 开头）→ `skillVisuals.ts` 签名与贴图（必要时 `skillSignatureTextures.ts` 烘焙）→ `mastery.ts` 觉醒与 DPS 分支 → `GameScene` `tryCastLearnable` / VFX 分支 → 图标 `skill-<id>.svg` + `icons.ts` + README 附录署名/原创说明 + `audioState.learnableSfx` → 同步相关测试并标定 `damage`、更新 `POOL_AOE_BY_CLASS`。
+- **新增职业**：`ClassId` + `classes.json`（`startSkill.kind` 限 `cone`/`strike`/`projectile`，自动普攻不配 `manaCost`；`resource.kind` 选 `rage`/`combo`/`mana`，法力配 `regen`、怒气/连击配终结技）+ `skills.json` 本职业池 + `run.ts` 被动/资源 + `GameScene` 大招与键位 + `mastery.ts` 初始觉醒 → 立牌/胸像/图标与署名 → 同步 `data` / `classes` / `skills` / `skillVisuals` 测试。
+- **新增卡牌**：`src/data/cards.json`（元数据 + 数值 `params`，显式 `inDefaultPool`）→ `core/cards.ts` 的 `KNOWN_CARD_IDS` / `REQUIRED_CARD_PARAMS` / `applyCardEffect` 分支（新修饰器入 `Modifiers`）→ 图标与署名 → `cards.test.ts`（抽干卡池测试每次现取 `skillCardsFor`，不要缓存快照）。
+- **新增 Boss**：`src/data/bosses.json`（基础数值与 `cycle`）→ `core/boss.ts` `parseBossDefs` 白名单与 `BossKindId` / 循环逻辑 → `GameScene.spawnBoss` / `executeBossAction` → `boss.test.ts`。
+- **新增怪物**：`EnemyKindId` + `enemies.json`（特殊行为设 `role` 并同步白名单与 `REQUIRED_ABILITY_KEYS`）→ legacy `enemy-<id>.png`（512×72，脚底 y=62；第二批及以后由 `tools/art/assemble_legacy_units.py` 从 v2 正面降采样）注册 `BootScene` + v2 立牌（如启用 v2）→ `spawn.ts` 权重与 `FIRST_WAVE_*` 表（每次调用只消费 1 次 `rng`）+ `enemyAbilities.ts` 纯逻辑状态机（配单测）→ `GameScene.updateEnemies` 表现 → 同步 `data` / `enemies` / `spawn` / `enemyAbilities` 测试与 README 署名。
+- **地图 / 地形 / 粒子**：新无限主题改 `MAP_SELECTIONS`、`districtMapgen.ts` 的 `ARCHETYPES` / `THEME_KINDS` 与 `structurePool.ts` 的屋顶染色表（补片区 BFS 连通、跨越片区窗口连通、建筑门洞可达、地标净空与随机种子回归测试）；新增建筑类型/屋顶尺寸同时更新 `ROOF_SIZES` 与 `THEME_KINDS`；新地形改 `terrain.ts` + `BootScene` / `artStyle.ts` + `terrainEffectAt` 测试；新粒子预设扩 `particles.ts` 的 `ParticlePreset` 与 `PRESETS_V2` / `PRESETS_LEGACY`（保持 `maxParticles` 上限，贴图在 `BootScene.preload` 注册）。
 
-1. `src/core/classes.ts` 的 `ClassId` 联合类型加入新 id；`src/data/classes.json` 增加职业（`id / name / role / color / colorDark / glyph / baseHp / moveSpeed / passive / startSkill / resource / ultimate`）。`startSkill.kind` 目前初始技能只支持 `cone / strike / projectile`。
-2. `src/core/run.ts` 的 `applyClassPassive` 增加被动；`GameScene.castFinisher()` 与 `tryUlt()` 增加 `case`；`GameScene.gainClassResource` / `updateBullets`（猎人集中值）按需加资源来源；`PRIEST_RESOURCE_INTERVAL` 类定时资源在 `updatePassiveResource`。
-3. 视觉效果：`BootScene.drawHero` 补程序化兜底形状（可选）；新立牌 PNG 放 `src/assets/sprites/hero-<id>.png`（64×72、脚底 y=62）并加入 `UNIT_TEXTURES`。
-4. 图标：`src/assets/icons/class-<id>.svg`、`skill-*.svg`（初始技能）、`fin-*.svg`（终结技）、`ult-*.svg`（大招）→ `src/ui/icons.ts` 映射 → 署名。
-5. 技能：`skills.json` 为新职业补 2 个可学习技能（校验会检查）。测试同步 `data.test.ts`（职业数）、`classes.test.ts`、`skills.test.ts` 等断言。
+## 调参入口速查
 
-### 新增卡牌
-
-1. `src/core/cards.ts` 的 `CARDS` 增加对象（`id / name / desc / weight / maxStacks / rarity: common | rare | heal` 以及 `apply(run)`；注意 power 曲线，改修饰器时同步 `recalcMaxHp` 等）。
-2. 图标：`src/assets/icons/card-<id>.svg` → `src/ui/icons.ts` 的 `CARD_ICON` → 署名。稀有度标签在 `src/ui/ui.ts` 的 `RARITY_LABEL` 与 `style.css` 的 `.pick-card.rarity-*`。
-3. 单测：`cards.test.ts` 覆盖权重、上限、效果；改静态卡数量时注意 `rollCards` 测试与 `data.test`。
-
-### 新增怪物
-
-1. `src/core/enemies.ts` 的 `EnemyKindId` 联合类型加入 id，`ENEMIES` 校验列表同步；`src/data/enemies.json` 增加条目。
-2. 贴图：新 PNG 放 `src/assets/sprites/enemy-<id>.png`（64×72、脚底 y=62，建议 32×32 原图 2 倍最近邻 + 程序化阴影），在 `BootScene.UNIT_TEXTURES` 注册并 preload；或在 `BootScene.drawEnemy` 加程序化兜底并保持 `bake` 的 key 规则。
-3. 刷新：`src/core/spawn.ts` 的 `pickEnemyKind` 调整权重；行为若不同于现有「直线追踪 + 接触伤害」，在 `GameScene.updateEnemies` 中扩展（DoT / 减速 / 包围等通用字段可直接复用）。
-4. 颜色 `color / colorDark` 用于死亡粒子与击杀特效；`size` 用于视觉档位（可自行扩展用途）。测试：`data.test.ts`、`spawn.test.ts` 可能需同步。
-
-### 新增 / 修改地图
-
-1. 编辑 `src/data/maps/dungeon-hall.json`：`rows` 每行等长，四周必须为 `#`；`spawn` 为 `[x, y]` 格坐标，出生点 3×3 内不能有 `#`、`P`、`~`、`S`；除边界外不存在被封死 / 不可达的非阻挡格（`data.test.ts` 会做全图连通性检查）。
-2. 尺寸可以改（代码按 `setupView(map)` 自动推导），但注意 `RenderTexture` 显存随 `(w+h)×40 × (w+h)×20` 增长：48×48 已约 29.5 MB，再大要评估移动端。
-3. 目前地图是静态 `import rawMap from "../data/maps/dungeon-hall.json"`（`GameScene.create`）；增加多地图时扩展为按选择加载，并保持 `parseMap` 校验与 `setupView`。
-
-### 新增地形效果 / 粒子预设 / 图标
-
-- **地形**：`core/terrain.ts` 扩展 `TileKind`、`CHAR_TO_KIND`、`terrainEffectAt`；`BootScene` 的 `TILE_PALETTE` 与 `drawTile` 增加对应颜色 / 装饰；`GameScene.bakeGround` 会自动烘焙；`data.test.ts` 的「地图包含全部 5 种特殊地形」断言按需更新；`syncHud` 的地形提示自动读取 `terrainEffectAt`。
-- **粒子预设**：`scenes/particles.ts` 的 `ParticlePreset` 与 `PRESETS` 增加配置（贴图来自 `BootScene.drawFx` 的 `fx-particle` / `fx-shard` 或自行新增程序化贴图），保持 `maxParticles` 上限；调用用 `this.pf.burst / emit`。
-- **图标**：见上；`icons.ts` 必须与实际文件同名导入，`?raw` 由 Vite 处理（TS 已带 `vite/client` 类型）。
-
-## 常见坑
-
-- **`setEmitterAngle({min,max})` 无效**：粒子 `angle` 以 `{min,max}` 初始化后在 `EmitterOp` 里属于随机区间方法，`setEmitterAngle` 只改 `current`。必须直接改 `emitter.ops.angle.start/end`（`ParticleFx` 已处理）。
-- **粒子重新着色**：`setParticleTint(color)` 只影响之后发射的粒子（粒子在 `fire()` 时保存自己的 tint），可在同预设发射器上安全切换颜色；但不要改发射器其它 `onUpdate` 类属性（例如 `scale/alpha` 的 `{start,end}`）来“临时改效果”，那会影响已在场的粒子。
-- **出生点与连通性**：地图改动后 `data.test.ts` 的 BFS 连通性、边界检查、3×3 出生安全很容易挂；生成新地图先跑 `npm test`。
-- **地图尺寸常量**：不要再写死 `32×32` / `OFF_X = 1280`；统一走 `setupView(map)`。`toScreen()` 依赖 `OFF_X`，必须在 `create()` 的 `parseMap` 之后立即调用 `setupView`。
-- **输入方向**：WASD 是屏幕方向，必须 `screenDirToWorld`；虚拟摇杆 `stickVec` 同样是屏幕向量。不要直接把屏幕向量当世界坐标用。
-- **模式冻结**：`levelup / paused / dead` 时 `update()` 直接 return，所有计时器 / 冷却 / 粒子发射都冻结（粒子发射器自身仍由 Phaser 更新已存在粒子）。恢复必须 `resetStick()`；`openNextLevelUp`、`setPaused(true)`、`backToStart`、`die` 都要重置摇杆状态。
-- **升级弹窗**：`onPickCard` 只接受 `offeredCards` 中的 id；连续升级由 `run.pendingLevelUps` 控制，`openNextLevelUp` 每弹一次先减 1，全部选完后才切回 `playing` 并加 0.35s 保护。动态技能卡在 `pickCard` 时才生成 `CardDef`，其 `id` 是 `skill-<skillId>`，`cardStacks` 记 1；不要往 `CARDS` 静态数组里塞动态技能卡。
-- **冷却语义**：初始技能冷却吃 `attackSpeedMul`（`attackIntervalOf`），新技能只吃 `cooldownMul`（`skillCooldownTotal`），冲刺 / 大招冷却都吃 `cooldownMul`。大招增益 `ultTimer` 只对战士 / 猎人 / 潜行者 / 圣骑士生效；法师暴风雪、牧师神圣新星是瞬发，`ultTimer` 保持 0（`updateUltAura` 不会误发射）。
-- **资源规则**：法师充能在 `castProjectile` 中 `consumeMageCharge` 并决定本次是否强化；不要在 `gainClassResource` 里给法师加资源。其它职业技能的资源增长只来自初始技能 / 受击 / 定时器，可学习技能**不**产生资源（避免套娃终结技）。
-- **DoT 与击杀**：`updateEnemies` 里 DoT 致死会 `killEnemy(e); continue;`；DoT 伤害在 `e.hp` 上按 `dt` 连续结算，不产生受击闪白 / 飘字（设计如此）。`applyDot` / `applySlow` 都先判断 `e.active`。
-- **子弹与地形**：`isBlockedPoint` 只检查弹体中心格，高速弹体在极低帧率下可能穿过 1 格薄墙（目前 `dt` 上限 0.05s、弹速 11–16 格/秒，单帧位移 < 0.8 格，正常不会穿；改更快弹速时注意）。弹体穿越特殊地形不销毁；爆炸在撞墙点也会触发。
-- **升级选卡卡池**：`skillCardsFor(run)` 在每次 `eligibleCards` / `rollCards` / `pickCard` 时重新生成，别缓存；`pickCard` 对已学技能抛「未知卡牌」。
-- **UI 生命周期**：`#ui` 初始 `pointer-events: none`，可交互控件必须显式 `pointer-events: auto`（`.overlay`、`button`、`.hud-pause-btn` 等已设）；HUD 技能栏只在技能集合变化时重建 DOM（`skillKey`），每个 tick 只改数字避免每帧重建。
-- **测试数值**：不要依赖浮点精确相等（`90×1.15` 会得到 `103.4999…` → 四舍五入 103）；用 `toBeCloseTo` 或按实现公式断言。`data.test.ts` 与 `skills.test.ts` 对地图尺寸 / 技能数量有硬断言，改内容时同步改测试。
-- **立牌 / 道具原点**：单位统一 64×72、脚底 y=62（`UNIT_ORIGIN_Y`）；石柱 64×120、脚底 y=104（`PROP_PILLAR_ORIGIN_Y`）。新增 PNG 不要改这两个约定，否则深度 / 脚底会错位。
-- **构建产物体积**：业务 JS 约 170 KB（gzip 约 75 KB，含内联 SVG 与 PNG）；新增图标 / 图片注意不要引入大图（Vite 默认 <4 KB 内联为 data URL）；Phaser 单独分包约 1.48 MB（gzip 338 KB）。
-
-## 调参入口
-
-| 目标                                                             | 位置                                                                                                                                                                |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 职业基础属性 / 初始技能（冷却、伤害、范围）/ 资源名称 / 大招冷却 | `src/data/classes.json`                                                                                                                                             |
-| 职业被动 / 资源上限逻辑 / 经验曲线 / 升级回血 / 大招增益         | `src/core/run.ts`                                                                                                                                                   |
-| 初始技能施放（cone / strike / projectile）与终结技、大招实现     | `src/scenes/GameScene.ts`（`castCone` / `castStrike` / `castProjectile` / `castFinisher` / `tryUlt`）                                                               |
-| 可学习技能数据（冷却、伤害、减速、DoT、护盾、齐射、距离）        | `src/data/skills.json`；效果实现在 `GameScene.tryCastLearnable`                                                                                                     |
-| 技能卡出现权重 / 卡池生成                                        | `src/core/cards.ts`（`skillCardsFor` 的 `weight = 11`、`eligibleCards`、`CARDS`）                                                                                   |
-| 静态卡牌效果与上限                                               | `src/core/cards.ts` 的 `CARDS`                                                                                                                                      |
-| 敌人属性                                                         | `src/data/enemies.json`                                                                                                                                             |
-| 刷怪间隔 / 批量 / 血量与伤害成长 / 怪种权重                      | `src/core/spawn.ts` 的 `spawnTuning` / `pickEnemyKind`                                                                                                              |
-| 地形效果（移速、跳伤、Boss 豁免）                                | `src/core/terrain.ts` 的 `terrainEffectAt`                                                                                                                          |
-| 地图布局、出生点                                                 | `src/data/maps/dungeon-hall.json`（结构见 `terrain.parseMap`）                                                                                                      |
-| 粒子预设（速度、寿命、缩放、重力、上限）                         | `src/scenes/particles.ts` 的 `PRESETS`；粒子贴图在 `BootScene.drawFx`                                                                                               |
-| 等距投影 / 镜头缩放                                              | `src/core/iso.ts`（`ISO_K`）、`GameScene.updateZoom`                                                                                                                |
-| 场景池上限 / 冲刺冷却 / 体力间隔                                 | `GameScene.ts` 顶部常量（`MAX_*`、`DASH_*`、`HUD_INTERVAL`、`FLOW_INTERVAL`、`TERRAIN_TICK`、`FX_COLOR`）、`run.ts` 的 `DASH_COOLDOWN` / `PRIEST_RESOURCE_INTERVAL` |
-| 主题配色 / HUD 样式                                              | `src/style.css`、`src/ui/ui.ts` 模板                                                                                                                                |
-
-## 测试清单
-
-`npm test` 当前 12 个文件：
-
-- `iso.test.ts`：投影、深度、屏幕↔世界方向、零向量
-- `rng.test.ts`：种子复现、范围、洗牌、空 pick 抛错
-- `terrain.test.ts`：地图解析 / 校验、出生点安全、5 种地形效果与 Boss 豁免、真实地图可解析
-- `collision.test.ts`：阻挡判定、逐轴滑动、边界拦截
-- `flowField.test.ts`：绕过竖墙的 BFS 距离、不可达目标不更新、沿梯度抵达玩家、同格直线靠近
-- `classes.test.ts`：6 职业字段、法师充能序列、通用资源增长 / 清零
-- `skills.test.ts`：12 个技能数据、每职业 2 个、字段合法、初始技能冷却已拉长、学习 / 冷却缩减、技能卡池出现 / 移除 / 不重复
-- `run.test.ts`：各职业被动与初始面板、经验曲线与连续升级、上限 / 回血、受击 / 护盾 / 大招增益
-- `cards.test.ts`：静态卡唯一性与权重、抽取不放回、满层排除、各修饰器生效、体质 / 疗伤即时效果、池子不足时返回剩余（含动态技能卡）
-- `spawn.test.ts`：间隔递减有下限、批量有界、成长倍率、40 秒前无重型怪、怪种集合
-- `combat.test.ts`：强制暴击、暴击率叠加与夹紧、同种子可复现
-- `data.test.ts`：真实地图 48×48 / 边界 / 3×3 出生安全 / 全图连通 / 5 种特殊地形、职业与敌人数据、刷怪有界
-
-新增逻辑请按所在域补测试；场景层（Phaser）代码不写单测，但其中可抽出的数值计算（如平衡公式）尽量放回 `core/` 并测试。
-
-## 后续路线（按 PRD，尚未做）
-
-1. Boss（3 / 6 / 9 分钟）与精英词缀、事件波、地形事件、威胁等级。
-2. 觉醒 / 进化（技能满级质变）、稀有卡 / 诅咒卡、更多的静态卡与卡牌种类。
-3. 局外成长：钱包、11 项升级、职业 / 地图解锁、成就、图鉴、`localStorage` 存档与迁移。
-4. 多地图模板（熔岩工坊 / 冰霜墓穴）、可破坏物（木桶 / 墓碑 / 宝箱）。
-5. 音效与音乐（WebAudio 程序化合成优先）、移动端触控手感、低端设备降档（DPR / 粒子数量 / 减少 RT 尺寸或降低 `ISO_K`）。
-6. 若升级真 3D：替换渲染层，保留 `core/` 规则与 `RunState`（当前等距投影不与规则耦合）。
-
-素材与参考项目的新增、许可核对与接入规范见 [`REFERENCES.md`](REFERENCES.md)。
+全局数值与池上限 `src/data/balance.json` ｜ 职业 `src/data/classes.json` ｜ 技能 `src/data/skills.json` ｜ 敌人 `src/data/enemies.json` ｜ 卡牌 `src/data/cards.json` ｜ Boss `src/data/bosses.json` ｜ 精研觉醒与 DPS 模型 `src/core/mastery.ts` + 几何评估 `src/core/skillModel.ts` ｜ 奖励弹窗队列 `src/core/rewardQueue.ts` ｜ 机制规则 `src/core/run.ts` / `combat.ts` / `mechanics.ts` / `spawn.ts`。
