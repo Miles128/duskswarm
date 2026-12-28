@@ -168,10 +168,10 @@ export interface ChestDropContext {
   boss: boolean;
 }
 
-/** 普通精英击杀掉落白银宝箱概率（原 50% 的 10%） */
+/** 普通精英击杀掉落白银宝箱概率 */
 export const CHEST_ELITE_DROP_CHANCE = BALANCE.loot.chestEliteDropChance;
 
-/** 宝箱掉落：Boss 必掉黄金宝箱，巨型精英 100% 掉白银宝箱；精英 5% 掉白银宝箱（消费 1 次随机数）；普通怪不掉 */
+/** 宝箱掉落：Boss 必掉黄金宝箱，巨型精英 100% 掉白银宝箱；精英 25% 掉白银宝箱（消费 1 次随机数）；普通怪不掉 */
 export function rollChestDrop(
   ctx: ChestDropContext,
   nextRandom: () => number,

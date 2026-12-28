@@ -28,6 +28,8 @@ import {
   TERRAIN_EVENT_PULSES,
   TERRAIN_EVENT_PULSE_SCAN_RADIUS,
   createTerrainEventState,
+  endTerrainEvent,
+  isTileTerrainEvent,
   stepTerrainEvent,
   stepTerrainPulse,
   terrainCooldownRecoveryMul,
@@ -35,9 +37,43 @@ import {
   terrainEventEffect,
   terrainEventParticle,
   type TerrainBoon,
-  type TerrainEventKind,
   type TerrainEventState,
+  type TileTerrainEventKind,
 } from "../core/terrainEvents";
+import {
+  FLAME_WALL_BURN_TIME,
+  FLAME_WALL_DOT_DPS,
+  FLAME_WALL_DOT_DURATION,
+  FLAME_WALL_MONSTER_DAMAGE,
+  FLAME_WALL_PLAYER_DAMAGE,
+  FLAME_WALL_TICK_INTERVAL,
+  FLAME_WALL_WARN_TIME,
+  MINE_ARM_DELAY,
+  MINE_BLAST_RADIUS,
+  MINE_KNOCKBACK,
+  MINE_MAX_ACTIVE,
+  MINE_MONSTER_DAMAGE,
+  MINE_PLAYER_DAMAGE,
+  MINE_SPAWN_INTERVAL,
+  MINE_SPAWN_MAX_DIST,
+  MINE_SPAWN_MIN_DIST,
+  SUPPLY_LAND_DELAY,
+  SUPPLY_LIFETIME,
+  SUPPLY_PICKUP_RADIUS,
+  SUPPLY_SPAWN_MAX_DIST,
+  SUPPLY_SPAWN_MIN_DIST,
+  flameWallLayout,
+  insideFlameWall,
+  mineCanSpreadChain,
+  mineCanTrigger,
+  pickSpotAround,
+  resetMineState,
+  rollSupplyReward,
+  scheduleMineChain,
+  stepMineState,
+  type FlameWallLayout,
+  type MineState,
+} from "../core/fieldEvents";
 import {
   firstProjectileBlockPoint,
   firstProjectileBlockT,
@@ -502,6 +538,9 @@ type EnemyHazardKind = "net" | "poison";
 const MAX_LEVELUP_CHOICES = BALANCE.scene.maxLevelupChoices;
 const MAX_CHESTS = BALANCE.scene.maxChests;
 const CHEST_PICKUP_RADIUS = BALANCE.scene.chestPickupRadius;
+const MAX_FLAME_WALLS = BALANCE.scene.maxFlameWalls;
+const MAX_GROUND_MINES = BALANCE.scene.maxGroundMines;
+const MAX_SUPPLY_BEACONS = BALANCE.scene.maxSupplyBeacons;
 const MAX_BOSS_ACTIONS = BALANCE.scene.maxBossActions;
 const BOSS_SHOT_OPTS = { life: 5.5, radius: 0.24 };
 function isNormalCoinSlot(c: CoinEntity): boolean {
@@ -536,6 +575,12 @@ function toScreen(x: number, y: number, z = 0): { x: number; y: number } {
 function ringScale(radius: number): { x: number; y: number } {
   const sx = (radius * Math.SQRT2 * 2 * ISO_K) / 128;
   return { x: sx, y: sx * 0.5 };
+}
+
+/** 世界圆半径 → Graphics 椭圆全宽/全高（像素） */
+function isoEllipseSize(radius: number): { w: number; h: number } {
+  const w = radius * Math.SQRT2 * 2 * ISO_K;
+  return { w, h: w * 0.5 };
 }
 
 /** 地砖坐标 → 确定性哈希（只用于地面变体，不占用玩法 RNG） */
@@ -747,6 +792,36 @@ interface ChestEntity {
   x: number;
   y: number;
   age: number;
+  sprite: Phaser.GameObjects.Image | null;
+  glow: Phaser.GameObjects.Image | null;
+}
+
+/** 喷火墙场地事件（固定槽位，预警后燃烧并周期跳伤） */
+interface FlameWallEntity {
+  active: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  warnTimer: number;
+  burnTimer: number;
+  tickTimer: number;
+}
+
+/** 地雷场地事件（固定槽位，复用 MineState 状态机） */
+interface GroundMineEntity extends MineState {
+  x: number;
+  y: number;
+}
+
+/** 空投补给信标（固定槽位，落地后限时开启） */
+interface SupplyBeaconEntity {
+  active: boolean;
+  x: number;
+  y: number;
+  landTimer: number;
+  age: number;
+  landed: boolean;
   sprite: Phaser.GameObjects.Image | null;
   glow: Phaser.GameObjects.Image | null;
 }
@@ -1135,6 +1210,10 @@ export class GameScene extends Phaser.Scene {
   private miniBossTimer = MINI_BOSS_FIRST_TIME;
   private miniBossSpawned = 0;
   private chests: ChestEntity[] = [];
+  private flameWalls: FlameWallEntity[] = [];
+  private groundMines: GroundMineEntity[] = [];
+  private supplyBeacons: SupplyBeaconEntity[] = [];
+  private mineSpawnTimer = 0;
   private meta: MetaSave = createDefaultMeta();
   private bossTimer = BOSS_FIRST_TIME;
   private bossSpawnIndex = 0;
@@ -1630,6 +1709,46 @@ export class GameScene extends Phaser.Scene {
       });
     }
     this.initChestPool();
+    this.initFieldEventPools();
+  }
+
+  private initFieldEventPools(): void {
+    for (let i = 0; i < MAX_FLAME_WALLS; i++) {
+      this.flameWalls.push({
+        active: false,
+        x1: 0,
+        y1: 0,
+        x2: 0,
+        y2: 0,
+        warnTimer: 0,
+        burnTimer: 0,
+        tickTimer: 0,
+      });
+    }
+    for (let i = 0; i < MAX_GROUND_MINES; i++) {
+      this.groundMines.push({
+        active: false,
+        x: 0,
+        y: 0,
+        armTimer: 0,
+        life: 0,
+        armed: false,
+        chainTimer: -1,
+        chainDepth: 0,
+      });
+    }
+    for (let i = 0; i < MAX_SUPPLY_BEACONS; i++) {
+      this.supplyBeacons.push({
+        active: false,
+        x: 0,
+        y: 0,
+        landTimer: 0,
+        age: 0,
+        landed: false,
+        sprite: null,
+        glow: null,
+      });
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2002,6 +2121,15 @@ export class GameScene extends Phaser.Scene {
       if (c.sprite) c.sprite.setVisible(false).setActive(false);
       if (c.glow) c.glow.setVisible(false).setActive(false);
     }
+    for (const w of this.flameWalls) w.active = false;
+    for (const m of this.groundMines) m.active = false;
+    for (const b of this.supplyBeacons) {
+      b.active = false;
+      b.landed = false;
+      if (b.sprite) b.sprite.setVisible(false).setActive(false);
+      if (b.glow) b.glow.setVisible(false).setActive(false);
+    }
+    this.mineSpawnTimer = 0;
     this.inChestChoice = false;
     this.pendingChestOffers.clear();
     this.chestChoiceLabels = {};
@@ -2036,7 +2164,7 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (key === "q" || key === "Q" || key === "e" || key === "E") {
       this.tryUlt();
-    } else if (/^[1-4]$/.test(key)) {
+    } else if (/^[1-5]$/.test(key)) {
       if (this.mode === "playing") {
         ev.preventDefault();
         this.tryCastSkillSlot(Number(key));
@@ -2488,6 +2616,8 @@ export class GameScene extends Phaser.Scene {
     this.updateEnemyShots(dt);
     if (this.mode !== "playing") return;
     this.updateEnemyHazards(dt);
+    if (this.mode !== "playing") return;
+    this.updateFieldHazards(dt);
     if (this.mode !== "playing") return;
     this.updateZones(dt);
     if (this.mode !== "playing") return;
@@ -3144,9 +3274,12 @@ export class GameScene extends Phaser.Scene {
         z: 0.35,
       });
       this.cameras.main.shake(120, 0.004);
+      if (started === "flame-wall") this.spawnFlameWall();
+      else if (started === "minefield") this.mineSpawnTimer = 0;
+      else if (started === "supply-drop") this.spawnSupplyBeacon();
     }
     const active = this.terrainEvent.active;
-    if (!active) {
+    if (!active || !isTileTerrainEvent(active)) {
       this.terrainEventFxTimer = 0;
       return;
     }
@@ -3158,6 +3291,8 @@ export class GameScene extends Phaser.Scene {
     if (this.terrainEventFxTimer > 0) return;
     this.terrainEventFxTimer = 0.16;
     const def = TERRAIN_EVENT_DEFS[active];
+    const hazardTile = def.hazardTile;
+    if (!hazardTile) return;
     const part = terrainEventParticle(active);
     const p = this.player;
     for (let i = 0; i < 3; i++) {
@@ -3165,16 +3300,565 @@ export class GameScene extends Phaser.Scene {
       const rad = run.fxRng.range(1.5, 6.5);
       const tx = Math.floor(p.x + Math.cos(ang) * rad);
       const ty = Math.floor(p.y + Math.sin(ang) * rad);
-      if (tileAt(this.map, tx, ty) !== def.hazardTile) continue;
+      if (tileAt(this.map, tx, ty) !== hazardTile) continue;
       this.pf.burst(part.preset, part.color, tx + 0.5, ty + 0.5, 1, {
         z: 0.25,
       });
     }
   }
 
+  /* ---------------------------- 临时场地事件 ---------------------------- */
+
+  private spawnFlameWall(): void {
+    const run = this.run;
+    if (!run) return;
+    let slot = this.flameWalls.find((w) => !w.active);
+    if (!slot) {
+      slot = this.flameWalls.reduce((oldest, w) =>
+        w.warnTimer + w.burnTimer < oldest.warnTimer + oldest.burnTimer
+          ? w
+          : oldest,
+      );
+    }
+    if (!slot) return;
+    const p = this.player;
+    let layout: FlameWallLayout = flameWallLayout(run.rng, p.x, p.y);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (this.flameWallPathClear(layout)) break;
+      layout = flameWallLayout(run.rng, p.x, p.y);
+    }
+    slot.active = true;
+    slot.x1 = layout.x1;
+    slot.y1 = layout.y1;
+    slot.x2 = layout.x2;
+    slot.y2 = layout.y2;
+    slot.warnTimer = FLAME_WALL_WARN_TIME;
+    slot.burnTimer = FLAME_WALL_BURN_TIME;
+    slot.tickTimer = FLAME_WALL_TICK_INTERVAL;
+  }
+
+  private flameWallPathClear(wall: FlameWallLayout): boolean {
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      const x = wall.x1 + (wall.x2 - wall.x1) * t;
+      const y = wall.y1 + (wall.y2 - wall.y1) * t;
+      if (!inPlayableBounds(this.map, x, y, 0.5)) return false;
+      if (blocksProjectile(tileAt(this.map, Math.floor(x), Math.floor(y)))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private spawnMine(): void {
+    const run = this.run;
+    if (!run) return;
+    let activeCount = 0;
+    let free: GroundMineEntity | null = null;
+    for (const m of this.groundMines) {
+      if (m.active) activeCount++;
+      else if (!free) free = m;
+    }
+    if (activeCount >= MINE_MAX_ACTIVE || !free) return;
+    const spot = pickSpotAround(
+      run.rng,
+      this.player.x,
+      this.player.y,
+      MINE_SPAWN_MIN_DIST,
+      MINE_SPAWN_MAX_DIST,
+      (x, y) => {
+        if (!inPlayableBounds(this.map, x, y, 1.5)) return false;
+        if (isBlockedAt(this.map, x, y, 0.45)) return false;
+        const kind = tileAt(this.map, Math.floor(x), Math.floor(y));
+        if (kind === "lava" || kind === "swamp") return false;
+        for (const m of this.groundMines) {
+          if (m.active && Math.hypot(m.x - x, m.y - y) < 1.2) return false;
+        }
+        return true;
+      },
+    );
+    if (!spot) return;
+    free.x = spot.x;
+    free.y = spot.y;
+    resetMineState(free);
+    this.pf.burst("spark", 0xffb347, spot.x, spot.y, 3, { z: 0.15 });
+  }
+
+  private spawnSupplyBeacon(): void {
+    const run = this.run;
+    if (!run) return;
+    let slot = this.supplyBeacons.find((b) => !b.active);
+    if (!slot) {
+      slot = this.supplyBeacons.reduce((oldest, b) =>
+        b.age > oldest.age ? b : oldest,
+      );
+    }
+    if (!slot) return;
+    const p = this.player;
+    const spot = pickSpotAround(
+      run.rng,
+      p.x,
+      p.y,
+      SUPPLY_SPAWN_MIN_DIST,
+      SUPPLY_SPAWN_MAX_DIST,
+      (x, y) => {
+        if (!inPlayableBounds(this.map, x, y, 1.5)) return false;
+        if (isBlockedAt(this.map, x, y, 0.5)) return false;
+        const kind = tileAt(this.map, Math.floor(x), Math.floor(y));
+        if (kind === "lava" || kind === "swamp") return false;
+        return this.flow.distanceAt(Math.floor(x), Math.floor(y)) <= 8 * 4 * 5;
+      },
+      12,
+    );
+    if (!spot) return;
+    slot.active = true;
+    slot.x = spot.x;
+    slot.y = spot.y;
+    slot.landTimer = SUPPLY_LAND_DELAY;
+    slot.age = 0;
+    slot.landed = false;
+    if (slot.sprite) slot.sprite.setVisible(false).setActive(false);
+    if (slot.glow) slot.glow.setVisible(false).setActive(false);
+    this.spawnRing(spot.x, spot.y, 0x8ce0d0, 1.4, SUPPLY_LAND_DELAY, 0.6);
+    this.pf.burst("spark", 0x8ce0d0, spot.x, spot.y, 8, { z: 0.25 });
+  }
+
+  private updateFieldHazards(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    if (this.terrainEvent.active === "minefield") {
+      this.mineSpawnTimer -= dt;
+      while (this.mineSpawnTimer <= 0) {
+        this.mineSpawnTimer += MINE_SPAWN_INTERVAL;
+        this.spawnMine();
+      }
+    }
+    this.updateFlameWalls(dt);
+    if (this.mode !== "playing") return;
+    this.updateGroundMines(dt);
+    if (this.mode !== "playing") return;
+    this.updateSupplyBeacons(dt);
+  }
+
+  private updateFlameWalls(dt: number): void {
+    for (const w of this.flameWalls) {
+      if (!w.active) continue;
+      if (w.warnTimer > 0) {
+        w.warnTimer = Math.max(0, w.warnTimer - dt);
+        if (w.warnTimer === 0) {
+          this.audio.sfx.skill("fire");
+          const dx = w.x2 - w.x1;
+          const dy = w.y2 - w.y1;
+          for (let i = 0; i < 4; i++) {
+            const t = (i + 0.5) / 4;
+            this.pf.burst("ember", 0xff7a36, w.x1 + dx * t, w.y1 + dy * t, 4, {
+              z: 0.35,
+            });
+          }
+        } else {
+          continue;
+        }
+      }
+      if (w.burnTimer <= 0) {
+        w.active = false;
+        continue;
+      }
+      w.burnTimer = Math.max(0, w.burnTimer - dt);
+      w.tickTimer -= dt;
+      if (w.tickTimer <= 0) {
+        w.tickTimer += FLAME_WALL_TICK_INTERVAL;
+        if (w.tickTimer <= 0) w.tickTimer = FLAME_WALL_TICK_INTERVAL;
+        this.flameWallTick(w);
+        if (this.mode !== "playing") return;
+      }
+      if (w.burnTimer <= 0) {
+        w.active = false;
+        this.pf.burst(
+          "smoke",
+          0x9a8a7a,
+          (w.x1 + w.x2) * 0.5,
+          (w.y1 + w.y2) * 0.5,
+          3,
+          { z: 0.2 },
+        );
+      }
+    }
+  }
+
+  private flameWallTick(w: FlameWallEntity): void {
+    let hits = 0;
+    this.resolveEnemyTargets(
+      (e) => e.active && insideFlameWall(e.x, e.y, w, e.radius),
+      (e) => {
+        hits++;
+        const activationId = e.activationId;
+        this.damageEnemy(e, FLAME_WALL_MONSTER_DAMAGE, false, false, {
+          sourceTag: "terrain:flame-wall",
+          isDot: false,
+        });
+        if (!isSameActiveTarget(e, activationId)) return;
+        if (FLAME_WALL_DOT_DPS > 0 && FLAME_WALL_DOT_DURATION > 0) {
+          this.applyDot(
+            e,
+            FLAME_WALL_DOT_DPS,
+            FLAME_WALL_DOT_DURATION,
+            0,
+            0,
+            0,
+            0,
+            "terrain:flame-wall",
+          );
+        }
+      },
+    );
+    if (this.mode !== "playing") return;
+    const p = this.player;
+    if (insideFlameWall(p.x, p.y, w, p.radius)) {
+      this.hurtPlayer(FLAME_WALL_PLAYER_DAMAGE, false);
+      if (this.mode !== "playing") return;
+      this.pf.burst("ember", 0xff7a36, p.x, p.y, 3, { z: 0.3 });
+    }
+    const run = this.run;
+    if (!run) return;
+    const dx = w.x2 - w.x1;
+    const dy = w.y2 - w.y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const count = Math.min(6, Math.max(2, Math.floor(len / 2.5)));
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count;
+      const jitter = run.fxRng.range(-0.35, 0.35);
+      this.pf.burst(
+        "ember",
+        0xff8a3d,
+        w.x1 + dx * t + nx * jitter,
+        w.y1 + dy * t + ny * jitter,
+        1,
+        { z: 0.25 },
+      );
+    }
+    if (hits > 0) this.audio.sfx.hit(false);
+  }
+
+  private updateGroundMines(dt: number): void {
+    const p = this.player;
+    for (const mine of this.groundMines) {
+      if (!mine.active) continue;
+      const result = stepMineState(mine, dt);
+      if (result === "expired") {
+        mine.active = false;
+        this.pf.burst("smoke", 0x8a7a68, mine.x, mine.y, 2, { z: 0.15 });
+        continue;
+      }
+      if (result === "chain") {
+        this.explodeMine(mine);
+        if (this.mode !== "playing") return;
+        continue;
+      }
+      if (!mine.armed) continue;
+      let triggered = false;
+      for (const e of this.enemies) {
+        if (!e.active) continue;
+        const dist = Math.hypot(e.x - mine.x, e.y - mine.y);
+        if (mineCanTrigger(mine, dist, e.radius)) {
+          triggered = true;
+          break;
+        }
+      }
+      if (
+        !triggered &&
+        mineCanTrigger(mine, Math.hypot(p.x - mine.x, p.y - mine.y), p.radius)
+      ) {
+        triggered = true;
+      }
+      if (triggered) {
+        this.explodeMine(mine);
+        if (this.mode !== "playing") return;
+      }
+    }
+  }
+
+  private explodeMine(mine: GroundMineEntity): void {
+    if (!mine.active) return;
+    const run = this.run;
+    if (!run) return;
+    const x = mine.x;
+    const y = mine.y;
+    const depth = mine.chainDepth;
+    mine.active = false;
+    mine.armed = false;
+    mine.chainTimer = -1;
+    this.audio.sfx.blast();
+    this.spawnRing(x, y, 0xffb347, MINE_BLAST_RADIUS, 0.28, 0.88);
+    this.spawnBurst(x, y, 0xffcf6a, 0.35, MINE_BLAST_RADIUS, 0.26, 0.85);
+    this.pf.burst("ember", 0xff9f43, x, y, 12, { z: 0.35 });
+    this.pf.burst("smoke", 0x7a6a58, x, y, 5, { z: 0.25 });
+    this.cameras.main.shake(55, 0.004);
+    this.resolveEnemyTargets(
+      (e) =>
+        e.active &&
+        Math.hypot(e.x - x, e.y - y) <= MINE_BLAST_RADIUS + e.radius,
+      (e) => {
+        const activationId = e.activationId;
+        this.damageEnemy(e, MINE_MONSTER_DAMAGE, false, false, {
+          sourceTag: "terrain:mine",
+          isDot: false,
+        });
+        if (!isSameActiveTarget(e, activationId)) return;
+        const dx = e.x - x;
+        const dy = e.y - y;
+        const d = Math.hypot(dx, dy);
+        if (d > 1e-3 && MINE_KNOCKBACK > 0) {
+          moveWithCollision(
+            this.map,
+            e,
+            (dx / d) * MINE_KNOCKBACK,
+            (dy / d) * MINE_KNOCKBACK,
+          );
+        }
+      },
+    );
+    if (this.mode !== "playing") return;
+    const p = this.player;
+    if (Math.hypot(p.x - x, p.y - y) <= MINE_BLAST_RADIUS + p.radius) {
+      this.handlePlayerHit(MINE_PLAYER_DAMAGE, true);
+      if (this.mode !== "playing") return;
+    }
+    if (mineCanSpreadChain(depth)) {
+      for (const other of this.groundMines) {
+        if (!other.active || !other.armed || other === mine) continue;
+        if (other.chainTimer >= 0) continue;
+        if (Math.hypot(other.x - x, other.y - y) <= MINE_BLAST_RADIUS) {
+          scheduleMineChain(other, depth + 1);
+        }
+      }
+    }
+  }
+
+  private updateSupplyBeacons(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    for (const b of this.supplyBeacons) {
+      if (!b.active) continue;
+      if (!b.landed) {
+        b.landTimer = Math.max(0, b.landTimer - dt);
+        if (b.landTimer <= 0) this.landSupplyBeacon(b);
+        continue;
+      }
+      b.age += dt;
+      if (b.glow) b.glow.setAlpha(0.38 + 0.2 * Math.sin(b.age * 4));
+      if (b.sprite) {
+        const s = toScreen(b.x, b.y, 0.04);
+        b.sprite.setPosition(s.x, s.y - Math.sin(b.age * 3) * 2);
+      }
+      if (Math.hypot(b.x - p.x, b.y - p.y) <= SUPPLY_PICKUP_RADIUS) {
+        this.openSupplyBeacon(b);
+        if (this.mode !== "playing") return;
+        continue;
+      }
+      if (b.age >= SUPPLY_LIFETIME) {
+        b.active = false;
+        b.landed = false;
+        if (b.sprite) b.sprite.setVisible(false).setActive(false);
+        if (b.glow) b.glow.setVisible(false).setActive(false);
+        this.pf.burst("smoke", 0x8ca7a0, b.x, b.y, 4, { z: 0.2 });
+        if (this.terrainEvent.active === "supply-drop") {
+          endTerrainEvent(this.terrainEvent);
+        }
+      }
+    }
+  }
+
+  private landSupplyBeacon(b: SupplyBeaconEntity): void {
+    b.landed = true;
+    b.landTimer = 0;
+    b.age = 0;
+    if (!b.sprite) {
+      b.sprite = this.add.image(0, 0, "fx-chest-silver").setOrigin(0.5, 0.86);
+    }
+    if (!b.glow) {
+      b.glow = this.add
+        .image(0, 0, "fx-ring")
+        .setOrigin(0.5, 0.5)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(-380);
+    }
+    const col = 0x8ce0d0;
+    const rs = ringScale(1.2);
+    const gs = toScreen(b.x, b.y, 0.03);
+    b.glow
+      .setPosition(gs.x, gs.y)
+      .setScale(rs.x, rs.y)
+      .setTint(col)
+      .setAlpha(0.55)
+      .setVisible(true)
+      .setActive(true);
+    const s = toScreen(b.x, b.y, 0.04);
+    b.sprite
+      .setTexture("fx-chest-silver")
+      .setPosition(s.x, s.y)
+      .setScale(this.art.isV2 ? 1.1 : 0.95)
+      .setTint(0xa8ffe6)
+      .setAlpha(1)
+      .setDepth(depthOf(b.x, b.y) + 0.15)
+      .setVisible(true)
+      .setActive(true);
+    this.spawnRing(b.x, b.y, col, 1.4, 0.35, 0.75);
+    this.pf.burst("spark", col, b.x, b.y, 10, { z: 0.3 });
+  }
+
+  private openSupplyBeacon(b: SupplyBeaconEntity): void {
+    const run = this.run;
+    if (!run) return;
+    const x = b.x;
+    const y = b.y;
+    b.active = false;
+    b.landed = false;
+    if (b.sprite) b.sprite.setVisible(false).setActive(false);
+    if (b.glow) b.glow.setVisible(false).setActive(false);
+    this.audio.sfx.cardPick();
+    this.spawnRing(x, y, 0x8ce0d0, 2.2, 0.4, 0.85);
+    this.spawnBurst(x, y, 0x8ce0d0, 0.35, 1.8, 0.28, 0.8);
+    this.pf.burst("spark", 0x8ce0d0, x, y, 14, { z: 0.35 });
+    const reward = rollSupplyReward(run.rng);
+    let rerollGained = 0;
+    if (reward.reroll) rerollGained = grantRerolls(run, 1);
+    const count = Math.max(1, reward.coinCount);
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2;
+      const r = 0.45 + (i % 3) * 0.32;
+      this.dropCoin(
+        x + Math.cos(ang) * r,
+        y + Math.sin(ang) * r,
+        reward.coinValue,
+      );
+    }
+    for (let i = 0; i < reward.healOrbs; i++) {
+      this.dropHealOrb(x + (i % 2 === 0 ? 0.7 : -0.7), y + 0.6);
+    }
+    if (reward.magnet) this.dropMagnetOrb(x, y);
+    this.spawnFloatLabel(
+      x,
+      y - 0.6,
+      rerollGained > 0 ? "补给开启 · 重抽 +1!" : "补给开启!",
+      "#8ce0d0",
+    );
+    if (this.terrainEvent.active === "supply-drop") {
+      endTerrainEvent(this.terrainEvent);
+    }
+  }
+
+  private drawFieldHazards(g: Phaser.GameObjects.Graphics): void {
+    const time = this.run?.time ?? 0;
+    for (const wall of this.flameWalls) {
+      if (!wall.active) continue;
+      const a = toScreen(wall.x1, wall.y1, 0.03);
+      const b = toScreen(wall.x2, wall.y2, 0.03);
+      if (wall.warnTimer > 0) {
+        const p = clamp(1 - wall.warnTimer / FLAME_WALL_WARN_TIME, 0, 1);
+        const pulse = 0.55 + 0.45 * Math.sin(time * 14);
+        g.lineStyle(10, 0xff4b2e, 0.1 + 0.16 * p);
+        g.beginPath();
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.strokePath();
+        g.lineStyle(2, 0xffb36b, 0.45 + 0.4 * pulse);
+        g.beginPath();
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.strokePath();
+      } else if (wall.burnTimer > 0) {
+        const fade = Math.min(1, wall.burnTimer / 0.5);
+        const flicker = 0.75 + 0.25 * Math.sin(time * 24 + wall.x1);
+        g.lineStyle(18, 0xff4a1f, 0.18 * fade);
+        g.beginPath();
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.strokePath();
+        g.lineStyle(8, 0xff8a3d, 0.55 * fade * flicker);
+        g.beginPath();
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.strokePath();
+        g.lineStyle(3, 0xffe08a, 0.85 * fade);
+        g.beginPath();
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.strokePath();
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        for (let i = 0; i < 8; i++) {
+          const t = (i + 0.5) / 8;
+          const wob = Math.sin(time * 12 + i * 1.7) * 4;
+          g.fillStyle(0xffc15a, 0.55 * fade);
+          g.fillEllipse(a.x + dx * t, a.y + dy * t + wob, 10, 6);
+        }
+      }
+    }
+    for (const mine of this.groundMines) {
+      if (!mine.active) continue;
+      const c = toScreen(mine.x, mine.y, 0.03);
+      const size = isoEllipseSize(0.3);
+      if (!mine.armed) {
+        const p = clamp(1 - mine.armTimer / MINE_ARM_DELAY, 0, 1);
+        g.lineStyle(2, 0xff6a4a, 0.35 + 0.45 * p);
+        g.strokeEllipse(
+          c.x,
+          c.y,
+          size.w * (1.5 - 0.5 * p),
+          size.h * (1.5 - 0.5 * p),
+        );
+        g.fillStyle(0x3a1b14, 0.45);
+        g.fillEllipse(c.x, c.y, size.w * 0.5, size.h * 0.5);
+      } else {
+        const blink =
+          0.65 + 0.35 * Math.sin(time * 6 + mine.x * 3.1 + mine.y * 1.7);
+        g.fillStyle(0x2b1712, 0.78);
+        g.fillEllipse(c.x, c.y, size.w, size.h);
+        g.lineStyle(2, 0xffb347, 0.75 * blink);
+        g.strokeEllipse(c.x, c.y, size.w, size.h);
+        g.fillStyle(0xffd166, 0.85 * blink);
+        g.fillEllipse(c.x, c.y - 1, 5, 3);
+        g.lineStyle(1, 0xffd9a0, 0.5);
+        g.beginPath();
+        g.moveTo(c.x - size.w * 0.35, c.y);
+        g.lineTo(c.x + size.w * 0.35, c.y);
+        g.moveTo(c.x, c.y - size.h * 0.35);
+        g.lineTo(c.x, c.y + size.h * 0.35);
+        g.strokePath();
+      }
+    }
+    for (const b of this.supplyBeacons) {
+      if (!b.active || b.landed) continue;
+      const c = toScreen(b.x, b.y, 0.03);
+      const p = clamp(1 - b.landTimer / SUPPLY_LAND_DELAY, 0, 1);
+      const size = isoEllipseSize(1.35);
+      g.fillStyle(0x8ce0d0, 0.1 + 0.15 * p);
+      g.fillEllipse(c.x, c.y, size.w * p, size.h * p);
+      g.lineStyle(2, 0x8ce0d0, 0.5 + 0.4 * p);
+      g.strokeEllipse(c.x, c.y, size.w, size.h);
+      g.lineStyle(2, 0xc8fff2, 0.55 + 0.35 * p);
+      g.strokeEllipse(
+        c.x,
+        c.y,
+        size.w * (0.45 + 0.55 * p),
+        size.h * (0.45 + 0.55 * p),
+      );
+      g.lineStyle(2, 0x8ce0d0, 0.25 + 0.35 * p);
+      g.beginPath();
+      g.moveTo(c.x, c.y);
+      g.lineTo(c.x, c.y - 70 - 30 * (1 - p));
+      g.strokePath();
+    }
+  }
+
   /** 地形事件脉冲：伤害危险地形周围的怪物；玩家只有站在危险地形上才会被波及（符文事件为 0） */
-  private triggerTerrainPulse(kind: TerrainEventKind): void {
+  private triggerTerrainPulse(kind: TileTerrainEventKind): void {
     const def = TERRAIN_EVENT_DEFS[kind];
+    const hazardTile = def.hazardTile;
+    if (!hazardTile) return;
     const spec = TERRAIN_EVENT_PULSES[kind];
     const p = this.player;
     const ptx = Math.floor(p.x);
@@ -3186,7 +3870,7 @@ export class GameScene extends Phaser.Scene {
         if (dx * dx + dy * dy > R * R) continue;
         const tx = ptx + dx;
         const ty = pty + dy;
-        if (tileAt(this.map, tx, ty) !== def.hazardTile) continue;
+        if (tileAt(this.map, tx, ty) !== hazardTile) continue;
         tiles.push({ x: tx + 0.5, y: ty + 0.5, d: dx * dx + dy * dy });
       }
     }
@@ -3216,7 +3900,7 @@ export class GameScene extends Phaser.Scene {
         }
       },
     );
-    const onHazard = tileAt(this.map, ptx, pty) === def.hazardTile;
+    const onHazard = tileAt(this.map, ptx, pty) === hazardTile;
     if (onHazard && spec.playerDamage > 0) {
       this.hurtPlayer(spec.playerDamage, false);
       if (this.mode !== "playing") return;
@@ -3266,7 +3950,7 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** 所有主动技能只推进冷却，不再自动施放（1=初始技能，2–5=已学技能） */
+  /** 所有技能只推进冷却：初始技能自动施放，1–5 键主动施放已学技能 */
   private updateSkillCooldowns(dt: number): void {
     const run = this.run;
     if (!run) return;
@@ -3291,7 +3975,7 @@ export class GameScene extends Phaser.Scene {
     this.tryCastStartSkill();
   }
 
-  /** 技能槽：0=初始技能（可点击补充施放），1–4=已学习技能（对应 1–4 键） */
+  /** 技能槽：0=初始技能（可点击补充施放），1–5=已学习技能（对应 1–5 键） */
   private tryCastSkillSlot(slotIndex: number): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
@@ -9448,7 +10132,10 @@ export class GameScene extends Phaser.Scene {
 
   private updateTerrainFx(t: number): void {
     const active = this.terrainEvent.active;
-    const activeTile = active ? TERRAIN_EVENT_DEFS[active].hazardTile : null;
+    const activeTile =
+      active && isTileTerrainEvent(active)
+        ? (TERRAIN_EVENT_DEFS[active].hazardTile ?? null)
+        : null;
     for (const g of this.terrainGlows) {
       if (!g.active || !g.sprite) continue;
       const boosted = activeTile !== null && g.kind === activeTile;
@@ -9535,6 +10222,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.drawSpecialWarnings(g);
     this.drawEnemyHazards(g);
+    this.drawFieldHazards(g);
     this.drawChainBolts(g);
     this.drawShadowWhips(g);
   }
@@ -9932,7 +10620,7 @@ export class GameScene extends Phaser.Scene {
       const remain = Math.max(1, Math.ceil(this.terrainEvent.remaining));
       const prefix = `${def.title} ${remain}s`;
       terrainText = terrainText ? `${prefix} · ${terrainText}` : prefix;
-      if (!terrainKind) terrainKind = def.hazardTile;
+      if (!terrainKind && def.hazardTile) terrainKind = def.hazardTile;
     }
     const boon = this.playerTerrainBoon();
     if (boon.active) {

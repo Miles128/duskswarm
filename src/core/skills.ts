@@ -2,7 +2,7 @@
  * 可学习技能（方案 A 职能分桶）：
  * - 默认在池：每职业 1 个高单伤长冷却（role: "burst"）+ 4 个高片伤长冷却（role: "aoe"），
  *   潜行者额外保留 5 个片伤终结技选项（含 buff 类切割），全部为本职业专属技能（通用在池 0 个）；
- *   单局技能栏 1 个单伤槽 + 3 个片伤槽（共 4 个）。
+ *   单局技能栏 1 个单伤槽 + 4 个片伤槽（共 5 个）。
  * - 非默认技能（inPool: false）保留数据与实现，不进默认抽取，但可按 id 学习兼容旧逻辑。
  */
 import { BALANCE } from "./balance";
@@ -60,7 +60,7 @@ export const SKILL_HEAL_PCT_MAX = BALANCE.skillRules.skillHealPctMax;
 
 export const MAX_BURST_SKILLS = BALANCE.skillRules.maxBurstSkills;
 export const MAX_AOE_SKILLS = BALANCE.skillRules.maxAoeSkills;
-/** 单局最多同时持有的通用技能数量（防止 3 个片伤槽全被通用技能占满） */
+/** 单局最多同时持有的通用技能数量（防止 4 个片伤槽全被通用技能占满） */
 export const MAX_GENERAL_SKILLS = BALANCE.skillRules.maxGeneralSkills;
 /** 单局最多持有的可学习技能数（不含初始技能 / 终结技 / 大招） */
 export const MAX_LEARNED_SKILLS = BALANCE.skillRules.maxLearnedSkills;
@@ -416,7 +416,7 @@ export function roleSlotAvailable(run: RunState, role: SkillRole): boolean {
 
 /**
  * 当前仍可学习的新技能列表：只推荐 inPool 默认在池技能，
- * 且对应职能槽（单伤 1 / 片伤 3）与总技能栏（4）未满。
+ * 且对应职能槽（单伤 1 / 片伤 4）与总技能栏（5）未满。
  */
 export function learnableSkillCandidates(run: RunState): LearnableSkillDef[] {
   return LEARNABLE_SKILLS.filter(
