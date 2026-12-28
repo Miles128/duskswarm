@@ -238,12 +238,12 @@
   {
     "id": "corpse-blast",
     "name": "尸爆",
-    "desc": "击杀敌人有 25% 概率引发爆炸波及周围（旧版机制卡，默认卡池已关闭）",
+    "desc": "击杀敌人有 25% 概率引发尸体爆炸波及周围敌人（最多叠加 3 层）。",
     "weight": 8,
     "maxStacks": 3,
     "rarity": "rare",
     "category": "mechanic",
-    "inDefaultPool": false,
+    "inDefaultPool": true,
     "params": {
       "cap": 0.75,
       "add": 0.25
@@ -252,12 +252,12 @@
   {
     "id": "ricochet",
     "name": "弹射",
-    "desc": "所有投射物命中后弹射向附近另一名敌人 +1 次（旧版机制卡，默认卡池已关闭）",
+    "desc": "投射物命中后额外弹射向附近另一名敌人 +1 次（最多叠加 2 层）。",
     "weight": 7,
     "maxStacks": 2,
     "rarity": "rare",
     "category": "mechanic",
-    "inDefaultPool": false,
+    "inDefaultPool": true,
     "params": {
       "bounces": 1
     }
@@ -265,15 +265,28 @@
   {
     "id": "chain-lightning",
     "name": "连锁闪电",
-    "desc": "投射物命中时概率释放闪电链（旧版机制卡，默认卡池已关闭）",
+    "desc": "投射物命中时概率释放连锁闪电（最多叠加 3 层）。",
     "weight": 8,
     "maxStacks": 3,
     "rarity": "rare",
     "category": "mechanic",
-    "inDefaultPool": false,
+    "inDefaultPool": true,
     "params": {
       "cap": 0.66,
       "add": 0.22
+    }
+  },
+  {
+    "id": "ember-essence",
+    "name": "余烬精华",
+    "desc": "其余祝福尽数归你所有后显现：立即提升 3% 伤害（可反复叠加）。",
+    "weight": 1,
+    "maxStacks": 99999,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "damageMul": 1.03
     }
   }
 ]

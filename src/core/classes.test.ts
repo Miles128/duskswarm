@@ -38,7 +38,7 @@ describe("职业数据", () => {
     expect(getClass("hunter").ultimate.duration).toBe(6);
     expect(getClass("rogue").ultimate.duration).toBe(5);
     expect(getClass("priest").ultimate.duration).toBe(0);
-    expect(getClass("paladin").ultimate.duration).toBe(6);
+    expect(getClass("paladin").ultimate.duration).toBe(5);
   });
 
   it("getClass 找不到时抛错", () => {

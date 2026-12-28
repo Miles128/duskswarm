@@ -327,18 +327,18 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(ultMageTickDamage(run)).toBeCloseTo(99);
   });
 
-  it("牧师大招改为噬灵瘟疫：半径 9、基础 25 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
+  it("牧师大招改为噬灵瘟疫：半径 9、基础 40 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
     const run = createRun("priest");
     expect(run.classDef.ultimate.name).toBe("噬灵瘟疫");
     expect(run.classDef.ultimate.cooldown).toBe(30);
     expect(ULT_PRIEST_PLAGUE_RADIUS).toBe(9);
-    expect(ULT_PRIEST_PLAGUE_DOT_DPS).toBe(25);
+    expect(ULT_PRIEST_PLAGUE_DOT_DPS).toBe(40);
     expect(ULT_PRIEST_PLAGUE_DOT_DURATION).toBe(6);
     expect(ULT_PRIEST_PLAGUE_LIFESTEAL_PCT).toBeCloseTo(0.05, 8);
-    expect(ultPriestPlagueDps(run)).toBeCloseTo(25);
+    expect(ultPriestPlagueDps(run)).toBeCloseTo(40);
     run.modifiers.damageMul = 2;
     run.modifiers.skillDmgMul = 1.5;
-    expect(ultPriestPlagueDps(run)).toBeCloseTo(75);
+    expect(ultPriestPlagueDps(run)).toBeCloseTo(120);
   });
 
   it("剑刃乱舞旋风半径 6、每 0.5 秒按初始技能基础伤害结算一跳", () => {

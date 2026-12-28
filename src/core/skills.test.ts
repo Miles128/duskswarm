@@ -186,14 +186,14 @@ describe("可学习技能数据", () => {
     expect(r.manaCost ?? 0).toBe(0);
   });
 
-  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、25 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
+  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、40 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
     const p = getLearnableSkill("devouring-plague");
     expect(p).toBeDefined();
     expect(p!.name).toBe("噬灵瘟疫");
     expect(p!.inPool).toBe(false);
     expect(p!.aoeRadius).toBe(9);
     expect(p!.damage).toBe(0);
-    expect(p!.dotDps).toBe(25);
+    expect(p!.dotDps).toBe(40);
     expect(p!.dotDur).toBe(6);
     expect(p!.nonLethalDot).toBe(true);
     expect(p!.lifestealPct).toBeCloseTo(0.05, 8);
@@ -374,8 +374,10 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("meteor").count).toBe(1);
     expect(s("meteor").fallDelay).toBeLessThanOrEqual(0.1);
     expect(s("meteor").groundDuration).toBeUndefined();
-    expect(s("meteor").dotDps).toBeGreaterThan(0);
+    expect(s("meteor").damage).toBe(300);
+    expect(s("meteor").dotDps).toBe(25);
     expect(s("meteor").dotDur).toBe(4);
+    expect(s("meteor").groupDpsFactor).toBeCloseTo(2.8, 6);
     expect(s("volley").name).toBe("箭雨");
     expect(s("volley").duration).toBe(4);
     expect(s("volley").scatterRadius).toBeGreaterThan(0);
@@ -415,7 +417,11 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("shadow-word-pain").dotSpreadRadius).toBeUndefined();
     expect(s("shadow-word-pain").dotSplashRadius).toBe(3);
     expect(s("shadow-word-pain").dotSplashMax).toBe(3);
-    expect(s("frost-nova").freezeDur).toBeGreaterThan(0);
+    expect(s("frost-nova").freezeDur).toBeCloseTo(0.8, 6);
+    expect(s("frost-nova").vulnAmp).toBeCloseTo(0.1, 6);
+    expect(s("frost-nova").vulnDur).toBeCloseTo(1.5, 6);
+    expect(s("frost-nova").aoeRadius).toBeCloseTo(4.2, 6);
+    expect(s("frost-nova").manaCost).toBe(18);
     expect(s("frost-nova").slow).toBeUndefined();
     expect(s("frost-nova").damage).toBe(150);
     expect(s("consecration-wave").name).toBe("奉献");
@@ -482,25 +488,24 @@ describe("学习与职能冷却规则", () => {
     expect(run.learnedSkills).toEqual([]);
   });
 
-  it("片伤技能最多学 4 个，超过职能上限抛错；全部候选只来自本职业", () => {
+  it("片伤技能最多学 5 个，超过职能上限抛错；全部候选只来自本职业", () => {
     const run = createRun("rogue");
     expect(
       learnableSkillCandidates(run).every((s) => s.classId === "rogue"),
     ).toBe(true);
-    const aoes = learnableSkillsOf("rogue").filter(
-      (s) => s.inPool && s.role === "aoe",
-    );
-    expect(aoes.length).toBeGreaterThan(MAX_AOE_SKILLS);
-    for (let i = 0; i < MAX_AOE_SKILLS; i++) {
-      learnSkill(run, aoes[i]!.id);
-    }
+    const allAoes = learnableSkillsOf("rogue").filter((s) => s.role === "aoe");
+    const poolAoes = allAoes.filter((s) => s.inPool);
+    expect(poolAoes.length).toBe(MAX_AOE_SKILLS);
+    for (const aoe of poolAoes) learnSkill(run, aoe.id);
     expect(run.learnedSkills).toHaveLength(MAX_AOE_SKILLS);
-    expect(() => learnSkill(run, aoes[MAX_AOE_SKILLS]!.id)).toThrow(/已满/);
+    const extraAoe = allAoes.find((s) => !s.inPool)!;
+    expect(() => learnSkill(run, extraAoe.id)).toThrow(/已满/);
     const rogueBurst = learnableSkillsOf("rogue").find(
       (s) => s.inPool && s.role === "burst",
     )!;
     learnSkill(run, rogueBurst.id);
     expect(run.learnedSkills).toHaveLength(MAX_LEARNED_SKILLS);
+    expect(learnableSkillCandidates(run)).toEqual([]);
 
     for (const classId of [
       "warrior",
@@ -510,9 +515,11 @@ describe("学习与职能冷却规则", () => {
       "paladin",
     ] as const) {
       const other = createRun(classId);
-      for (const c of learnableSkillCandidates(other)) {
-        expect(c.classId).toBe(classId);
-      }
+      const pool = learnableSkillsOf(classId).filter((s) => s.inPool);
+      expect(pool.length).toBeLessThanOrEqual(MAX_LEARNED_SKILLS);
+      for (const s of pool) learnSkill(other, s.id);
+      expect(other.learnedSkills).toHaveLength(pool.length);
+      expect(learnableSkillCandidates(other)).toEqual([]);
     }
   });
 

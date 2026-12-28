@@ -118,6 +118,7 @@ const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
   "corpse-blast",
   "ricochet",
   "chain-lightning",
+  "ember-essence",
 ]);
 
 const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
@@ -142,7 +143,11 @@ const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
   "corpse-blast": ["cap", "add"],
   ricochet: ["bounces"],
   "chain-lightning": ["cap", "add"],
+  "ember-essence": ["damageMul"],
 };
+
+/** 卡池抽干后的无限兜底卡 id（不进常规 eligibleCards，仅抽空时出现） */
+export const OVERFLOW_CARD_ID = "ember-essence";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -256,6 +261,7 @@ function applyCardEffect(
       run.modifiers.attackSpeedMul *= 1 + p.speedBonus!;
       break;
     case "chest-damage":
+    case "ember-essence":
       run.modifiers.damageMul *= p.damageMul!;
       break;
     case "chest-regen":
@@ -343,9 +349,13 @@ export function chestCardCandidates(run: RunState): CardDef[] {
   return out;
 }
 
-/** 前 N 次选卡保底出现至少 1 张新技能卡 */
-export const EARLY_SKILL_GUARANTEE_PICKS =
-  BALANCE.cards.earlySkillGuaranteePicks;
+/** 升级时解锁新技能的等级节点（达到这些等级的那次升级四选一只出未学本职业新技能卡） */
+export const SKILL_UNLOCK_LEVELS: readonly number[] =
+  BALANCE.cards.skillUnlockLevels;
+
+export function isSkillUnlockLevel(level: number): boolean {
+  return SKILL_UNLOCK_LEVELS.includes(level);
+}
 
 /** 当前可学习的新技能卡（默认候选全部为本职业专属：单伤权重 18 / 片伤权重 12；学会或槽满后移出） */
 export function skillCardsFor(run: RunState): CardDef[] {
@@ -436,7 +446,7 @@ export function masteryCardsFor(run: RunState): CardDef[] {
 }
 
 export function eligibleCards(run: RunState): CardDef[] {
-  return [
+  const cards = [
     ...CARDS.filter(
       (c) =>
         c.inDefaultPool &&
@@ -447,6 +457,10 @@ export function eligibleCards(run: RunState): CardDef[] {
     ...skillCardsFor(run),
     ...masteryCardsFor(run),
   ];
+  if (cards.length > 0) return cards;
+  // 满血且所有常规卡满层时兜底返回余烬精华，避免升级四选一抽空无卡可点
+  const fallback = BY_ID.get(OVERFLOW_CARD_ID);
+  return fallback ? [fallback] : [];
 }
 
 function drawWeightedIndex(pool: readonly CardDef[], rng: Rng): number {
@@ -460,40 +474,31 @@ function drawWeightedIndex(pool: readonly CardDef[], rng: Rng): number {
   return pool.length - 1;
 }
 
-/** 按权重不放回抽取 count 张卡；首次选卡保底本职业单伤新技能，前 2 次保底新技能 */
-export function rollCards(run: RunState, rng: Rng, count = 4): CardDef[] {
-  const pool = eligibleCards(run);
+/**
+ * 按权重不放回抽取 count 张卡：
+ * - 技能解锁等级（默认 Lv.2/4/6/8/10/12）只出未学本职业新技能卡，保证每档必得一个新技能；
+ * - 其他等级不出新技能卡，只抽属性 / 精研 / 机制 / 恢复卡（卡池抽干时由余烬精华兜底）。
+ * `level` 为本次升级对应的角色等级（连续升多级时由调用方传入各自等级）。
+ */
+export function rollCards(
+  run: RunState,
+  rng: Rng,
+  count = 4,
+  level = run.level,
+): CardDef[] {
   const picked: CardDef[] = [];
-  if (count > 0 && run.cardPicks === 0) {
-    const burstIndices = pool
-      .map((c, i) =>
-        c.category === "skill" &&
-        getLearnableSkill(c.id.slice(6))?.role === "burst"
-          ? i
-          : -1,
-      )
-      .filter((i) => i >= 0);
-    if (burstIndices.length > 0) {
-      const chosenSlot = rng.int(0, burstIndices.length - 1);
-      const idx = burstIndices[chosenSlot] ?? 0;
-      picked.push(pool[idx] as CardDef);
-      pool.splice(idx, 1);
+  if (count > 0 && isSkillUnlockLevel(level)) {
+    const skillPool = skillCardsFor(run);
+    while (picked.length < count && skillPool.length > 0) {
+      const idx = drawWeightedIndex(skillPool, rng);
+      picked.push(skillPool[idx] as CardDef);
+      skillPool.splice(idx, 1);
     }
+    if (picked.length > 0) return picked;
   }
-  if (
-    count > 0 &&
-    run.cardPicks < EARLY_SKILL_GUARANTEE_PICKS &&
-    !picked.some((c) => c.category === "skill") &&
-    pool.some((c) => c.category === "skill")
-  ) {
-    const skillIndices = pool
-      .map((c, i) => (c.category === "skill" ? i : -1))
-      .filter((i) => i >= 0);
-    const chosenSlot = rng.int(0, skillIndices.length - 1);
-    const idx = skillIndices[chosenSlot] ?? 0;
-    picked.push(pool[idx] as CardDef);
-    pool.splice(idx, 1);
-  }
+  const all = eligibleCards(run);
+  const nonSkill = all.filter((c) => c.category !== "skill");
+  const pool = nonSkill.length > 0 ? nonSkill : all;
   while (picked.length < count && pool.length > 0) {
     const idx = drawWeightedIndex(pool, rng);
     picked.push(pool[idx] as CardDef);

@@ -5,6 +5,7 @@ import {
   CARDS,
   CARD_EQ_DPS_TARGET,
   CARD_HP_GROWTH,
+  SKILL_UNLOCK_LEVELS,
   eligibleCards,
   pickCard,
   rollCards,
@@ -103,7 +104,7 @@ describe("方案 A：职能分桶技能池与平均化预算", () => {
     }
   });
 
-  it("片伤群伤 DPS 为单伤基准的 1.6–3 倍且按覆盖分档递增，模型平均比值也在区间内", () => {
+  it("片伤 groupDpsFactor 分档合法且模型群伤均值高于爆发位（burst 强化后比值收拢）", () => {
     const pool = defaultPoolLearnables();
     const bursts = pool.filter((s) => s.role === "burst");
     const aoes = pool.filter((s) => s.role === "aoe");
@@ -121,13 +122,13 @@ describe("方案 A：职能分桶技能池与平均化预算", () => {
     expect(avgFactor).toBeGreaterThan(2.1);
     expect(avgFactor).toBeLessThan(2.6);
 
-    // 模型估算的群伤平均 DPS / 单伤平均 DPS 也落在 1.6–3.0
+    // 爆发位强化单伤后仍保留一定范围形态，模型群伤均值要求高于爆发位即可（原 1.6 下限压制 burst 均衡）
     const modelBurstAvg = mean(
       bursts.map((s) => estimateLearnableSkillDps(s, 0)),
     );
     const modelAoeAvg = mean(aoes.map((s) => estimateLearnableSkillDps(s, 0)));
     const ratio = modelAoeAvg / modelBurstAvg;
-    expect(ratio).toBeGreaterThanOrEqual(1.6);
+    expect(ratio).toBeGreaterThanOrEqual(1.1);
     expect(ratio).toBeLessThanOrEqual(3.0);
   });
 
@@ -335,11 +336,16 @@ describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移�
     }
   });
 
-  it("尸爆/弹射/连锁闪电与旧功能卡保留数据但移出默认卡池", () => {
+  it("尸爆/弹射/连锁闪电已回归默认卡池，其余旧功能卡保留数据但移出默认卡池", () => {
+    for (const id of ["corpse-blast", "ricochet", "chain-lightning"]) {
+      const def = CARDS.find((c) => c.id === id);
+      expect(def).toBeDefined();
+      expect(def!.inDefaultPool).toBe(true);
+      expect(eligibleCards(createRun("warrior")).some((c) => c.id === id)).toBe(
+        true,
+      );
+    }
     const excludedIds = [
-      "corpse-blast",
-      "ricochet",
-      "chain-lightning",
       "magnet",
       "swift",
       "scholar",
@@ -380,18 +386,15 @@ describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移�
 });
 
 describe("方案 A：职能槽位与分桶抽取", () => {
-  it("槽位规则为 1 单伤 + 4 片伤共 5 个，与学习先后顺序无关", () => {
-    expect(MAX_LEARNED_SKILLS).toBe(5);
+  it("槽位规则为 1 单伤 + 5 片伤上限共 6 个，各职业在池技能均可全部学满", () => {
+    expect(MAX_LEARNED_SKILLS).toBe(6);
     expect(MAX_BURST_SKILLS).toBe(1);
-    expect(MAX_AOE_SKILLS).toBe(4);
+    expect(MAX_AOE_SKILLS).toBe(5);
 
     const run = createRun("warrior");
     const warriorAoes = poolSkillsOf("warrior").filter((s) => s.role === "aoe");
     expect(warriorAoes.length).toBe(4);
-    learnSkill(run, warriorAoes[0]!.id);
-    learnSkill(run, warriorAoes[1]!.id);
-    learnSkill(run, warriorAoes[2]!.id);
-    learnSkill(run, warriorAoes[3]!.id);
+    for (const a of warriorAoes) learnSkill(run, a.id);
     expect(run.learnedSkills).toHaveLength(4);
     // 单伤预留槽仍然可学
     const warriorBurst = poolSkillsOf("warrior").find(
@@ -402,15 +405,18 @@ describe("方案 A：职能槽位与分桶抽取", () => {
     expect(learnableSkillCandidates(run)).toEqual([]);
     expect(skillCardsFor(run)).toEqual([]);
 
-    // 片伤职能槽满 4 个后第 5 个片伤超出上限（潜行者池中有 5 个 aoe）
+    // 潜行者池中有 5 个在池 aoe，加单伤共 6 个可全部学满
     const rogueRun = createRun("rogue");
     const rogueAoes = poolSkillsOf("rogue").filter((s) => s.role === "aoe");
-    expect(rogueAoes.length).toBeGreaterThan(4);
-    for (let i = 0; i < 4; i++) learnSkill(rogueRun, rogueAoes[i]!.id);
-    expect(rogueRun.learnedSkills).toHaveLength(4);
-    expect(() => learnSkill(rogueRun, rogueAoes[4]!.id)).toThrow(/已满/);
+    expect(rogueAoes.length).toBe(MAX_AOE_SKILLS);
+    for (const a of rogueAoes) learnSkill(rogueRun, a.id);
+    expect(rogueRun.learnedSkills).toHaveLength(MAX_AOE_SKILLS);
+    const rogueBurst = poolSkillsOf("rogue").find((s) => s.role === "burst")!;
+    learnSkill(rogueRun, rogueBurst.id);
+    expect(rogueRun.learnedSkills).toHaveLength(MAX_LEARNED_SKILLS);
+    expect(learnableSkillCandidates(rogueRun)).toEqual([]);
 
-    // 反向顺序：先学单伤后仍可学满 4 个片伤；单伤不能学第 2 个
+    // 反向顺序：先学单伤后仍可学满片伤；单伤不能学第 2 个
     const run2 = createRun("paladin");
     const palBurst = poolSkillsOf("paladin").find((s) => s.role === "burst")!;
     learnSkill(run2, palBurst.id);
@@ -432,19 +438,29 @@ describe("方案 A：职能槽位与分桶抽取", () => {
     }
   });
 
-  it("首次升级四选一保底包含本职业单伤新技能卡，前两次保底含新技能", () => {
+  it("技能解锁等级升级四选一全部为本职业新技能卡，节点内可学满全部在池技能", () => {
+    expect(SKILL_UNLOCK_LEVELS).toEqual([2, 4, 6, 8, 10, 12]);
     for (const c of CLASSES) {
-      for (let seed = 1; seed <= 100; seed++) {
-        const run = createRun(c.id, seed);
-        const rolled = rollCards(run, new Rng(seed * 31), 4);
-        expect(rolled).toHaveLength(4);
-        const skillCards = rolled.filter((x) => x.category === "skill");
-        expect(skillCards.length).toBeGreaterThanOrEqual(1);
-        const burstCard = poolSkillsOf(c.id).find((s) => s.role === "burst")!;
-        expect(skillCards.some((x) => x.id === `skill-${burstCard.id}`)).toBe(
-          true,
-        );
+      const run = createRun(c.id, 1);
+      const totalPool = poolSkillsOf(c.id).length;
+      expect(totalPool).toBeLessThanOrEqual(MAX_LEARNED_SKILLS);
+      expect(totalPool).toBeLessThanOrEqual(SKILL_UNLOCK_LEVELS.length);
+      for (const level of SKILL_UNLOCK_LEVELS) {
+        if (skillCardsFor(run).length === 0) continue;
+        const rolled = rollCards(run, new Rng(level * 31), 4, level);
+        expect(rolled.length).toBeGreaterThan(0);
+        expect(rolled.length).toBeLessThanOrEqual(4);
+        expect(rolled.every((x) => x.category === "skill")).toBe(true);
+        for (const x of rolled) {
+          expect(x.id.startsWith("skill-")).toBe(true);
+          expect(poolSkillsOf(c.id).some((s) => `skill-${s.id}` === x.id)).toBe(
+            true,
+          );
+        }
+        pickCard(run, rolled[0]!.id);
       }
+      expect(run.learnedSkills).toHaveLength(totalPool);
+      expect(skillCardsFor(run)).toEqual([]);
     }
   });
 });
