@@ -4,9 +4,11 @@ import {
   CARDS,
   CHEST_CARD_IDS,
   CHEST_CARD_MAX_STACKS,
-  EARLY_SKILL_GUARANTEE_PICKS,
+  OVERFLOW_CARD_ID,
+  SKILL_UNLOCK_LEVELS,
   cardCategoryLabel,
   eligibleCards,
+  isSkillUnlockLevel,
   masteryCardsFor,
   pickCard,
   pickChestCard,
@@ -143,16 +145,77 @@ describe("升级卡牌基础规则", () => {
     const cards = rollCards(run, new Rng(1), 4);
     expect(cards.map((c) => c.id)).toEqual(["heal"]);
   });
+
+  it("满血且全部常规卡满层抽空卡池时返回余烬精华兜底，可重复选取不死锁", () => {
+    const run = createRun("mage");
+    let guard = 0;
+    while (
+      eligibleCards(run).some(
+        (c) => c.id !== "heal" && c.id !== OVERFLOW_CARD_ID,
+      ) &&
+      guard++ < 2000
+    ) {
+      const next = eligibleCards(run).find(
+        (c) => c.id !== "heal" && c.id !== OVERFLOW_CARD_ID,
+      );
+      if (!next) break;
+      pickCard(run, next.id);
+    }
+    run.hp = run.maxHp;
+    expect(eligibleCards(run).map((c) => c.id)).toEqual([OVERFLOW_CARD_ID]);
+    for (const lv of [3, 4, 22]) {
+      const rolled = rollCards(run, new Rng(7), 4, lv);
+      expect(rolled.map((c) => c.id)).toEqual([OVERFLOW_CARD_ID]);
+      const beforeDmg = run.modifiers.damageMul;
+      pickCard(run, OVERFLOW_CARD_ID);
+      expect(run.modifiers.damageMul).toBeCloseTo(beforeDmg * 1.03, 8);
+    }
+  });
+
+  it("尸爆、弹射、连锁闪电回归默认卡池且描述无停用字样", () => {
+    const run = createRun("warrior");
+    for (const id of ["corpse-blast", "ricochet", "chain-lightning"]) {
+      const def = CARDS.find((c) => c.id === id);
+      expect(def?.inDefaultPool).toBe(true);
+      expect(def?.desc).not.toContain("默认卡池已关闭");
+      expect(eligibleCards(run).some((c) => c.id === id)).toBe(true);
+    }
+  });
 });
 
-describe("前期保底与类别角标", () => {
-  it("前四次选卡中 rollCards 始终包含至少一张新技能卡", () => {
-    expect(EARLY_SKILL_GUARANTEE_PICKS).toBe(4);
-    const run = createRun("mage");
-    for (let seed = 1; seed <= 200; seed++) {
-      const rolled = rollCards(run, new Rng(seed), 4);
-      expect(rolled).toHaveLength(4);
-      expect(rolled.some((c) => c.category === "skill")).toBe(true);
+describe("技能解锁等级与类别角标", () => {
+  it("技能解锁等级节点只出新技能卡，其他等级不出；所有职业在节点内学满在池技能", () => {
+    expect(SKILL_UNLOCK_LEVELS).toEqual([2, 4, 6, 8, 10, 12]);
+    expect(isSkillUnlockLevel(2)).toBe(true);
+    expect(isSkillUnlockLevel(12)).toBe(true);
+    expect(isSkillUnlockLevel(1)).toBe(false);
+    expect(isSkillUnlockLevel(3)).toBe(false);
+
+    for (const classId of [
+      "warrior",
+      "mage",
+      "hunter",
+      "rogue",
+      "priest",
+      "paladin",
+    ] as const) {
+      const run = createRun(classId, 7);
+      const totalPoolSkills = skillCardsFor(run).length;
+      expect(totalPoolSkills).toBeGreaterThan(0);
+      for (const level of SKILL_UNLOCK_LEVELS) {
+        if (skillCardsFor(run).length === 0) continue;
+        const rolled = rollCards(run, new Rng(level * 31), 4, level);
+        expect(rolled.length).toBeGreaterThan(0);
+        expect(rolled.every((c) => c.category === "skill")).toBe(true);
+        expect(new Set(rolled.map((c) => c.id)).size).toBe(rolled.length);
+        pickCard(run, rolled[0]!.id);
+      }
+      expect(skillCardsFor(run)).toEqual([]);
+      expect(run.learnedSkills).toHaveLength(totalPoolSkills);
+      for (let i = 0; i < 30; i++) {
+        const rolled = rollCards(run, new Rng(i + 1), 4, 3);
+        expect(rolled.some((c) => c.category === "skill")).toBe(false);
+      }
     }
   });
 

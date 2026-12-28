@@ -1127,6 +1127,7 @@ export class GameScene extends Phaser.Scene {
   private lastFlowTy = -1;
   private hudTimer = 0;
   private offeredCards: CardDef[] = [];
+  private currentLevelUpLevel = 1;
   private readonly tmpDir: Vec2 = { x: 0, y: 0 };
   private stickId: number | null = null;
   private readonly stickOrigin: Vec2 = { x: 0, y: 0 };
@@ -1797,6 +1798,7 @@ export class GameScene extends Phaser.Scene {
     this.lastFlowTx = -1;
     this.lastFlowTy = -1;
     this.offeredCards = [];
+    this.currentLevelUpLevel = 1;
     this.auraTimer = 0;
     this.hitStop = 0;
     this.musicTimer = 0;
@@ -2164,7 +2166,7 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (key === "q" || key === "Q" || key === "e" || key === "E") {
       this.tryUlt();
-    } else if (/^[1-5]$/.test(key)) {
+    } else if (/^[1-6]$/.test(key)) {
       if (this.mode === "playing") {
         ev.preventDefault();
         this.tryCastSkillSlot(Number(key));
@@ -3950,7 +3952,7 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** 所有技能只推进冷却：初始技能自动施放，1–5 键主动施放已学技能 */
+  /** 所有技能只推进冷却：初始技能自动施放，1–6 键主动施放已学技能 */
   private updateSkillCooldowns(dt: number): void {
     const run = this.run;
     if (!run) return;
@@ -3975,7 +3977,7 @@ export class GameScene extends Phaser.Scene {
     this.tryCastStartSkill();
   }
 
-  /** 技能槽：0=初始技能（可点击补充施放），1–5=已学习技能（对应 1–5 键） */
+  /** 技能槽：0=初始技能（可点击补充施放），1–6=已学习技能（对应 1–6 键） */
   private tryCastSkillSlot(slotIndex: number): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
@@ -9734,6 +9736,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     run.pendingLevelUps -= 1;
+    // 连续升多级时按到达顺序还原本次选卡对应的角色等级（例如 Lv.4 前有 2 次待选，本次为 Lv.3）
+    const pickLevel = run.level - run.pendingLevelUps;
+    this.currentLevelUpLevel = pickLevel;
     this.resetStick();
     this.mode = "levelup";
     this.audio.setMode("levelup");
@@ -9744,12 +9749,15 @@ export class GameScene extends Phaser.Scene {
     this.inChestChoice = false;
     this.pendingChestOffers.clear();
     this.chestChoiceLabels = {};
-    this.offeredCards = rollCards(run, run.rng, MAX_LEVELUP_CHOICES);
+    this.offeredCards = rollCards(run, run.rng, MAX_LEVELUP_CHOICES, pickLevel);
     this.ui.showLevelUp(
       this.offeredCards,
-      run.level,
+      pickLevel,
       run.cardStacks,
       run.rerollsLeft,
+      undefined,
+      undefined,
+      this.offeredCards.length > 1,
     );
     this.syncHud();
   }
@@ -9757,23 +9765,34 @@ export class GameScene extends Phaser.Scene {
   private onReroll(): void {
     const run = this.run;
     if (!run || this.mode !== "levelup" || this.inChestChoice) return;
-    if (!spendReroll(run)) {
-      // 防御性重绘：解锁 UI 内部 picked 标记避免卡在不可点击状态
+    if (this.offeredCards.length <= 1 || !spendReroll(run)) {
+      // 仅剩 1 张候选时不允许重抽（不扣次数）；防御性重绘解锁 UI picked 标记
       this.ui.showLevelUp(
         this.offeredCards,
-        run.level,
+        this.currentLevelUpLevel,
         run.cardStacks,
         run.rerollsLeft,
+        undefined,
+        undefined,
+        this.offeredCards.length > 1,
       );
       return;
     }
-    this.offeredCards = rollCards(run, run.rng, MAX_LEVELUP_CHOICES);
+    this.offeredCards = rollCards(
+      run,
+      run.rng,
+      MAX_LEVELUP_CHOICES,
+      this.currentLevelUpLevel,
+    );
     this.audio.sfx.uiClick();
     this.ui.showLevelUp(
       this.offeredCards,
-      run.level,
+      this.currentLevelUpLevel,
       run.cardStacks,
       run.rerollsLeft,
+      undefined,
+      undefined,
+      this.offeredCards.length > 1,
     );
   }
 

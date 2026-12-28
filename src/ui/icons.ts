@@ -148,6 +148,7 @@ export const ULT_ICON: Record<ClassId, string> = {
 
 export const CARD_ICON: Record<string, string> = {
   blade: cardBlade,
+  "ember-essence": cardBlade,
   haste: cardHaste,
   focus: cardFocus,
   vitality: cardVitality,

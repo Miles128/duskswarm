@@ -100,7 +100,7 @@ export interface RunState {
   modifiers: Modifiers;
   cardStacks: Record<string, number>;
   pendingLevelUps: number;
-  /** 已学会的可学习技能 id（本职业专属 + 通用技能，最多 5 个） */
+  /** 已学会的可学习技能 id（本职业专属 + 通用技能，最多 6 个） */
   learnedSkills: string[];
   /** 初始技能（1 键主动施放）的剩余冷却（秒） */
   startSkillCooldown: number;
