@@ -2,6 +2,7 @@
  * 主场景：等距投影渲染 + 割草战斗编排。
  * 逻辑规则在 core/ 中；这里负责把模拟结果同步到 Phaser 精灵与 DOM UI。
  */
+import { BALANCE } from "../core/balance";
 import Phaser from "phaser";
 import {
   ISO_K,
@@ -11,97 +12,509 @@ import {
   type Vec2,
 } from "../core/iso";
 import {
-  isBlockedKind,
-  parseMap,
+  RUNE_SPEED_MUL,
+  blocksProjectile,
+  clampMapX,
+  clampMapY,
+  inPlayableBounds,
   terrainEffectAt,
   tileAt,
   type GameMap,
-  type RawMap,
+  type TerrainEffect,
+  type TileKind,
 } from "../core/terrain";
 import {
+  TERRAIN_EVENT_DEFS,
+  TERRAIN_EVENT_PULSES,
+  TERRAIN_EVENT_PULSE_SCAN_RADIUS,
+  createTerrainEventState,
+  stepTerrainEvent,
+  stepTerrainPulse,
+  terrainCooldownRecoveryMul,
+  terrainEventBoon,
+  terrainEventEffect,
+  terrainEventParticle,
+  type TerrainBoon,
+  type TerrainEventKind,
+  type TerrainEventState,
+} from "../core/terrainEvents";
+import {
+  firstProjectileBlockPoint,
+  firstProjectileBlockT,
+  hasProjectileLineOfSight,
   isBlockedAt,
-  isBlockedPoint,
   moveWithCollision,
+  segmentCircleFirstHit,
 } from "../core/collision";
 import { FlowField } from "../core/flowField";
+type BossSpecShape = ReturnType<typeof bossSpecForSpawn>;
 import {
-  consumeMageCharge,
+  CLASSES,
+  comboDamageMultiplier,
   gainResource,
   resetResource,
+  type BulletVisual,
   type ClassId,
 } from "../core/classes";
 import { getEnemy, type EnemyDef, type EnemyKindId } from "../core/enemies";
-import { pickEnemyKind, spawnTuning } from "../core/spawn";
+import {
+  RELIC_DEFS,
+  chestRewardFor,
+  grantRelic,
+  greedPickupMul,
+  hasRelic,
+  magnetCoreDamage,
+  ownedRelicList,
+  relicDamageMul,
+  relicOnCoinPicked,
+  relicOnKill,
+  relicOnPlayerDamaged,
+  relicPrismExtra,
+  relicShadowCloakTrail,
+  relicSkillCastProc,
+  relicStars,
+  stepRelicTimers,
+  stormRingBaseDamage,
+  stormRingDamageMul,
+  tryImmortalSigil,
+  type RelicOffer,
+  type ChestTier,
+} from "../core/relics";
+import {
+  chestOfferCardId,
+  chestOfferTitle,
+  rollChestOffers,
+  type ChestOffer,
+} from "../core/chest";
+import {
+  BOSS_ENDLESS_INTERVAL,
+  BOSS_FIRST_TIME,
+  BOSS_INTERVAL,
+  VICTORY_BOSS_KILLS,
+  bossKindForIndex,
+  bossMoveSpeedMul,
+  bossSpecForSpawn,
+  createBossActionBuffer,
+  createBossBrain,
+  getBossDef,
+  shouldOfferRunEnd,
+  stepBossBrain,
+  type BossAction,
+  type BossBrain,
+  type BossKindId,
+} from "../core/boss";
+import {
+  gargoylePetrifyDamageMul,
+  hookPullDisplacement,
+  nightwingOrbitDirection,
+  pickSummonOffsets,
+  radialShotVelocity,
+  resolveCastPoint,
+  selectMedicTargets,
+  shieldFrontDamageMul,
+  stepBomberAi,
+  stepDiveAi,
+  stepHazardPulse,
+  stepTimedSkillAi,
+  type BomberAiResult,
+  type TimedAiResult,
+} from "../core/enemyAbilities";
+import {
+  MINI_BOSS_FIRST_TIME,
+  MINI_BOSS_HP_MUL,
+  MINI_BOSS_INTERVAL,
+  MINI_BOSS_RADIUS_MUL,
+  MINI_BOSS_REROLL_REWARD,
+  MINI_BOSS_SCALE,
+  MINI_BOSS_XP,
+  SPLIT_CHILD_COUNT,
+  SPLIT_CHILD_HP_PCT,
+  SPLIT_CHILD_SCALE,
+  VOLATILE_DAMAGE_MUL,
+  VOLATILE_FUSE_TIME,
+  VOLATILE_RADIUS,
+  getEliteAffix,
+  makeEliteRoll,
+  FIRST_WAVE_ENEMY_IDS,
+  miniBossAffixAt,
+  pickEnemyKind,
+  rollElite,
+  FIRST_WAVE_ENEMY_SPAWN,
+  spawnTuning,
+  type EliteAffix,
+  type EliteRoll,
+} from "../core/spawn";
+import {
+  CHARGER_CHARGE_SPEED_MUL,
+  CHARGER_TRIGGER_DIST,
+  SPITTER_SHOT_INTERVAL,
+  SPITTER_SHOT_LIFE,
+  SPITTER_SHOT_RADIUS,
+  SPITTER_SHOT_SPEED,
+  fleeDirection,
+  spitterMoveDirection,
+  spitterShouldFire,
+  stepChargerAi,
+  type ChargerPhase,
+} from "../core/enemyAi";
+import {
+  EVENT_DEFS,
+  EVENT_FIRST_TIME,
+  EVENT_INTERVAL,
+  RING_SIEGE_RADIUS,
+  TREASURE_HP_MUL,
+  TREASURE_IMP_LIFETIME,
+  TREASURE_IMP_SPEED_MUL,
+  TREASURE_IMP_XP,
+  pickEliteDuo,
+  pickEventKind,
+  ringSiegeCount,
+  ringSiegePoints,
+  treasureImpCount,
+  type EventWaveKind,
+} from "../core/events";
+import {
+  AWAKEN_CONE_RING_DAMAGE_MUL,
+  AWAKEN_CONE_RING_RADIUS_MUL,
+  AWAKEN_HUNTER_SIDE_DAMAGE_MUL,
+  AWAKEN_HUNTER_SIDE_SPREAD,
+  AWAKEN_MAGE_MAIN_AOE_MUL,
+  AWAKEN_MAGE_SIDE_AOE_MUL,
+  AWAKEN_MAGE_SIDE_COUNT,
+  AWAKEN_MAGE_SIDE_DAMAGE_MUL,
+  AWAKEN_NOVA_RING_BULLET_DAMAGE_MUL,
+  AWAKEN_NOVA_RING_BULLET_LIFE,
+  AWAKEN_NOVA_RING_BULLET_SPEED,
+  AWAKEN_PALADIN_ZONE_DAMAGE_MUL,
+  AWAKEN_PALADIN_ZONE_DURATION,
+  AWAKEN_PALADIN_ZONE_RADIUS,
+  AWAKEN_PRIEST_AOE_RADIUS,
+  AWAKEN_STRIKE_CRIT_BONUS,
+  AWAKEN_STRIKE_EXTRA_DAMAGE_MUL,
+  AWAKEN_STRIKE_EXTRA_RANGE,
+  isAwakened,
+  learnableBeamSpec,
+  learnableCallSpec,
+  learnableConeSpec,
+  learnableDashSpec,
+  learnableNovaSpec,
+  learnableOrbitSpec,
+  learnableProjectileSpec,
+  learnableShieldSpec,
+  learnableStrikeSpec,
+  strikeAcquireRangeOf,
+  masteryDamageMul,
+  masteryLevel,
+  masterySkillCardId,
+  masteryStartCardId,
+  startAwakenDamageScale,
+} from "../core/mastery";
 import {
   getLearnableSkill,
+  novaAllowsEmptyCast,
+  pickBurstTarget,
   skillCooldownTotal,
   type LearnableSkillDef,
 } from "../core/skills";
 import {
+  COMBO_WINDOW,
   DASH_COOLDOWN,
-  PRIEST_RESOURCE_INTERVAL,
+  ROGUE_BLADE_STORM_FIRST_TICK_DELAY,
+  ROGUE_BLADE_STORM_RADIUS,
+  ULT_MAGE_RADIUS,
+  ULT_MAGE_SLOW_DURATION,
+  ULT_MAGE_SLOW_PCT,
+  ULT_MAGE_TICK_INTERVAL,
+  ULT_PRIEST_PLAGUE_DOT_DURATION,
+  ULT_PRIEST_PLAGUE_LIFESTEAL_PCT,
+  ultPriestPlagueImpactDamage,
+  ULT_PRIEST_PLAGUE_RADIUS,
+  ULT_WARRIOR_SHIELD_PCT,
+  ULT_WARRIOR_SLOW_DURATION,
+  ULT_WARRIOR_SLOW_PCT,
+  ULT_WARRIOR_SLOW_RADIUS,
+  PRIEST_FINISHER_HEAL_PCT,
+  PRIEST_FINISHER_SHIELD_PCT,
   addXp,
   applyDamage,
-  attackIntervalOf,
+  applyPlayerSlow,
+  armPerfectDodge,
+  canPayEnergy,
+  canPayMana,
+  comboBonus,
+  comboMilestone,
+  consumeGuaranteedCrit,
   createRun,
+  disarmPerfectDodge,
+  finisherFlashRatio,
+  grantRerolls,
+  grantShield,
+  grantUltShield,
+  rogueBladeStormTickDamage,
+  tickRogueBladeStorm,
+  ultMageTickDamage,
+  ultPriestPlagueDps,
   heal,
+  parseRunSeedParam,
+  payEnergy,
+  payMana,
+  randomRunSeed,
+  refreshRuneSpeedBuff,
   moveSpeedOf,
+  regenEnergy,
+  regenMana,
+  registerKill,
+  resolvePerfectDodge,
+  rollEvasion,
   skillBaseDamage,
+  skillEnergyCostOf,
+  skillManaCostOf,
+  spendReroll,
+  startSkillCooldownOf,
+  tickCombatBuffs,
+  tickPerfectDodge,
+  DASH_INVULN_DURATION,
   ultCritBonus,
+  ultDamageMul,
   ultRegenPerSec,
+  updateCombo,
   type RunState,
 } from "../core/run";
-import { pickCard, rollCards, type CardDef } from "../core/cards";
-import { rollDamage } from "../core/combat";
-import { BootScene, PROP_PILLAR_ORIGIN_Y, UNIT_ORIGIN_Y } from "./BootScene";
-import { Ui } from "../ui/ui";
+import {
+  HEAL_ORB_HEAL_PCT,
+  MAGNET_ORB_VALUE,
+  acquireSpecialOrbSlot,
+  magnetizeAllCoins,
+  rollHealOrbDrops,
+  shouldAttractCoin,
+  BASE_PICKUP_RADIUS,
+  FRENZY_ORB_DURATION,
+  STORM_ORB_RADIUS,
+  frenzyCooldownRecoveryMul,
+  rollBonusOrbDrop,
+  rollChestDrop,
+  rollMagnetOrbDrop,
+  stormOrbBaseDamage,
+} from "../core/loot";
+import { damageBreakdown, recordDamage } from "../core/stats";
+import {
+  applyRunResultToMeta,
+  createDefaultMeta,
+  formatMetaSummary,
+  loadMetaSave,
+  persistMetaSave,
+  walletGoldForRun,
+  type MetaSave,
+} from "../core/meta";
+import {
+  pickCard,
+  pickChestCard,
+  rollCards,
+  type CardDef,
+} from "../core/cards";
+import {
+  BOUNCE_DAMAGE_MUL,
+  BOUNCE_LIFE,
+  BOUNCE_RANGE,
+  CHAIN_BOLT_VISUAL_LIFE,
+  CHAIN_LIGHTNING_BASE_DAMAGE,
+  CHAIN_LIGHTNING_MAX_TARGETS,
+  CHAIN_LIGHTNING_RANGE,
+  CORPSE_EXPLOSION_DAMAGE_BASE,
+  CORPSE_EXPLOSION_RADIUS,
+  MAX_CORPSE_CHAIN_DEPTH,
+  chainHopDamage,
+  clampProcChance,
+  findNearestUnvisitedTarget,
+} from "../core/mechanics";
+import {
+  DOT_SPREAD_MAX_TARGETS,
+  isSameActiveTarget,
+  zoneFirstTickDelay,
+  freezeDurationForTarget,
+  canAutoCastStartSkill,
+  canSpreadDotDepth,
+  computeSliceBuff,
+  pickStartSkillTarget,
+  executeDamageMultiplier,
+  mergeSlowState,
+  resolveCombatTargets,
+  rollDamage,
+  splashDamageRatio,
+  createDotSourceSlots,
+  resetDotSourceSlots,
+  applyDotSource,
+  summarizeDotSources,
+  tickDotSources,
+  pickDotSpreadSource,
+  resolveDotDamageStep,
+  type DotSourceSlot,
+  type DotSlotSummary,
+  type DotSpreadSource,
+  type DotStepResult,
+} from "../core/combat";
+import { acquireCoinSlot, acquireRecyclableSlot } from "../core/pool";
+import {
+  classStartSfx,
+  learnableSfx,
+  type SkillSfxKind,
+} from "../core/audioState";
+import { GameAudio } from "../audio/audio";
+import { BootScene } from "./BootScene";
+import {
+  FACING_BACK_CHANGED,
+  FACING_FLIP_CHANGED,
+  animFrameDurationOf,
+  bulletVisualSpec,
+  cameraCenterForScreenPoint,
+  parseArtStyle,
+  showcaseScreenAnchor,
+  stepUnitFacing,
+  torchFlicker,
+  unitAnimFrameIndex,
+  unitDisplayScale,
+  unitTextureKey,
+  type ArtStyleSpec,
+  type UnitFacingState,
+  attackFrameAt,
+  attackTextureKey,
+  ambientThemeMoteKind,
+  cameraBgColorForTheme,
+  colorGradeForFx,
+  enemyStatusRingKind,
+  statusRingPulse,
+} from "../core/artStyle";
+import {
+  buildMapForSelection,
+  listLandmarks,
+  parseMapSelectionParam,
+  type LandmarkInfo,
+  type MapSelectionId,
+} from "../core/mapgen";
+import {
+  CACHE_COIN_COUNT,
+  CACHE_COIN_VALUE,
+  CACHE_REROLL_REWARD,
+  CACHE_TRIGGER_RADIUS,
+  SPRING_RADIUS,
+  abortCacheSpawn,
+  cacheGuardCount,
+  landmarkMarkerStyle,
+  landmarkProgressOf,
+  stepCacheFight,
+  stepSpring,
+  triggerCache,
+  type LandmarkStore,
+} from "../core/landmarks";
+import { peekNextRewardPrompt } from "../core/rewardQueue";
+import { Ui, type HudData } from "../ui/ui";
 import { ParticleFx } from "./particles";
-import rawMap from "../data/maps/dungeon-hall.json";
+import { SkillImpactVfx } from "./skillImpactVfx";
+import { FX_COLOR } from "./fxPalette";
+import { SpriteFxPools } from "./spriteFxPools";
+import { WorldDressingPool } from "./worldDressing";
+import { GroundChunkPool } from "./groundChunks";
+import { MapPropPool } from "./propPool";
+import { StructurePool } from "./structurePool";
+import {
+  beamAngleAt,
+  beamFanHit,
+  crossFanHit,
+  callStrikeDelay,
+  callStrikeOffset,
+  callStrikeSplashRule,
+  groundTextureScale,
+  BULLET_HIT_RECORD_CAPACITY,
+  orbitBladeAngle,
+  orbitSweepHitsPoint,
+  recordBulletHit,
+  moveBackSwingDir,
+  pointInCone,
+  findSweptBulletTargetIndex,
+  SKILL_ACQUIRE_RANGE_BONUS,
+} from "../core/skillPatterns";
+import {
+  orbitBodyTextureKey,
+  skillSigilTextureKey,
+  skillSignatureFor,
+  type SkillCallBody,
+  type SkillOrbitBody,
+  type SkillSignatureSpec,
+} from "../core/skillVisuals";
+import {
+  SkillSignatureFx,
+  type BeamRenderStyle,
+  type SkillStrikeSlot,
+} from "./skillSignatureFx";
 
 /* ------------------------------------------------------------------ */
 /* 常量                                                                 */
 /* ------------------------------------------------------------------ */
 
-// 地面烘焙尺寸随地图大小推导：宽 = (w + h) * K，高 = (w + h) * K / 2，横向偏移 = h * K
-let GROUND_W = 0;
-let GROUND_H = 0;
-let OFF_X = 0;
-
-function setupView(map: GameMap): void {
-  const span = (map.w + map.h) * ISO_K;
-  GROUND_W = span;
-  GROUND_H = span / 2;
-  OFF_X = map.h * ISO_K;
+function applyCameraForMap(
+  cam: Phaser.Cameras.Scene2D.Camera,
+  map: GameMap,
+): void {
+  if (map.mode === "infinite") {
+    cam.removeBounds();
+  } else {
+    cam.setBounds(
+      -map.h * ISO_K,
+      0,
+      (map.w + map.h) * ISO_K,
+      (map.w + map.h) * 0.5 * ISO_K,
+    );
+  }
+  cam.setBackgroundColor(cameraBgColorForTheme(map.theme));
 }
 
-const MAX_ENEMIES = 260;
-const MAX_BULLETS = 140;
-const MAX_COINS = 260;
-const MAX_ZONES = 6;
-const MAX_RINGS = 14;
-const MAX_BURSTS = 30;
-const MAX_TEXTS = 30;
-const MAX_LEVELUP_CHOICES = 3;
+const STATUS_RING_COLORS: Record<"slow" | "windup" | "treasure", number> = {
+  slow: 0x7ad7ff,
+  windup: 0xff7a45,
+  treasure: 0xffd75e,
+};
 
-const DASH_TIME = 0.16;
-const DASH_SPEED = 11;
-const HUD_INTERVAL = 0.08;
-const FLOW_INTERVAL = 0.3;
-const TERRAIN_TICK = 0.25;
+const MAX_ENEMIES = BALANCE.scene.maxEnemies;
+const MAX_BULLETS = BALANCE.scene.maxBullets;
+const MAX_ENEMY_SHOTS = BALANCE.scene.maxEnemyShots;
+const MAX_COINS = BALANCE.scene.maxCoins;
+const MAX_ZONES = BALANCE.scene.maxZones;
+const MAX_ENEMY_HAZARDS = BALANCE.scene.maxEnemyHazards;
+const MAX_RINGS = BALANCE.scene.maxRings;
+const MAX_BURSTS = BALANCE.scene.maxBursts;
+const MAX_TEXTS = BALANCE.scene.maxTexts;
+const MAX_BLASTS = BALANCE.scene.maxBlasts;
+const MAX_CHAIN_BOLTS = BALANCE.scene.maxChainBolts;
+const MAX_SPAWN_MARKS = BALANCE.scene.maxSpawnMarks;
+const MAX_TERRAIN_GLOWS = BALANCE.scene.maxTerrainGlows;
+const MAX_LANDMARK_RINGS = BALANCE.scene.maxLandmarkRings;
+const MAX_ORBIT_CASTS = BALANCE.scene.maxOrbitCasts;
+const MAX_ORBIT_BLADES = BALANCE.scene.maxOrbitBlades;
+const MAX_SHADOW_WHIPS = BALANCE.scene.maxShadowWhips;
+const ORBIT_BLADE_HIT_RADIUS = BALANCE.skillModel.orbitBladeHitRadius;
+const MAX_SUMMON_POINTS = BALANCE.scene.maxSummonPoints;
+const FROST_BURST_QUEUE_MAX = BALANCE.scene.frostBurstQueueMax;
+const MEDIC_CANDIDATE_CAP = BALANCE.scene.medicCandidateCap;
+const DOT_DAMAGE_OPTS = { isDot: true } as const;
+const DOT_STEP_SCRATCH: DotStepResult = { hpAfter: 0, lifesteal: 0 };
+type EnemyShotKind = "orb" | "frost-mother" | "frost-child" | "hook";
+type EnemyHazardKind = "net" | "poison";
+const MAX_LEVELUP_CHOICES = BALANCE.scene.maxLevelupChoices;
+const MAX_CHESTS = BALANCE.scene.maxChests;
+const CHEST_PICKUP_RADIUS = BALANCE.scene.chestPickupRadius;
+const MAX_BOSS_ACTIONS = BALANCE.scene.maxBossActions;
+const BOSS_SHOT_OPTS = { life: 5.5, radius: 0.24 };
+function isNormalCoinSlot(c: CoinEntity): boolean {
+  return !c.orb && !c.healOrb && !c.frenzyOrb && !c.stormOrb;
+}
+const SPAWN_MARK_TIME = BALANCE.scene.spawnMarkTime;
+const TERRAIN_GLOW_RADIUS = BALANCE.scene.terrainGlowRadius;
 
-/** 粒子特效配色 */
-const FX_COLOR = {
-  fire: 0xff8a3d,
-  fireHot: 0xffd166,
-  ice: 0x9fe4ff,
-  frost: 0xcfefff,
-  holy: 0xffe9a8,
-  gold: 0xf6cf5c,
-  rage: 0xff6b4a,
-  blood: 0xff6b5a,
-  dust: 0xb7a58c,
-  steel: 0xd7e0ee,
-} as const;
+const DASH_TIME = BALANCE.scene.dashTime;
+const DASH_SPEED = BALANCE.scene.dashSpeed;
+const HUD_INTERVAL = BALANCE.scene.hudInterval;
+const FLOW_INTERVAL = BALANCE.scene.flowInterval;
+const TERRAIN_TICK = BALANCE.scene.terrainTick;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -114,7 +527,7 @@ function colorNum(hex: string): number {
 /** 世界坐标 → 场景屏幕坐标（地面烘焙同一坐标系） */
 function toScreen(x: number, y: number, z = 0): { x: number; y: number } {
   return {
-    x: OFF_X + (x - y) * ISO_K,
+    x: (x - y) * ISO_K,
     y: (x + y) * 0.5 * ISO_K - z * ISO_K,
   };
 }
@@ -125,12 +538,32 @@ function ringScale(radius: number): { x: number; y: number } {
   return { x: sx, y: sx * 0.5 };
 }
 
+/** 地砖坐标 → 确定性哈希（只用于地面变体，不占用玩法 RNG） */
+function tileHash(tx: number, ty: number, seed = 0): number {
+  let h = (tx * 374761393 + ty * 668265263 + seed * 1442695041) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** 会发光的特殊地形（地表光晕 + 配色 / 脉动参数） */
+const TERRAIN_GLOW: Partial<
+  Record<
+    string,
+    { color: number; radius: number; alpha: number; speed: number }
+  >
+> = {
+  // 仅单格符文保留地面光晕；岩浆/沼泽/冰面已由连续混合层着色，不再按格叠圆斑（否则呈「波点」网格）
+  rune: { color: 0xf4ce62, radius: 0.95, alpha: 0.5, speed: 2.6 },
+};
+
 /* ------------------------------------------------------------------ */
 /* 实体类型（对象池槽位）                                               */
 /* ------------------------------------------------------------------ */
 
 interface EnemyEntity {
   active: boolean;
+  /** 每次激活自增：用于 AOE 快照识别对象池槽位是否已被复用 */
+  activationId: number;
   def: EnemyDef;
   x: number;
   y: number;
@@ -144,9 +577,203 @@ interface EnemyEntity {
   hitFlash: number;
   slowTimer: number;
   slowMul: number;
-  /** 持续伤害剩余时间与每秒伤害 */
+  /** 持续伤害剩余时间与每秒伤害（dotSlots 汇总缓存：多实例叠加，含同来源叠层） */
   dotTimer: number;
   dotDps: number;
+  dotSlots: DotSourceSlot[];
+  dotSummary: DotSlotSummary;
+  /** DoT 余烬粒子发射节流 */
+  dotFxTimer: number;
+  /** DoT / 易伤死亡传染半径与完整持续时间 */
+  dotSpreadRadius: number;
+  dotSpreadDur: number;
+  /** 毒蛇钉刺传播层数（初始命中为 0，最多传播到第 2 层） */
+  dotSpreadDepth: number;
+  /** 冻结剩余秒数（期间无法移动/攻击） */
+  freezeTimer: number;
+  /** 易伤（暗言）：剩余秒数与增伤比例 */
+  vulnTimer: number;
+  vulnAmp: number;
+  vulnSpreadDur: number;
+  /** 移动流血：剩余秒数、每格伤害、粒子节流 */
+  moveBleedTimer: number;
+  moveBleedPerUnit: number;
+  moveBleedFxTimer: number;
+  /** 精英标记与词缀 */
+  elite: boolean;
+  affix: EliteAffix | null;
+  /** 序列帧行走动画计时 */
+  animTimer: number;
+  animFrame: number;
+  facing: UnitFacingState;
+  /** 冲锋蛮兵状态机与计时 */
+  phase: ChargerPhase;
+  aiTimer: number;
+  aiCd: number;
+  aiDirX: number;
+  aiDirY: number;
+  /** 远程怪射击冷却 */
+  shotCd: number;
+  /** 限时存活秒数（>0 倒计时，0 表示常驻） */
+  lifeTimer: number;
+  treasure: boolean;
+  miniBoss: boolean;
+  /** 所属藏宝点守卫标记（空字符串表示普通怪） */
+  landmarkId: string;
+  /** 被治疗锁定剩余秒数（防重叠治疗） */
+  healLock: number;
+  /** 死灵召唤物标记：不掉经验金币、不续连杀、不触发尸爆 */
+  summoned: boolean;
+  /** 召唤者 activationId（非召唤物为 0） */
+  summonerId: number;
+  /** 大关 Boss 类型（空/未定义表示普通怪） */
+  bossKind?: BossKindId;
+  /** 大关 Boss 技能循环状态 */
+  bossBrain?: BossBrain | null;
+  sprite: Phaser.GameObjects.Image | null;
+}
+
+/** 敌方投射物（萨满暗影弹 / 霜星母弹 / 冰晶子晶，对象池） */
+interface EnemyShotEntity {
+  active: boolean;
+  kind: EnemyShotKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  radius: number;
+  damage: number;
+  color: number;
+  /** 母弹到期或撞墙裂变时的子晶单颗伤害 */
+  burstDamage: number;
+  slowPct: number;
+  slowDuration: number;
+  /** 钩索命中后的拉拽距离（仅 hook 使用） */
+  pullDistance: number;
+  sprite: Phaser.GameObjects.Image | null;
+}
+
+/** 敌方地面危险区（缚网减速区 / 腐尸投手毒池，纯数据 + 共享 enemyBars Graphics 重绘） */
+interface EnemyHazardEntity {
+  active: boolean;
+  kind: EnemyHazardKind;
+  x: number;
+  y: number;
+  radius: number;
+  delay: number;
+  maxDelay: number;
+  life: number;
+  maxLife: number;
+  slowPct: number;
+  slowDuration: number;
+  /** 毒池落地瞬间的范围伤害 */
+  damage: number;
+  /** 毒池每跳伤害与跳伤间隔 */
+  tickDamage: number;
+  tickEvery: number;
+  tickTimer: number;
+}
+
+interface FrostBurstSlot {
+  x: number;
+  y: number;
+  baseVx: number;
+  baseVy: number;
+  damage: number;
+  slowPct: number;
+  slowDuration: number;
+}
+
+interface MedicCandidateSlot {
+  entity: EnemyEntity | null;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  role?: string;
+  miniBoss: boolean;
+  treasure: boolean;
+  summoned: boolean;
+  healLock: number;
+}
+
+/** 精英「爆裂」死亡后的延迟爆炸（对象池） */
+interface BlastEntity {
+  active: boolean;
+  x: number;
+  y: number;
+  /** 引爆倒计时（秒） */
+  timer: number;
+  fuse?: number;
+  color?: number;
+  radius: number;
+  damage: number;
+  sprite: Phaser.GameObjects.Image | null;
+}
+
+/** 激活一只敌人所需的数值（普通刷怪 / 分裂子怪共用） */
+interface EnemyActivateOpts {
+  maxHp: number;
+  damage: number;
+  speed: number;
+  radius: number;
+  xp: number;
+  elite: boolean;
+  affix: EliteAffix | null;
+  scale: number;
+  treasure?: boolean;
+  miniBoss?: boolean;
+  lifeTime?: number;
+  landmarkId?: string;
+  bossKind?: BossKindId;
+}
+
+/** placeEnemy 的可选强制参数（普通刷怪不传） */
+interface PlaceEnemyOverrides {
+  forceAffix?: EliteAffix;
+  forceNoElite?: boolean;
+  treasure?: boolean;
+  miniBoss?: boolean;
+  lifeTime?: number;
+  landmarkId?: string;
+  bossKind?: BossKindId;
+  bossSpec?: BossSpecShape;
+}
+
+interface ChestEntity {
+  active: boolean;
+  tier: ChestTier;
+  x: number;
+  y: number;
+  age: number;
+  sprite: Phaser.GameObjects.Image | null;
+  glow: Phaser.GameObjects.Image | null;
+}
+
+/** 刷怪预警标记：先在地面显示收缩红环，计时结束后再落怪 */
+interface SpawnMark {
+  active: boolean;
+  x: number;
+  y: number;
+  kind: EnemyKindId;
+  t: number;
+  dur: number;
+  sprite: Phaser.GameObjects.Image | null;
+}
+
+/** 特殊地形地表光晕（对象池） */
+interface TerrainGlow {
+  active: boolean;
+  kind: TileKind;
+  sx: number;
+  sy: number;
+  color: number;
+  phase: number;
+  speed: number;
+  baseAlpha: number;
+  scaleX: number;
+  scaleY: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -164,11 +791,86 @@ interface BulletEntity {
   critBonus: number;
   gainFocus: boolean;
   trailTimer: number;
-  slow: number;
+  slowPct: number;
   slowDur: number;
   dotDps: number;
   dotDur: number;
+  /** DoT 死亡传染半径（毒蛇钉刺 / 暗言） */
+  dotSpreadRadius: number;
+  visual: BulletVisual;
+  /** 剩余弹射次数（不含本次命中） */
+  bouncesLeft: number;
+  /** 溅射对非主目标伤害倍率 */
+  splashDamageMul: number;
+  /** 自带弹射每跳伤害倍率 */
+  bounceDamageMul: number;
+  /** 上次弹射来源的敌人激活序号，避免刚弹开立刻重复命中同一目标 */
+  lastHitId: number;
+  /** 穿透弹额外可穿透敌人数（仅非爆炸弹使用） */
+  pierceLeft: number;
+  /** 已命中敌人激活序号固定记录（防穿透弹连续帧重复命中同一只怪） */
+  hitIds: Int32Array;
+  hitCount: number;
+  /** 弹体自转角速度（弧度/秒，战锤/盾类） */
+  spin: number;
+  /** 专属视觉母题与命中特效风格 */
+  motif: string;
+  impactStyle: string;
+  sourceTag?: string;
   sprite: Phaser.GameObjects.Image | null;
+}
+
+interface OrbitCastEntity {
+  active: boolean;
+  elapsed: number;
+  lastTickElapsed: number;
+  duration: number;
+  timeLeft: number;
+  radius: number;
+  count: number;
+  angularSpeed: number;
+  phaseOffset: number;
+  tickTimer: number;
+  tickInterval: number;
+  trailTimer: number;
+  damage: number;
+  critBonus: number;
+  slowPct: number;
+  slowDur: number;
+  color: number;
+  orbitBody: SkillOrbitBody;
+  sourceTag: string;
+  damageOpts: { sourceTag: string };
+  bladeX: Float32Array;
+  bladeY: Float32Array;
+  sprites: Array<Phaser.GameObjects.Image | null>;
+}
+
+interface ShadowWhipSlot {
+  active: boolean;
+  skillId: string;
+  elapsed: number;
+  duration: number;
+  ticksFired: number;
+  maxTicks: number;
+  tickInterval: number;
+  range: number;
+  damage: number;
+  critBonus: number;
+  color: number;
+  width: number;
+  lastX: number;
+  lastY: number;
+  damageOpts: { sourceTag: string };
+}
+
+interface ChainBoltSlot {
+  active: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  t: number;
 }
 
 interface CoinEntity {
@@ -180,6 +882,12 @@ interface CoinEntity {
   value: number;
   age: number;
   magnet: boolean;
+  /** 磁吸宝珠：落地后自动飞向玩家，拾取时吸起全屏金币 */
+  orb: boolean;
+  /** 治疗宝珠：拾取回复最大生命百分比，磁吸规则同普通金币 */
+  healOrb: boolean;
+  frenzyOrb?: boolean;
+  stormOrb?: boolean;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -193,10 +901,15 @@ interface ZoneEntity {
   tickInterval: number;
   damage: number;
   color: number;
-  slow: number;
-  slowMul: number;
+  /** 减速比例（如 0.4 = 减速 40%）与本次附带的减速持续时间 */
+  slowPct: number;
+  slowDuration: number;
+  /** 站在区域内的玩家每秒回复最大生命比例（圣光池） */
+  healPctPerSec: number;
+  sourceTag?: string;
   ring: Phaser.GameObjects.Image | null;
   fill: Phaser.GameObjects.Image | null;
+  decal: Phaser.GameObjects.Image | null;
 }
 
 interface RingEntity {
@@ -266,9 +979,65 @@ export class GameScene extends Phaser.Scene {
   private flow!: FlowField;
   private ui!: Ui;
   private playerSprite!: Phaser.GameObjects.Image;
+  private playerGlow!: Phaser.GameObjects.Image;
+  private enemyBars!: Phaser.GameObjects.Graphics;
   private keys!: Keys;
   private pf!: ParticleFx;
+  private audio!: GameAudio;
+  private art!: ArtStyleSpec;
+  private fxSprites!: SpriteFxPools;
+  private skillFx!: SkillSignatureFx;
+  private impactVfx!: SkillImpactVfx;
+  private readonly orbitCasts: OrbitCastEntity[] = [];
+  private readonly shadowWhips: ShadowWhipSlot[] = [];
+  private readonly callOffsetScratch = { x: 0, y: 0 };
+  private readonly bulletWallScratch = { x: 0, y: 0 };
+  private readonly shotWallScratch = { x: 0, y: 0 };
+  private readonly canTargetLineOfSight = (e: EnemyEntity): boolean =>
+    hasProjectileLineOfSight(this.map, this.player.x, this.player.y, e.x, e.y);
+  private dressing!: WorldDressingPool;
+  private playerAttackTimer = 0;
+  private playerAttackDur = 0.32;
+  private decoySprite: Phaser.GameObjects.Image | null = null;
+  private ambientMoteTimer = 0;
+  private statusRings: Phaser.GameObjects.Graphics | null = null;
+  private readonly statusColorCache = new Map<string, number>();
+  private groundOriginX = 0;
+  private groundOriginY = 0;
+  private readonly playerFacing: UnitFacingState = {
+    back: false,
+    flip: false,
+  };
+  private showcaseClass: ClassId = "warrior";
+  private showcaseColor = 0xe8c060;
+  private showcaseTime = 0;
+  private showcaseMoteTimer = 0;
+  private showcaseMoteIndex = 0;
+  private showcasePlaceTimer = 0;
+  private stageProjX = 0;
+  private stageProjY = 0;
+  private showcaseRing: Phaser.GameObjects.Image | null = null;
+  private readonly showcaseTorches: Phaser.GameObjects.Image[] = [];
+  private readonly showcaseGlows: Phaser.GameObjects.Image[] = [];
+  private groundPool!: GroundChunkPool;
+  private propPool!: MapPropPool;
+  private structures!: StructurePool;
+  private mapSelection: MapSelectionId = "wilds-infinite";
+  private seedInput = "";
+  private minimapTimer = 0;
   private auraTimer = 0;
+  /** 音乐强度刷新节流计时 */
+  private musicTimer = 0;
+  /** URL ?seed= 指定的固定种子；未指定时每局生成新种子 */
+  private fixedSeed: number | null = null;
+  /** 敌人池槽位激活序号（单调递增，防槽位复用被旧快照重复处理） */
+  private enemyActivationSeq = 0;
+  /** 顿帧剩余时间（秒）：冻结模拟但渲染继续 */
+  private hitStop = 0;
+  /** 玩家序列帧动画状态 */
+  private animTimer = 0;
+  private animFrame = 0;
+  private animMoving = false;
 
   private run: RunState | null = null;
   private mode: Mode = "start";
@@ -276,13 +1045,11 @@ export class GameScene extends Phaser.Scene {
   private facing: Vec2 = { x: 0.7, y: 0.7 };
   private dashDir: Vec2 = { x: 0.7, y: 0.7 };
   private dashTimer = 0;
-  private attackTimer = 0;
   private spawnTimer = 0;
   private terrainTimer = 0;
   private flowTimer = 0;
   private lastFlowTx = -1;
   private lastFlowTy = -1;
-  private priestResTimer = 0;
   private hudTimer = 0;
   private offeredCards: CardDef[] = [];
   private readonly tmpDir: Vec2 = { x: 0, y: 0 };
@@ -297,43 +1064,235 @@ export class GameScene extends Phaser.Scene {
   private rings: RingEntity[] = [];
   private bursts: BurstEntity[] = [];
   private texts: FloatText[] = [];
+  private spawnMarks: SpawnMark[] = [];
+  private terrainGlows: TerrainGlow[] = [];
+  private terrainGlowKey = "";
+  private blasts: BlastEntity[] = [];
+  private readonly chainBolts: ChainBoltSlot[] = [];
+  private chainBoltCursor = 0;
+  private corpseChainDepth = 0;
+  private readonly chainExclude: number[] = [];
+  private enemyShots: EnemyShotEntity[] = [];
+  private enemyHazards: EnemyHazardEntity[] = [];
+  private readonly timedAiOut: TimedAiResult = {
+    phase: "chase",
+    timer: 0,
+    cooldown: 0,
+    fire: false,
+  };
+  private readonly bomberAiOut: BomberAiResult = {
+    phase: "chase",
+    timer: 0,
+    detonate: false,
+  };
+  private readonly castPointScratch = { x: 0, y: 0 };
+  private readonly radialShotScratch = { x: 0, y: 0 };
+  private readonly orbitDirScratch = { x: 0, y: 0 };
+  private readonly hookPullScratch = { x: 0, y: 0 };
+  private readonly hazardPulseOut = { fire: false, timer: 0 };
+  private readonly summonPointsScratch = Array.from(
+    { length: MAX_SUMMON_POINTS },
+    () => ({ x: 0, y: 0 }),
+  );
+  private readonly isCastPointBlocked = (x: number, y: number): boolean =>
+    isBlockedAt(this.map, x, y, 0.2);
+  private readonly isSummonPointBlocked = (x: number, y: number): boolean =>
+    !inPlayableBounds(this.map, x, y, 1.2) || isBlockedAt(this.map, x, y, 0.32);
+  private readonly pickEnemyOptsScratch: {
+    theme: GameMap["theme"];
+    activeCounts: Partial<Record<EnemyKindId, number>>;
+  } = { theme: "dungeon", activeCounts: {} };
+  private readonly frostBurstQueue: FrostBurstSlot[] = Array.from(
+    { length: FROST_BURST_QUEUE_MAX },
+    () => ({
+      x: 0,
+      y: 0,
+      baseVx: 0,
+      baseVy: 1,
+      damage: 0,
+      slowPct: 0,
+      slowDuration: 0,
+    }),
+  );
+  private frostBurstCount = 0;
+  private readonly medicCandidatePool: MedicCandidateSlot[] = Array.from(
+    { length: MEDIC_CANDIDATE_CAP },
+    () => ({
+      entity: null,
+      x: 0,
+      y: 0,
+      hp: 0,
+      maxHp: 1,
+      role: "",
+      miniBoss: false,
+      treasure: false,
+      summoned: false,
+      healLock: 0,
+    }),
+  );
+  private readonly medicCandidatesActive: MedicCandidateSlot[] = [];
+  private readonly medicTargetsScratch: MedicCandidateSlot[] = [];
+  private miniBossTimer = MINI_BOSS_FIRST_TIME;
+  private miniBossSpawned = 0;
+  private chests: ChestEntity[] = [];
+  private meta: MetaSave = createDefaultMeta();
+  private bossTimer = BOSS_FIRST_TIME;
+  private bossSpawnIndex = 0;
+  private readonly bossActionBuf = createBossActionBuffer(MAX_BOSS_ACTIONS);
+  private readonly bossStepCtx = {
+    x: 0,
+    y: 0,
+    targetX: 0,
+    targetY: 0,
+    damage: 0,
+  };
+  private damageTag = "skill";
+  private readonly dotSpreadScratch: DotSpreadSource = {
+    key: "",
+    dps: 0,
+    dur: 0,
+    radius: 0,
+    depth: 0,
+    vulnAmp: 0,
+    vulnDur: 0,
+  };
+  private inChestChoice = false;
+  private pendingChestOffers = new Map<string, ChestOffer>();
+  private chestChoiceLabels: Record<string, string> = {};
+  private eventTimer = EVENT_FIRST_TIME;
+  private lastEventKind: EventWaveKind | null = null;
+  private terrainEvent: TerrainEventState = createTerrainEventState();
+  private terrainEventFxTimer = 0;
+  private bannerTimer = 0;
+  private nearbyLandmarks: LandmarkInfo[] = [];
+  private landmarkScanTimer = 0;
+  private springFxTimer = 0;
+  private readonly springInsideNow = new Set<string>();
+  private readonly landmarkSlots: Array<{
+    ring: Phaser.GameObjects.Image | null;
+    fill: Phaser.GameObjects.Image | null;
+  }> = Array.from({ length: MAX_LANDMARK_RINGS }, () => ({
+    ring: null,
+    fill: null,
+  }));
 
   constructor() {
     super(GameScene.KEY);
   }
 
   create(): void {
-    this.map = parseMap(rawMap as unknown as RawMap);
-    setupView(this.map);
-    this.flow = new FlowField(this.map);
+    const params = new URLSearchParams(window.location.search);
+    this.fixedSeed = parseRunSeedParam(params.get("seed"));
+    this.mapSelection =
+      parseMapSelectionParam(params.get("map")) ?? "wilds-infinite";
+    this.map = buildMapForSelection(
+      this.mapSelection,
+      this.fixedSeed ?? randomRunSeed(),
+    );
+    this.flow = new FlowField();
+    this.art = parseArtStyle(window.location.search);
+    document.body.classList.toggle("art-v2", this.art.isV2);
+    this.fxSprites = new SpriteFxPools(this, toScreen, this.art);
+    this.groundPool = new GroundChunkPool(this, this.art);
+    this.groundPool.setMap(this.map);
+    this.propPool = new MapPropPool(this, this.art);
+    this.propPool.setMap(this.map);
+    this.structures = new StructurePool(this, this.art);
+    this.structures.setMap(this.map);
+    this.dressing = new WorldDressingPool(this, toScreen, this.art);
+    this.dressing.setMap(this.map);
+    this.player.x = this.map.spawn.x;
+    this.player.y = this.map.spawn.y;
     this.buildPools();
-    this.bakeGround();
-    this.buildProps();
-    this.pf = new ParticleFx(this, toScreen);
+    this.propPool.refresh(this.player.x, this.player.y, true);
+    this.structures.refresh(this.player.x, this.player.y, true);
+    this.pf = new ParticleFx(this, toScreen, this.art.isV2);
+    this.skillFx = new SkillSignatureFx(
+      this,
+      toScreen,
+      this.art,
+      this.pf,
+      (slot) => this.handleStrikeImpact(slot),
+    );
+    this.audio = new GameAudio();
 
     const uiRoot = document.getElementById("ui");
     if (!uiRoot) throw new Error("找不到 #ui 容器");
     this.ui = new Ui(uiRoot, {
-      onStart: (classId) => this.startRun(classId),
+      onStart: (classId, mapId, seedInput) =>
+        this.startRun(classId, mapId, seedInput),
       onPickCard: (cardId) => this.onPickCard(cardId),
+      onReroll: () => this.onReroll(),
+      onCastSkill: (slotIndex) => this.tryCastSkillSlot(slotIndex),
       onUlt: () => this.tryUlt(),
       onDash: () => this.tryDash(),
       onPauseToggle: () => this.togglePause(),
       onResume: () => this.setPaused(false),
-      onRestartSame: () => this.startRun(this.run?.classDef.id ?? "warrior"),
+      onRestartSame: () =>
+        this.startRun(
+          this.run?.classDef.id ?? "warrior",
+          this.mapSelection,
+          this.seedInput,
+        ),
       onBackToStart: () => this.backToStart(),
-    });
 
+      onToggleAudio: () => this.toggleAudio(),
+      onBossClearChoice: (continueEndless) =>
+        this.onBossClearChoice(continueEndless),
+      onClassPreview: (classId) => this.onClassPreview(classId),
+    });
+    this.ui.setAudioMuted(this.audio.muted);
+    this.meta = loadMetaSave();
+    this.ui.updateMetaSummary(formatMetaSummary(this.meta));
+
+    this.playerGlow = this.add
+      .image(0, 0, "fx-burst")
+      .setOrigin(0.5, 0.5)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0)
+      .setVisible(false);
     this.playerSprite = this.add
       .image(0, 0, "hero-warrior")
-      .setOrigin(0.5, UNIT_ORIGIN_Y)
+      .setOrigin(0.5, this.art.unitOriginY)
+      .setScale(unitDisplayScale(this.art, "hero-warrior"))
       .setVisible(false);
+    this.impactVfx = new SkillImpactVfx({
+      art: this.art,
+      skillFx: this.skillFx,
+      fxSprites: this.fxSprites,
+      pf: this.pf,
+      enemies: this.enemies,
+      player: this.player,
+      playerSprite: this.playerSprite,
+      spawnRing: (x, y, color, radius, dur, alpha) =>
+        this.spawnRing(x, y, color, radius, dur, alpha),
+      spawnBurst: (x, y, color, fromRadius, radius, dur, alpha) =>
+        this.spawnBurst(x, y, color, fromRadius, radius, dur, alpha),
+      shake: (duration, intensity) =>
+        this.cameras.main.shake(duration, intensity),
+      requestHitStop: (seconds) => {
+        this.hitStop = Math.max(this.hitStop, seconds);
+      },
+    });
+    this.enemyBars = this.add.graphics().setDepth(2600);
+    this.statusRings = this.add.graphics().setDepth(-445);
+    const gp0 = toScreen(0, 0, 0);
+    this.groundOriginX = gp0.x;
+    this.groundOriginY = gp0.y;
 
     const cam = this.cameras.main;
-    cam.setBounds(0, 0, GROUND_W, GROUND_H);
-    cam.setBackgroundColor("#0a0a0f");
+    applyCameraForMap(cam, this.map);
     cam.startFollow(this.playerSprite, true, 0.12, 0.12);
     this.updateZoom();
+    const grade = colorGradeForFx(this.art.fxLow);
+    if (this.art.isV2 && grade) {
+      cam.postFX.addBloom(0xffffff, 1, 1, 0.85, 0.32, 4);
+      cam.postFX
+        .addColorMatrix()
+        .brightness(grade.brightness)
+        .saturate(grade.saturation, true)
+        .contrast(grade.contrast, true);
+    }
 
     this.scale.on("resize", this.updateZoom, this);
 
@@ -343,8 +1302,14 @@ export class GameScene extends Phaser.Scene {
     kb.on("keydown", this.onKeyDown, this);
 
     document.addEventListener("visibilitychange", () => {
+      this.audio.setBackground(document.hidden);
       if (document.hidden && this.mode === "playing") this.setPaused(true);
     });
+
+    // 首次用户手势（点击 / 按键）解锁 WebAudio；在开始页则自动进入标题曲
+    const unlockAudio = (): void => this.audio.unlock();
+    document.addEventListener("pointerdown", unlockAudio, { passive: true });
+    window.addEventListener("keydown", unlockAudio);
 
     this.input.on("pointerdown", this.onPointerDown, this);
     this.input.on("pointermove", this.onPointerMove, this);
@@ -354,6 +1319,8 @@ export class GameScene extends Phaser.Scene {
 
     const spawnScreen = toScreen(this.map.spawn.x, this.map.spawn.y);
     this.cameras.main.centerOn(spawnScreen.x, spawnScreen.y);
+    this.updateMapStreaming(true);
+    this.setupStartShowcase("warrior");
   }
 
   /* ------------------------------------------------------------------ */
@@ -371,6 +1338,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < MAX_ENEMIES; i++) {
       this.enemies.push({
         active: false,
+        activationId: 0,
         def: getEnemy("slime"),
         x: 0,
         y: 0,
@@ -386,6 +1354,37 @@ export class GameScene extends Phaser.Scene {
         slowMul: 1,
         dotTimer: 0,
         dotDps: 0,
+        dotSlots: createDotSourceSlots(),
+        dotSummary: { dps: 0, timeLeft: 0, spreadRadius: 0 },
+        dotFxTimer: 0,
+        dotSpreadRadius: 0,
+        dotSpreadDur: 0,
+        dotSpreadDepth: 0,
+        freezeTimer: 0,
+        vulnTimer: 0,
+        vulnAmp: 0,
+        vulnSpreadDur: 0,
+        moveBleedTimer: 0,
+        moveBleedPerUnit: 0,
+        moveBleedFxTimer: 0,
+        elite: false,
+        affix: null,
+        animTimer: 0,
+        animFrame: 0,
+        facing: { back: false, flip: false },
+        phase: "chase",
+        aiTimer: 0,
+        aiCd: 0,
+        aiDirX: 0,
+        aiDirY: 0,
+        shotCd: 1.2,
+        lifeTimer: 0,
+        treasure: false,
+        miniBoss: false,
+        landmarkId: "",
+        healLock: 0,
+        summoned: false,
+        summonerId: 0,
         sprite: null,
       });
     }
@@ -404,11 +1403,52 @@ export class GameScene extends Phaser.Scene {
         critBonus: 0,
         gainFocus: false,
         trailTimer: 0,
-        slow: 0,
+        slowPct: 0,
         slowDur: 0,
         dotDps: 0,
         dotDur: 0,
+        dotSpreadRadius: 0,
+        visual: "orb",
+        bouncesLeft: 0,
+        splashDamageMul: 1,
+        bounceDamageMul: BOUNCE_DAMAGE_MUL,
+        lastHitId: 0,
+        pierceLeft: 0,
+        hitIds: new Int32Array(BULLET_HIT_RECORD_CAPACITY),
+        hitCount: 0,
+        spin: 0,
+        motif: "",
+        impactStyle: "",
         sprite: null,
+      });
+    }
+    for (let i = 0; i < MAX_ORBIT_CASTS; i++) {
+      this.orbitCasts.push({
+        active: false,
+        elapsed: 0,
+        lastTickElapsed: 0,
+        duration: 0,
+        timeLeft: 0,
+        radius: 3,
+        count: 4,
+        angularSpeed: 4,
+        phaseOffset: 0,
+        tickTimer: 0.2,
+        tickInterval: 0.35,
+        trailTimer: 0,
+        damage: 10,
+        critBonus: 0,
+        slowPct: 0,
+        slowDur: 0,
+        color: 0xffffff,
+        orbitBody: "knife",
+        sourceTag: "skill",
+        damageOpts: { sourceTag: "skill" },
+        bladeX: new Float32Array(MAX_ORBIT_BLADES),
+        bladeY: new Float32Array(MAX_ORBIT_BLADES),
+        sprites: new Array<Phaser.GameObjects.Image | null>(
+          MAX_ORBIT_BLADES,
+        ).fill(null),
       });
     }
     for (let i = 0; i < MAX_COINS; i++) {
@@ -421,6 +1461,8 @@ export class GameScene extends Phaser.Scene {
         value: 1,
         age: 0,
         magnet: false,
+        orb: false,
+        healOrb: false,
         sprite: null,
       });
     }
@@ -435,10 +1477,12 @@ export class GameScene extends Phaser.Scene {
         tickInterval: 0.5,
         damage: 0,
         color: 0xffffff,
-        slow: 0,
-        slowMul: 1,
+        slowPct: 0,
+        slowDuration: 0.7,
+        healPctPerSec: 0,
         ring: null,
         fill: null,
+        decal: null,
       });
     }
     for (let i = 0; i < MAX_RINGS; i++) {
@@ -481,79 +1525,203 @@ export class GameScene extends Phaser.Scene {
         crit: false,
       });
     }
-  }
-
-  private bakeGround(): void {
-    const rt = this.add
-      .renderTexture(0, 0, GROUND_W, GROUND_H)
-      .setOrigin(0, 0)
-      .setDepth(-1000);
-    const tmp = this.make.image({ key: "tile-floor", add: false });
-    tmp.setOrigin(0.5, 0.5);
-    for (let ty = 0; ty < this.map.h; ty++) {
-      for (let tx = 0; tx < this.map.w; tx++) {
-        const kind = this.map.tiles[ty * this.map.w + tx] as string;
-        const cx = OFF_X + (tx - ty) * ISO_K;
-        const cy = (tx + ty + 1) * 0.5 * ISO_K;
-        tmp.setTexture(`tile-${kind}`);
-        tmp.setPosition(cx, cy);
-        rt.draw(tmp);
-      }
+    for (let i = 0; i < MAX_BLASTS; i++) {
+      this.blasts.push({
+        active: false,
+        x: 0,
+        y: 0,
+        timer: 0,
+        radius: VOLATILE_RADIUS,
+        damage: 0,
+        sprite: null,
+      });
     }
-    tmp.destroy();
-  }
-
-  /** 地图上的石柱用带高度的立牌表现（参与 x+y 深度排序），地砖仍保留烘焙底座 */
-  private buildProps(): void {
-    for (let ty = 0; ty < this.map.h; ty++) {
-      for (let tx = 0; tx < this.map.w; tx++) {
-        if (tileAt(this.map, tx, ty) !== "pillar") continue;
-        const cx = tx + 0.5;
-        const cy = ty + 0.5;
-        const s = toScreen(cx, cy);
-        this.add
-          .image(s.x, s.y, "prop-pillar")
-          .setOrigin(0.5, PROP_PILLAR_ORIGIN_Y)
-          .setDepth(depthOf(cx, cy));
-      }
+    for (let i = 0; i < MAX_SPAWN_MARKS; i++) {
+      this.spawnMarks.push({
+        active: false,
+        x: 0,
+        y: 0,
+        kind: "slime",
+        t: 0,
+        dur: SPAWN_MARK_TIME,
+        sprite: null,
+      });
     }
+    for (let i = 0; i < MAX_TERRAIN_GLOWS; i++) {
+      this.terrainGlows.push({
+        active: false,
+        kind: "floor",
+        sx: 0,
+        sy: 0,
+        color: 0xffffff,
+        phase: 0,
+        speed: 1,
+        baseAlpha: 0.3,
+        scaleX: 0.5,
+        scaleY: 0.25,
+        sprite: null,
+      });
+    }
+    for (let i = 0; i < MAX_SHADOW_WHIPS; i++) {
+      this.shadowWhips.push({
+        active: false,
+        skillId: "shadow-whip",
+        elapsed: 0,
+        duration: 4,
+        ticksFired: 0,
+        maxTicks: 8,
+        tickInterval: 0.5,
+        range: 10,
+        damage: 0,
+        critBonus: 0,
+        color: 0x9333ea,
+        width: 0.5,
+        lastX: 0,
+        lastY: 0,
+        damageOpts: { sourceTag: "shadow-whip" },
+      });
+    }
+    for (let i = 0; i < MAX_CHAIN_BOLTS; i++) {
+      this.chainBolts.push({
+        active: false,
+        x1: 0,
+        y1: 0,
+        x2: 0,
+        y2: 0,
+        t: 0,
+      });
+    }
+    for (let i = 0; i < MAX_ENEMY_SHOTS; i++) {
+      this.enemyShots.push({
+        active: false,
+        kind: "orb",
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        radius: SPITTER_SHOT_RADIUS,
+        damage: 1,
+        color: 0xb47ce8,
+        burstDamage: 0,
+        slowPct: 0,
+        slowDuration: 0,
+        pullDistance: 0,
+        sprite: null,
+      });
+    }
+    for (let i = 0; i < MAX_ENEMY_HAZARDS; i++) {
+      this.enemyHazards.push({
+        active: false,
+        kind: "net",
+        x: 0,
+        y: 0,
+        radius: 1,
+        delay: 0,
+        maxDelay: 1,
+        life: 0,
+        maxLife: 1,
+        slowPct: 0,
+        slowDuration: 0.3,
+        damage: 0,
+        tickDamage: 0,
+        tickEvery: 0.5,
+        tickTimer: 0,
+      });
+    }
+    this.initChestPool();
   }
 
   /* ------------------------------------------------------------------ */
   /* 生命周期                                                             */
   /* ------------------------------------------------------------------ */
 
-  private startRun(classId: ClassId): void {
+  private toggleAudio(): void {
+    const muted = this.audio.toggleMute();
+    this.ui.setAudioMuted(muted);
+  }
+
+  private startRun(
+    classId: ClassId,
+    mapSelection: MapSelectionId = this.mapSelection,
+    seedInput = this.seedInput,
+  ): void {
     this.resetStick();
-    const run = createRun(classId);
+    this.audio.enterRun();
+    const seed =
+      this.fixedSeed ?? parseRunSeedParam(seedInput || null) ?? randomRunSeed();
+    const run = createRun(classId, seed);
     this.run = run;
+    this.mapSelection = mapSelection;
+    this.seedInput = seedInput;
     this.mode = "playing";
+
+    this.map = buildMapForSelection(mapSelection, seed);
+    applyCameraForMap(this.cameras.main, this.map);
+    this.cameras.main.startFollow(this.playerSprite, true, 0.12, 0.12);
+    this.groundPool.setMap(this.map);
+    this.propPool.setMap(this.map);
+    this.structures.setMap(this.map);
+    this.dressing.setMap(this.map);
+    this.minimapTimer = 0;
 
     this.player.x = this.map.spawn.x;
     this.player.y = this.map.spawn.y;
-    this.player.radius = 0.34;
+    this.player.radius = BALANCE.scene.playerRadius;
     this.facing = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     this.dashDir = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     this.dashTimer = 0;
-    this.attackTimer = 0;
     this.spawnTimer = 0; // 首次立即刷怪
     this.terrainTimer = 0;
-    this.priestResTimer = 0;
     this.hudTimer = 0;
     this.flowTimer = 0;
     this.lastFlowTx = -1;
     this.lastFlowTy = -1;
     this.offeredCards = [];
     this.auraTimer = 0;
+    this.hitStop = 0;
+    this.musicTimer = 0;
+    this.animTimer = 0;
+    this.animFrame = 0;
+    this.animMoving = false;
+    this.chainBoltCursor = 0;
+    this.corpseChainDepth = 0;
+    this.miniBossTimer = MINI_BOSS_FIRST_TIME;
+    this.miniBossSpawned = 0;
+    this.bossTimer = BOSS_FIRST_TIME;
+    this.bossSpawnIndex = 0;
+    this.damageTag = "skill";
+    this.inChestChoice = false;
+    this.pendingChestOffers.clear();
+    this.chestChoiceLabels = {};
+    this.eventTimer = EVENT_FIRST_TIME;
+    this.lastEventKind = null;
+    this.terrainEvent = createTerrainEventState();
+    this.terrainEventFxTimer = 0;
+    this.bannerTimer = 0;
 
     this.clearField();
+    this.terrainGlowKey = "";
 
+    const classColor = colorNum(run.classDef.color);
+    this.playerGlow.setTint(classColor).setVisible(true).setAlpha(0.18);
+    this.animTimer = 0;
+    this.animFrame = 0;
+    this.animMoving = false;
+    this.hideShowcaseProps();
+    this.playerAttackTimer = 0;
+    this.playerAttackDur = 0.32;
+    this.playerFacing.back = false;
+    this.playerFacing.flip = false;
     this.playerSprite
-      .setTexture(`hero-${classId}`)
+      .setTexture(unitTextureKey(`hero-${classId}`, false, this.art))
+      .setFrame(0)
+      .setFlipX(false)
       .setVisible(true)
       .setActive(true)
       .setAlpha(1)
-      .setOrigin(0.5, UNIT_ORIGIN_Y);
+      .setOrigin(0.5, this.art.unitOriginY)
+      .setScale(unitDisplayScale(this.art, `hero-${classId}`));
     const ptx = Math.floor(this.player.x);
     const pty = Math.floor(this.player.y);
     if (this.flow.update(this.map, ptx, pty, this.player.x, this.player.y)) {
@@ -567,9 +1735,199 @@ export class GameScene extends Phaser.Scene {
       .setPosition(s.x, s.y)
       .setDepth(depthOf(this.player.x, this.player.y));
     this.cameras.main.centerOn(s.x, s.y);
+    this.propPool.refresh(this.player.x, this.player.y, true);
+    this.updateMapStreaming(true);
 
+    this.refreshTerrainFx();
     this.ui.startGame();
+    this.ui.updateMinimap(
+      this.map,
+      this.player.x,
+      this.player.y,
+      this.run?.landmarks,
+    );
     this.syncHud();
+  }
+
+  /* 开始页动态展示台（v2，纯表现层，不推进任何单局逻辑） */
+
+  private setupStartShowcase(classId: ClassId): void {
+    this.showcaseClass = classId;
+    if (!this.art.isV2 || this.mode !== "start") return;
+    this.cameras.main.stopFollow();
+    this.updateZoom();
+    const clsDef = CLASSES.find((c) => c.id === classId) ?? CLASSES[0];
+    this.showcaseColor = clsDef ? colorNum(clsDef.color) : 0xe8c060;
+
+    const wx = this.map.spawn.x;
+    const wy = this.map.spawn.y;
+    this.player.x = wx;
+    this.player.y = wy;
+    const proj = toScreen(wx, wy, 0);
+    this.stageProjX = proj.x;
+    this.stageProjY = proj.y;
+
+    this.playerSprite
+      .setTexture(unitTextureKey(`hero-${classId}`, false, this.art))
+      .setOrigin(0.5, this.art.unitOriginY)
+      .setScale(unitDisplayScale(this.art, `hero-${classId}`) * 1.5)
+      .setFlipX(false)
+      .setFrame(0)
+      .clearTint()
+      .setAlpha(1)
+      .setPosition(proj.x, proj.y)
+      .setDepth(depthOf(wx, wy))
+      .setVisible(true)
+      .setActive(true);
+
+    if (!this.showcaseRing) {
+      this.showcaseRing = this.add
+        .image(0, 0, "fx-vfx-twirl")
+        .setBlendMode(Phaser.BlendModes.ADD);
+    }
+    const ringScalePx = (1.6 * Math.SQRT2 * 2 * ISO_K) / 256;
+    this.showcaseRing
+      .setTint(this.showcaseColor)
+      .setScale(ringScalePx, ringScalePx * 0.52)
+      .setPosition(proj.x, proj.y)
+      .setDepth(-440)
+      .setAlpha(0.5)
+      .setVisible(true)
+      .setActive(true);
+
+    // 左右对称的两座燃烧火盆（世界坐标对称偏移使屏幕纯水平对称）
+    const offsets: ReadonlyArray<readonly [number, number]> = [
+      [-0.8, 0.8],
+      [0.8, -0.8],
+    ];
+    for (let i = 0; i < 2; i++) {
+      const off = offsets[i] as readonly [number, number];
+      const tx = wx + off[0];
+      const ty = wy + off[1];
+      let spr = this.showcaseTorches[i];
+      if (!spr) {
+        spr = this.add.image(0, 0, "prop-torch");
+        this.showcaseTorches.push(spr);
+      }
+      const ts = toScreen(tx, ty, 0);
+      spr
+        .setOrigin(0.5, 184 / 192)
+        .setScale(this.art.propScale * 1.3)
+        .setPosition(ts.x, ts.y)
+        .setDepth(depthOf(tx, ty))
+        .setAlpha(1)
+        .setVisible(true)
+        .setActive(true);
+
+      let glow = this.showcaseGlows[i];
+      if (!glow) {
+        glow = this.add
+          .image(0, 0, "fx-v2-orb")
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0xff8c32);
+        this.showcaseGlows.push(glow);
+      }
+      glow
+        .setPosition(ts.x, ts.y - 6)
+        .setScale(1.2, 0.62)
+        .setDepth(-450)
+        .setVisible(true)
+        .setActive(true);
+    }
+    this.placeShowcaseCamera();
+    this.showcasePlaceTimer = 0;
+  }
+
+  private placeShowcaseCamera(): void {
+    const cam = this.cameras.main;
+    const viewW = this.scale.width || window.innerWidth;
+    const viewH = this.scale.height || window.innerHeight;
+    const anchor = showcaseScreenAnchor(viewW, viewH);
+    const z = cam.zoom || 1;
+    const center = cameraCenterForScreenPoint(
+      this.stageProjX,
+      this.stageProjY,
+      anchor.x,
+      anchor.y,
+      viewW,
+      viewH,
+      z,
+    );
+    cam.centerOn(center.x, center.y);
+  }
+
+  private hideShowcaseProps(): void {
+    this.showcaseRing?.setVisible(false).setActive(false);
+    for (const t of this.showcaseTorches) t.setVisible(false).setActive(false);
+    for (const g of this.showcaseGlows) g.setVisible(false).setActive(false);
+  }
+
+  private onClassPreview(classId: ClassId): void {
+    if (this.mode !== "start" || !this.art.isV2) return;
+    this.setupStartShowcase(classId);
+    const wx = this.player.x;
+    const wy = this.player.y;
+    switch (classId) {
+      case "warrior":
+        this.fxSprites.spawnTwirl(wx, wy, 1.8, this.showcaseColor);
+        break;
+      case "mage":
+        this.fxSprites.spawnExplosion(wx + 0.8, wy + 0.2, 1.3, 0xff8a3d, 0);
+        break;
+      case "paladin":
+        this.fxSprites.spawnTwirl(wx, wy, 1.6, 0xffd978);
+        this.pf.burst("heal", 0xffe49a, wx, wy, 8, { z: 0.35 });
+        break;
+      case "hunter":
+        this.pf.burst("spark", this.showcaseColor, wx + 0.5, wy - 0.3, 14, {
+          z: 0.4,
+          angle: -45,
+          spread: 40,
+        });
+        break;
+      case "priest":
+        this.pf.burst("heal", 0xffe6a3, wx, wy, 14, { z: 0.35 });
+        break;
+      case "rogue":
+        this.fxSprites.spawnSlash(wx + 0.5, wy - 0.2, -30, 0xc9a8ff, 2.2);
+        break;
+    }
+  }
+
+  private updateStartShowcase(dt: number): void {
+    if (!this.art.isV2 || !this.showcaseRing) return;
+    this.showcaseTime += dt;
+    this.showcasePlaceTimer -= dt;
+    if (this.showcasePlaceTimer <= 0) {
+      this.showcasePlaceTimer = 0.05;
+      this.placeShowcaseCamera();
+    }
+    const frame = Math.floor(this.showcaseTime / 0.16) % this.art.idleFrames;
+    this.playerSprite.setFrame(unitAnimFrameIndex(this.art, false, frame));
+    this.showcaseRing.setRotation(this.showcaseTime * 0.35);
+    for (let i = 0; i < this.showcaseGlows.length; i++) {
+      this.showcaseGlows[i]?.setAlpha(
+        0.28 * torchFlicker(this.showcaseTime, i * 2.3),
+      );
+    }
+    this.fxSprites.update(dt);
+    this.dressing.update(dt, this.showcaseTime);
+
+    this.showcaseMoteTimer += dt;
+    if (this.showcaseMoteTimer >= 0.22) {
+      this.showcaseMoteTimer -= 0.22;
+      this.showcaseMoteIndex++;
+      const ang = this.showcaseMoteIndex * 2.39996;
+      const rad = 0.75 + (this.showcaseMoteIndex % 3) * 0.25;
+      this.pf.burst(
+        "heal",
+        this.showcaseColor,
+        this.player.x + Math.cos(ang) * rad,
+        this.player.y + Math.sin(ang) * rad,
+        1,
+        { z: 0.3 },
+      );
+    }
   }
 
   private backToStart(): void {
@@ -579,14 +1937,31 @@ export class GameScene extends Phaser.Scene {
     this.run = null;
     this.clearField();
     this.playerSprite.setVisible(false);
+    this.audio.enterTitle();
     this.ui.showStart(lastClass);
+    this.setupStartShowcase(lastClass ?? this.showcaseClass);
   }
 
   private clearField(): void {
+    this.clearLandmarkVisuals();
+    this.fxSprites.clear();
+    this.skillFx?.clear();
+    for (const o of this.orbitCasts) {
+      o.active = false;
+      for (const spr of o.sprites) {
+        if (spr) spr.setVisible(false).setActive(false);
+      }
+    }
+    for (const w of this.shadowWhips) {
+      w.active = false;
+    }
+    this.dressing?.clear();
+    this.statusRings?.clear();
     for (const e of this.enemies) {
       e.active = false;
       if (e.sprite) e.sprite.setVisible(false).setActive(false).clearTint();
     }
+    for (const h of this.enemyHazards) h.active = false;
     for (const b of this.bullets) {
       b.active = false;
       if (b.sprite) b.sprite.setVisible(false).setActive(false);
@@ -599,6 +1974,7 @@ export class GameScene extends Phaser.Scene {
       z.active = false;
       if (z.ring) z.ring.setVisible(false).setActive(false);
       if (z.fill) z.fill.setVisible(false).setActive(false);
+      if (z.decal) z.decal.setVisible(false).setActive(false);
     }
     for (const r of this.rings) {
       r.active = false;
@@ -612,6 +1988,37 @@ export class GameScene extends Phaser.Scene {
       t.active = false;
       if (t.obj) t.obj.setVisible(false).setActive(false);
     }
+    for (const m of this.spawnMarks) {
+      m.active = false;
+      if (m.sprite) m.sprite.setVisible(false).setActive(false);
+    }
+    for (const b of this.blasts) {
+      b.active = false;
+      if (b.sprite) b.sprite.setVisible(false).setActive(false);
+    }
+    for (const cb of this.chainBolts) cb.active = false;
+    for (const c of this.chests) {
+      c.active = false;
+      if (c.sprite) c.sprite.setVisible(false).setActive(false);
+      if (c.glow) c.glow.setVisible(false).setActive(false);
+    }
+    this.inChestChoice = false;
+    this.pendingChestOffers.clear();
+    this.chestChoiceLabels = {};
+    this.ui?.updateBossBar(null);
+    this.ui?.hideBossClear();
+    for (const s of this.enemyShots) {
+      s.active = false;
+      if (s.sprite) s.sprite.setVisible(false).setActive(false);
+    }
+    for (const g of this.terrainGlows) {
+      g.active = false;
+      if (g.sprite) g.sprite.setVisible(false).setActive(false);
+    }
+    this.terrainGlowKey = "";
+    this.enemyBars.clear();
+    this.playerGlow.setVisible(false).setAlpha(0);
+    if (this.decoySprite) this.decoySprite.setVisible(false).setActive(false);
   }
 
   /* ------------------------------------------------------------------ */
@@ -619,14 +2026,25 @@ export class GameScene extends Phaser.Scene {
   /* ------------------------------------------------------------------ */
 
   private onKeyDown(ev: KeyboardEvent): void {
-    if (ev.repeat) return;
+    if (ev.repeat || ev.isComposing) return;
+    if (document.activeElement instanceof HTMLInputElement) return;
     const key = ev.key;
     if (key === " " || key === "Spacebar") {
-      this.tryDash();
+      if (this.mode === "playing") {
+        ev.preventDefault();
+        this.tryDash();
+      }
     } else if (key === "q" || key === "Q" || key === "e" || key === "E") {
       this.tryUlt();
+    } else if (/^[1-4]$/.test(key)) {
+      if (this.mode === "playing") {
+        ev.preventDefault();
+        this.tryCastSkillSlot(Number(key));
+      }
     } else if (key === "Escape" || key === "p" || key === "P") {
       this.togglePause();
+    } else if (key === "m" || key === "M") {
+      this.toggleAudio();
     }
   }
 
@@ -698,7 +2116,9 @@ export class GameScene extends Phaser.Scene {
     this.facing = { ...this.dashDir };
     this.dashTimer = DASH_TIME;
     run.dashCooldown = DASH_COOLDOWN * run.modifiers.cooldownMul;
-    run.invuln = Math.max(run.invuln, 0.35);
+    run.invuln = Math.max(run.invuln, DASH_INVULN_DURATION);
+    armPerfectDodge(run);
+    this.audio.sfx.dash();
     this.pf.burst("smoke", FX_COLOR.steel, this.player.x, this.player.y, 5, {
       z: 0.15,
     });
@@ -721,110 +2141,249 @@ export class GameScene extends Phaser.Scene {
     const area = run.modifiers.areaMul;
     run.ultCooldown = def.ultimate.cooldown * run.modifiers.cooldownMul;
     const col = colorNum(def.color);
+    this.audio.sfx.ult();
+    const prevDamageTag = this.damageTag;
+    this.damageTag = "ult";
 
-    switch (def.id) {
-      case "warrior":
-        run.ultTimer = def.ultimate.duration;
-        this.spawnRing(this.player.x, this.player.y, col, 2.6, 0.35, 0.4);
-        this.pf.burst("ember", col, this.player.x, this.player.y, 16, {
-          z: 0.3,
-        });
-        this.pf.burst("shard", FX_COLOR.gold, this.player.x, this.player.y, 6, {
-          z: 0.3,
-        });
-        break;
-      case "hunter":
-        run.ultTimer = def.ultimate.duration;
-        this.spawnRing(this.player.x, this.player.y, col, 2.0, 0.3, 0.4);
-        this.pf.burst("spark", col, this.player.x, this.player.y, 14, {
-          z: 0.35,
-        });
-        this.pf.burst(
-          "ember",
-          FX_COLOR.rage,
-          this.player.x,
-          this.player.y,
-          10,
-          { z: 0.3 },
-        );
-        break;
-      case "rogue":
-        run.ultTimer = def.ultimate.duration;
-        this.spawnRing(this.player.x, this.player.y, col, 2.2, 0.32, 0.4);
-        this.pf.burst("spark", col, this.player.x, this.player.y, 12, {
-          z: 0.35,
-        });
-        this.pf.burst("ember", col, this.player.x, this.player.y, 10, {
-          z: 0.3,
-        });
-        break;
-      case "paladin":
-        run.ultTimer = def.ultimate.duration;
-        this.spawnRing(this.player.x, this.player.y, col, 2.4, 0.35, 0.4);
-        this.pf.burst("heal", col, this.player.x, this.player.y, 14, {
-          z: 0.3,
-        });
-        this.pf.burst("spark", col, this.player.x, this.player.y, 8, {
-          z: 0.35,
-        });
-        break;
-      case "mage": {
-        const target = this.nearestEnemy(
-          this.player.x,
-          this.player.y,
-          11 * area,
-        );
-        const cx = target
-          ? target.x
-          : clamp(this.player.x + this.facing.x * 4, 1, this.map.w - 1);
-        const cy = target
-          ? target.y
-          : clamp(this.player.y + this.facing.y * 4, 1, this.map.h - 1);
-        const tickDamage =
-          16 * run.modifiers.damageMul * run.modifiers.skillDmgMul;
-        this.spawnZone(cx, cy, 4.4 * area, 3, 0.4, tickDamage, col, 0.6, 0.6);
-        this.pf.burst("ice", FX_COLOR.ice, cx, cy, 20, { z: 0.25 });
-        this.pf.burst("ice", FX_COLOR.frost, cx, cy, 10, { z: 0.25 });
-        this.cameras.main.shake(100, 0.005);
-        break;
-      }
-      case "priest": {
-        const radius = 4.4 * area;
-        const roll = rollDamage(
-          45 * run.modifiers.damageMul * run.modifiers.skillDmgMul,
-          run.modifiers,
-          run.rng,
-          0,
-        );
-        for (const e of this.enemies) {
-          if (
-            e.active &&
-            Math.hypot(e.x - this.player.x, e.y - this.player.y) <=
-              radius + e.radius
-          ) {
-            this.damageEnemy(e, roll.amount, roll.crit, true);
-          }
+    try {
+      switch (def.id) {
+        case "warrior":
+          run.ultTimer = def.ultimate.duration;
+          grantUltShield(run, ULT_WARRIOR_SHIELD_PCT, def.ultimate.duration);
+          this.resolveEnemyTargets(
+            (e) =>
+              Math.hypot(e.x - this.player.x, e.y - this.player.y) <=
+              ULT_WARRIOR_SLOW_RADIUS * area + e.radius,
+            (e) =>
+              this.applySlow(
+                e,
+                ULT_WARRIOR_SLOW_PCT,
+                ULT_WARRIOR_SLOW_DURATION,
+              ),
+          );
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            2.2,
+            "shield",
+            col,
+            def.ultimate.duration,
+            { alpha: 0.85, followPlayer: true },
+          );
+          this.spawnRing(
+            this.player.x,
+            this.player.y,
+            col,
+            ULT_WARRIOR_SLOW_RADIUS * area,
+            0.4,
+            0.5,
+          );
+          this.pf.burst("ice", FX_COLOR.ice, this.player.x, this.player.y, 14, {
+            z: 0.25,
+          });
+          this.pf.burst("ember", col, this.player.x, this.player.y, 16, {
+            z: 0.3,
+          });
+          this.pf.burst(
+            "shard",
+            FX_COLOR.gold,
+            this.player.x,
+            this.player.y,
+            6,
+            {
+              z: 0.3,
+            },
+          );
+          break;
+        case "hunter":
+          run.ultTimer = def.ultimate.duration;
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            2.0,
+            "crosshair",
+            0xd8f26d,
+            def.ultimate.duration,
+            { alpha: 0.85, followPlayer: true },
+          );
+          this.spawnRing(this.player.x, this.player.y, col, 2.0, 0.3, 0.4);
+          this.pf.burst("spark", col, this.player.x, this.player.y, 14, {
+            z: 0.35,
+          });
+          this.pf.burst(
+            "ember",
+            FX_COLOR.rage,
+            this.player.x,
+            this.player.y,
+            10,
+            { z: 0.3 },
+          );
+          break;
+        case "rogue":
+          run.ultTimer = def.ultimate.duration;
+          run.ultPulseTimer = ROGUE_BLADE_STORM_FIRST_TICK_DELAY;
+          if (run.stealthTimer > 0) run.stealthTimer = 0;
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            ROGUE_BLADE_STORM_RADIUS * area,
+            "slash",
+            col,
+            def.ultimate.duration,
+            { alpha: 0.85, followPlayer: true },
+          );
+          this.fxSprites.spawnTwirl(
+            this.player.x,
+            this.player.y,
+            ROGUE_BLADE_STORM_RADIUS * area,
+            col,
+          );
+          this.spawnRing(
+            this.player.x,
+            this.player.y,
+            col,
+            ROGUE_BLADE_STORM_RADIUS * area,
+            0.32,
+            0.4,
+          );
+          this.pf.burst("spark", col, this.player.x, this.player.y, 12, {
+            z: 0.35,
+          });
+          this.pf.burst("ember", col, this.player.x, this.player.y, 10, {
+            z: 0.3,
+          });
+          break;
+        case "paladin":
+          run.ultTimer = def.ultimate.duration;
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            2.5,
+            "holy-seal",
+            col,
+            def.ultimate.duration,
+            { alpha: 0.9, followPlayer: true },
+          );
+          this.skillFx.spawnVerticalPillar(
+            this.player.x,
+            this.player.y,
+            1.4,
+            12,
+            col,
+            0.7,
+            "holy",
+          );
+          this.spawnRing(this.player.x, this.player.y, col, 2.4, 0.35, 0.4);
+          this.pf.burst("heal", col, this.player.x, this.player.y, 14, {
+            z: 0.3,
+          });
+          this.pf.burst("spark", col, this.player.x, this.player.y, 8, {
+            z: 0.35,
+          });
+          break;
+        case "mage": {
+          const target = this.nearestEnemy(
+            this.player.x,
+            this.player.y,
+            11 * area,
+          );
+          const cx = target
+            ? target.x
+            : clampMapX(this.map, this.player.x + this.facing.x * 4, 1);
+          const cy = target
+            ? target.y
+            : clampMapY(this.map, this.player.y + this.facing.y * 4, 1);
+          const tickDamage = ultMageTickDamage(run);
+          this.spawnZone(
+            cx,
+            cy,
+            ULT_MAGE_RADIUS * area,
+            def.ultimate.duration,
+            ULT_MAGE_TICK_INTERVAL,
+            tickDamage,
+            col,
+            ULT_MAGE_SLOW_PCT,
+            ULT_MAGE_SLOW_DURATION,
+            skillSigilTextureKey("snowflake"),
+          );
+          this.skillFx.spawnVerticalPillar(
+            cx,
+            cy,
+            2.2,
+            10,
+            0x9fe4ff,
+            0.5,
+            "arcane",
+          );
+          this.pf.burst("ice", FX_COLOR.ice, cx, cy, 20, { z: 0.25 });
+          this.pf.burst("ice", FX_COLOR.frost, cx, cy, 10, { z: 0.25 });
+          this.cameras.main.shake(100, 0.005);
+          break;
         }
-        heal(run, run.maxHp * 0.3);
-        this.spawnRing(this.player.x, this.player.y, col, radius, 0.35, 0.85);
-        this.spawnBurst(
-          this.player.x,
-          this.player.y,
-          col,
-          0.5,
-          radius,
-          0.32,
-          0.85,
-        );
-        this.pf.burst("heal", FX_COLOR.holy, this.player.x, this.player.y, 16, {
-          z: 0.3,
-        });
-        this.pf.burst("spark", col, this.player.x, this.player.y, 14, {
-          z: 0.35,
-        });
-        this.cameras.main.shake(80, 0.004);
-        break;
+        case "priest": {
+          const radius = ULT_PRIEST_PLAGUE_RADIUS * area;
+          const dotDps = ultPriestPlagueDps(run);
+          const impactDamage = ultPriestPlagueImpactDamage(run);
+          const ultOpts = { sourceTag: "ult" };
+          this.resolveEnemyTargets(
+            (e) =>
+              Math.hypot(e.x - this.player.x, e.y - this.player.y) <=
+              radius + e.radius,
+            (e) => {
+              const activationId = e.activationId;
+              if (impactDamage > 0) {
+                const r = this.rollPlayerDamage(
+                  impactDamage,
+                  ultCritBonus(run),
+                );
+                this.damageEnemy(e, r.amount, r.crit, true, ultOpts);
+                if (!isSameActiveTarget(e, activationId)) return;
+              }
+              this.applyDot(
+                e,
+                dotDps,
+                ULT_PRIEST_PLAGUE_DOT_DURATION,
+                0,
+                0,
+                0,
+                0,
+                "ult-plague",
+                true,
+                ULT_PRIEST_PLAGUE_LIFESTEAL_PCT,
+              );
+            },
+          );
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            radius,
+            "venom",
+            col,
+            0.9,
+            { alpha: 0.95 },
+          );
+          this.spawnRing(this.player.x, this.player.y, col, radius, 0.4, 0.85);
+          this.spawnBurst(
+            this.player.x,
+            this.player.y,
+            col,
+            0.5,
+            radius,
+            0.35,
+            0.85,
+          );
+          this.pf.burst("smoke", col, this.player.x, this.player.y, 24, {
+            z: 0.35,
+          });
+          this.pf.burst("shard", col, this.player.x, this.player.y, 16, {
+            z: 0.35,
+          });
+          this.cameras.main.shake(80, 0.004);
+          break;
+        }
       }
+    } finally {
+      this.damageTag = prevDamageTag;
     }
     this.syncHud();
   }
@@ -839,10 +2398,12 @@ export class GameScene extends Phaser.Scene {
       if (this.mode !== "playing") return;
       this.mode = "paused";
       this.resetStick();
+      this.audio.setMode("paused");
       this.ui.showPause(true);
     } else {
       if (this.mode !== "paused") return;
       this.mode = "playing";
+      this.audio.setMode("playing");
       this.ui.showPause(false);
       this.syncHud();
     }
@@ -853,17 +2414,36 @@ export class GameScene extends Phaser.Scene {
   /* ------------------------------------------------------------------ */
 
   update(_time: number, delta: number): void {
+    this.updateMapStreaming(false);
+    if (this.mode === "start") {
+      this.updateStartShowcase(Math.min(Math.max(delta, 0) / 1000, 0.05));
+      return;
+    }
     const run = this.run;
     if (!run || this.mode !== "playing") return;
-    const dt = Math.min(delta / 1000, 0.05);
+    const rawDt = delta / 1000;
+    if (this.hitStop > 0) {
+      this.hitStop = Math.max(0, this.hitStop - rawDt);
+      return;
+    }
+    const dt = Math.min(rawDt, 0.05);
     if (dt <= 0) return;
 
     run.time += dt;
+    const cdMul = this.terrainCooldownMul();
     if (run.dashCooldown > 0)
-      run.dashCooldown = Math.max(0, run.dashCooldown - dt);
+      run.dashCooldown = Math.max(0, run.dashCooldown - dt * cdMul);
     if (run.ultCooldown > 0)
-      run.ultCooldown = Math.max(0, run.ultCooldown - dt);
-    if (run.invuln > 0) run.invuln = Math.max(0, run.invuln - dt);
+      run.ultCooldown = Math.max(0, run.ultCooldown - dt * cdMul);
+    if (run.invuln > 0) {
+      run.invuln = Math.max(0, run.invuln - dt);
+      if (run.invuln <= 0) disarmPerfectDodge(run);
+    }
+    updateCombo(run, dt);
+    tickCombatBuffs(run, dt);
+    tickPerfectDodge(run, dt);
+    const bladeStormTicks = tickRogueBladeStorm(run, dt);
+    for (let i = 0; i < bladeStormTicks; i++) this.castRogueBladeStormTick();
     if (run.ultTimer > 0) run.ultTimer = Math.max(0, run.ultTimer - dt);
     if (run.shieldTimer > 0) {
       run.shieldTimer -= dt;
@@ -878,35 +2458,422 @@ export class GameScene extends Phaser.Scene {
     this.updateFlow(dt);
     this.updateTerrainTick(dt);
     if (this.mode !== "playing") return;
-    this.updatePassiveResource(dt);
-    this.updateAutoAttack(dt);
+    regenMana(run, dt);
+    regenEnergy(run, dt);
+    const chaliceDrops = stepRelicTimers(run, dt);
+    for (let i = 0; i < chaliceDrops; i++) {
+      this.dropHealOrb(
+        this.player.x + (i % 2 === 0 ? 0.7 : -0.7),
+        this.player.y + 0.5,
+      );
+    }
+    this.updateSkillCooldowns(dt);
+    this.updateStartSkillAuto();
     if (this.mode !== "playing") return;
     this.updateSpawning(dt);
+    this.updateEventSchedule(dt);
+    if (this.mode !== "playing") return;
+    this.updateBossSchedule(dt);
+    this.updateTerrainEvents(dt);
+    if (this.mode !== "playing") return;
+    this.updateSpawnMarks(dt);
     this.updateEnemies(dt);
     if (this.mode !== "playing") return;
+    this.updateLandmarks(dt);
+    if (this.mode !== "playing") return;
+    this.updateBlasts(dt);
+    if (this.mode !== "playing") return;
     this.updateBullets(dt);
+    if (this.mode !== "playing") return;
+    this.updateEnemyShots(dt);
+    if (this.mode !== "playing") return;
+    this.updateEnemyHazards(dt);
     if (this.mode !== "playing") return;
     this.updateZones(dt);
     if (this.mode !== "playing") return;
     this.updateCoins(dt);
     if (this.mode !== "playing") return;
+    this.updateChests(dt);
+    if (this.mode !== "playing") return;
     this.updateFx(dt);
+    this.fxSprites.update(dt);
+    this.updateOrbitCasts(dt);
+    this.updateShadowWhips(dt);
+    this.skillFx.update(dt, this.player.x, this.player.y);
+    this.dressing.update(dt, run.time);
+    this.updateStatusRings();
+    const moteKind = ambientThemeMoteKind(this.map.theme);
+    if (moteKind && !this.art.fxLow) {
+      this.ambientMoteTimer -= dt;
+      if (this.ambientMoteTimer <= 0) {
+        this.ambientMoteTimer = 0.16;
+        const ang = run.fxRng.range(0, Math.PI * 2);
+        const rad = run.fxRng.range(3.5, 8);
+        this.pf.burst(
+          moteKind,
+          moteKind === "ember" ? 0xff9c46 : 0xbdeeff,
+          this.player.x + Math.cos(ang) * rad,
+          this.player.y + Math.sin(ang) * rad,
+          1,
+          { z: 0.8 },
+        );
+      }
+    }
+    if (this.art.isV2) {
+      this.fxSprites.drawGroundShadows(
+        this.player.x,
+        this.player.y,
+        this.player.radius,
+        this.playerSprite.visible,
+        this.enemies,
+      );
+    }
     this.syncPlayerSprite();
+    this.syncDecoySprite();
 
     this.hudTimer += dt;
     if (this.hudTimer >= HUD_INTERVAL) {
       this.hudTimer = 0;
       this.syncHud();
     }
+    this.musicTimer += dt;
+    if (this.musicTimer >= 0.12) {
+      this.musicTimer = 0;
+      this.refreshMusic();
+    }
+    this.minimapTimer += dt;
+    if (this.minimapTimer >= 0.25) {
+      this.minimapTimer = 0;
+      this.ui.updateMinimap(
+        this.map,
+        this.player.x,
+        this.player.y,
+        this.run?.landmarks,
+      );
+    }
+  }
+
+  private updateMapStreaming(forcePrime: boolean): void {
+    const cam = this.cameras.main;
+    const zoom = cam.zoom || 1;
+    const halfW = ((this.scale.width || window.innerWidth) / zoom) * 0.5 + 160;
+    const halfH =
+      ((this.scale.height || window.innerHeight) / zoom) * 0.5 + 160;
+    const csx = (this.player.x - this.player.y) * ISO_K;
+    const csy = (this.player.x + this.player.y) * 0.5 * ISO_K;
+    this.groundPool.update(
+      csx - halfW,
+      csy - halfH,
+      csx + halfW,
+      csy + halfH,
+      forcePrime ? 999 : undefined,
+    );
+    this.propPool.refresh(this.player.x, this.player.y, forcePrime);
+    this.structures.refresh(this.player.x, this.player.y, forcePrime);
+    this.dressing.refresh(this.player.x, this.player.y, forcePrime);
+    this.propPool.updateCanopyAlpha(this.player.x, this.player.y);
+    this.structures.updateOcclusion(this.player.x, this.player.y, 1 / 60);
+  }
+
+  private clearLandmarkVisuals(): void {
+    for (const slot of this.landmarkSlots) {
+      slot.ring?.setVisible(false).setActive(false);
+      slot.fill?.setVisible(false).setActive(false);
+    }
+    this.nearbyLandmarks = [];
+    this.landmarkScanTimer = 0;
+    this.springInsideNow.clear();
+  }
+
+  private syncLandmarkRingVisuals(store: LandmarkStore): void {
+    for (let i = 0; i < this.landmarkSlots.length; i++) {
+      const slot = this.landmarkSlots[i] as {
+        ring: Phaser.GameObjects.Image | null;
+        fill: Phaser.GameObjects.Image | null;
+      };
+      const lm = this.nearbyLandmarks[i];
+      if (!lm) {
+        slot.ring?.setVisible(false).setActive(false);
+        slot.fill?.setVisible(false).setActive(false);
+        continue;
+      }
+      const style = landmarkMarkerStyle(store[lm.id], lm.kind);
+      const radius =
+        lm.kind === "shrine" ? SPRING_RADIUS : CACHE_TRIGGER_RADIUS;
+      const s = toScreen(lm.x, lm.y, 0.02);
+      const rs = ringScale(radius);
+      if (!slot.ring) {
+        slot.ring = this.add
+          .image(0, 0, "fx-ring")
+          .setOrigin(0.5, 0.5)
+          .setDepth(-900);
+      }
+      slot.ring
+        .setPosition(s.x, s.y)
+        .setScale(rs.x, rs.y)
+        .setTint(style.color)
+        .setAlpha(style.alpha)
+        .setVisible(true)
+        .setActive(true);
+      if (!slot.fill) {
+        slot.fill = this.add
+          .image(0, 0, "fx-burst")
+          .setOrigin(0.5, 0.5)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(-950);
+      }
+      slot.fill
+        .setPosition(s.x, s.y)
+        .setScale(rs.x * 0.95, rs.y * 0.95)
+        .setTint(style.color)
+        .setAlpha(style.alpha * 0.18)
+        .setVisible(true)
+        .setActive(true);
+    }
+  }
+
+  private updateLandmarks(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const px = this.player.x;
+    const py = this.player.y;
+    this.landmarkScanTimer -= dt;
+    if (this.landmarkScanTimer <= 0) {
+      this.landmarkScanTimer = 0.25;
+      this.nearbyLandmarks = listLandmarks(this.map, px, py, 64);
+      this.syncLandmarkRingVisuals(run.landmarks);
+      // 附近地标的环境微光粒子（用表现随机流，不消耗玩法 rng）
+      for (const lm of this.nearbyLandmarks) {
+        const d2 = (lm.x - px) ** 2 + (lm.y - py) ** 2;
+        if (d2 > 18 * 18) continue;
+        if (lm.kind === "shrine") {
+          if (
+            landmarkProgressOf(run.landmarks, lm.id).springLeftPct > 0 &&
+            run.fxRng.next() < 0.4
+          ) {
+            this.pf.burst(
+              "heal",
+              0x69e2d2,
+              lm.x + (run.fxRng.next() - 0.5) * 3,
+              lm.y + (run.fxRng.next() - 0.5) * 3,
+              1,
+              { z: 0.2 },
+            );
+          }
+        } else if (
+          landmarkProgressOf(run.landmarks, lm.id).cacheStatus === "dormant" &&
+          run.fxRng.next() < 0.3
+        ) {
+          this.pf.burst(
+            "spark",
+            FX_COLOR.gold,
+            lm.x + (run.fxRng.next() - 0.5) * 3,
+            lm.y + (run.fxRng.next() - 0.5) * 3,
+            1,
+            { z: 0.3 },
+          );
+        }
+      }
+    }
+
+    this.springFxTimer -= dt;
+    const missingHpFrac =
+      run.maxHp > 0 ? Math.max(0, (run.maxHp - run.hp) / run.maxHp) : 0;
+    for (const lm of this.nearbyLandmarks) {
+      const dist = Math.hypot(lm.x - px, lm.y - py);
+      const p = landmarkProgressOf(run.landmarks, lm.id);
+      if (lm.kind === "shrine") {
+        const inside = dist <= SPRING_RADIUS;
+        const wasInside = this.springInsideNow.has(lm.id);
+        if (inside && !wasInside) {
+          this.springInsideNow.add(lm.id);
+          this.spawnFloatLabel(
+            px,
+            py - 0.6,
+            p.springLeftPct > 0 ? "灵泉石环 · 生命回复中" : "灵泉已枯竭",
+            "#69e2d2",
+          );
+          if (p.springLeftPct > 0) this.audio.sfx.cardPick();
+        } else if (!inside && wasInside) {
+          this.springInsideNow.delete(lm.id);
+        }
+        const beforeLeft = p.springLeftPct;
+        const frac = stepSpring(p, inside, dt, missingHpFrac);
+        if (frac > 0) {
+          heal(run, run.maxHp * frac);
+          if (this.springFxTimer <= 0) {
+            this.springFxTimer = 1.1;
+            this.pf.burst("heal", 0x69e2d2, px, py, 8, { z: 0.25 });
+            this.spawnRing(px, py, 0x69e2d2, 1.4, 0.45, 0.55);
+            this.spawnFloatLabel(px, py - 0.5, "+灵泉", "#7bf0d6");
+          }
+          if (beforeLeft > 0 && p.springLeftPct <= 0) {
+            this.spawnFloatLabel(lm.x, lm.y - 0.5, "灵泉枯竭", "#8aa3a0");
+            this.syncLandmarkRingVisuals(run.landmarks);
+          }
+        }
+        continue;
+      }
+
+      if (p.cacheStatus === "dormant" && dist <= CACHE_TRIGGER_RADIUS) {
+        let freeSlots = 0;
+        for (const e of this.enemies) if (!e.active) freeSlots++;
+        if (freeSlots < 4) continue;
+        if (triggerCache(p)) {
+          const spawned = this.spawnCacheGuards(lm.x, lm.y, lm.id, run.level);
+          if (spawned <= 0) {
+            abortCacheSpawn(p);
+            continue;
+          }
+          this.audio.sfx.elite();
+          this.ui.showBanner(
+            "古遗迹守卫苏醒！",
+            `击破 ${spawned} 只守卫开启宝藏（小心词缀精英）`,
+            "#f2c96b",
+          );
+          this.bannerTimer = 3.2;
+          this.spawnRing(lm.x, lm.y, 0xf2c96b, CACHE_TRIGGER_RADIUS, 0.6, 0.75);
+          this.syncLandmarkRingVisuals(run.landmarks);
+        }
+      } else if (p.cacheStatus === "fighting") {
+        let alive = 0;
+        for (const e of this.enemies) {
+          if (e.active && e.landmarkId === lm.id) alive++;
+        }
+        if (stepCacheFight(p, alive, dt)) {
+          this.rewardCache(lm.x, lm.y);
+          this.syncLandmarkRingVisuals(run.landmarks);
+        }
+      }
+    }
+  }
+
+  private spawnCacheGuards(
+    cx: number,
+    cy: number,
+    landmarkId: string,
+    level: number,
+  ): number {
+    const run = this.run;
+    if (!run) return 0;
+    const count = cacheGuardCount(level);
+    const kinds: readonly EnemyKindId[] = [
+      "slime",
+      "runner",
+      "brute",
+      "spitter",
+      "charger",
+    ];
+    const p = this.player;
+    let placed = 0;
+    for (let i = 0; i < count; i++) {
+      const kind = kinds[(i * 2 + 1) % kinds.length] as EnemyKindId;
+      const bodyR = getEnemy(kind).radius * 1.3;
+      let spot: { x: number; y: number } | null = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const ang =
+          (i / count) * Math.PI * 2 +
+          run.rng.range(-0.35, 0.35) +
+          attempt * 0.4;
+        const rad = 4.8 + run.rng.range(0, 1.6);
+        const gx = cx + Math.cos(ang) * rad;
+        const gy = cy + Math.sin(ang) * rad;
+        if (!inPlayableBounds(this.map, gx, gy, 1.2)) continue;
+        if (isBlockedAt(this.map, gx, gy, bodyR)) continue;
+        if (Math.hypot(gx - p.x, gy - p.y) < 3.2) continue;
+        spot = { x: gx, y: gy };
+        break;
+      }
+      if (!spot) continue;
+      const forceAffix =
+        i === 0 ? "swift" : i === 4 && level >= 8 ? "volatile" : undefined;
+      const ok = this.placeEnemy(spot.x, spot.y, kind, {
+        landmarkId,
+        forceAffix,
+        forceNoElite: !forceAffix,
+      });
+      if (ok) {
+        placed++;
+        this.spawnRing(spot.x, spot.y, 0xff7a45, 1.1, 0.45, 0.65);
+      }
+    }
+    return placed;
+  }
+
+  private rewardCache(x: number, y: number): void {
+    const run = this.run;
+    if (!run) return;
+    const added = grantRerolls(run, CACHE_REROLL_REWARD);
+    if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+    this.dropHealOrb(x, y);
+    for (let i = 0; i < CACHE_COIN_COUNT; i++) {
+      const ang = (i / CACHE_COIN_COUNT) * Math.PI * 2;
+      const r = 0.5 + (i % 3) * 0.45;
+      this.dropCoin(
+        x + Math.cos(ang) * r,
+        y + Math.sin(ang) * r,
+        CACHE_COIN_VALUE,
+      );
+    }
+    this.spawnBurst(x, y, FX_COLOR.gold, 0.4, 2.8, 0.3, 0.8);
+    this.spawnRing(x, y, FX_COLOR.gold, 4, 0.55, 0.85);
+    this.pf.burst("spark", FX_COLOR.gold, x, y, 22, { z: 0.35 });
+    this.audio.sfx.combo();
+    this.spawnFloatLabel(
+      x,
+      y - 0.8,
+      added > 0 ? `宝藏 +${added} 重抽` : "宝藏开启！",
+      "#ffd75e",
+    );
+    this.ui.showBanner(
+      "古遗迹宝藏已开启！",
+      added > 0
+        ? `奖励 +${added} 次重抽（剩 ${run.rerollsLeft} 次）、治疗宝珠与金币`
+        : "重抽已达上限，金币与治疗宝珠已洒落",
+      "#ffd75e",
+    );
+    this.bannerTimer = 3.2;
+  }
+
+  /** 把当前局内状态（近身敌人数、连杀、精英存在）映射为音乐分层强度 */
+  private refreshMusic(): void {
+    const run = this.run;
+    if (!run) return;
+    let nearEnemies = 0;
+    let eliteAlive = false;
+    let bossAlive = false;
+    const px = this.player.x;
+    const py = this.player.y;
+    for (const e of this.enemies) {
+      if (!e.active) continue;
+      if (e.elite) eliteAlive = true;
+      if (e.bossKind) bossAlive = true;
+      if (Math.hypot(e.x - px, e.y - py) <= 8) nearEnemies += 1;
+    }
+    this.audio.updateIntensity(
+      run.time,
+      nearEnemies,
+      run.combo,
+      eliteAlive,
+      bossAlive,
+    );
   }
 
   private updatePlayer(dt: number): void {
     const run = this.run;
     if (!run) return;
     const p = this.player;
+    if (tileAt(this.map, Math.floor(p.x), Math.floor(p.y)) === "rune") {
+      refreshRuneSpeedBuff(run);
+    }
 
+    let moving = false;
+    let moveX = 0;
+    let moveY = 0;
+    const wasDashing = this.dashTimer > 0;
     if (this.dashTimer > 0) {
       this.dashTimer = Math.max(0, this.dashTimer - dt);
+      if (wasDashing && this.dashTimer <= 0) this.spawnShadowCloakTrail();
       const step = DASH_SPEED * dt;
       moveWithCollision(
         this.map,
@@ -914,25 +2881,163 @@ export class GameScene extends Phaser.Scene {
         this.dashDir.x * step,
         this.dashDir.y * step,
       );
+      moving = true;
+      moveX = this.dashDir.x;
+      moveY = this.dashDir.y;
+      run.moveFacingX = moveX;
+      run.moveFacingY = moveY;
     } else {
       const dir = this.readMoveDir();
       if (dir.x !== 0 || dir.y !== 0) {
         this.facing.x = dir.x;
         this.facing.y = dir.y;
+        run.moveFacingX = dir.x;
+        run.moveFacingY = dir.y;
+        moving = true;
+        moveX = dir.x;
+        moveY = dir.y;
       }
-      const eff = terrainEffectAt(this.map, p.x, p.y);
+      const eff = this.effectiveTerrainAt(p.x, p.y);
       const speed = moveSpeedOf(run) * eff.speedMul;
       moveWithCollision(this.map, p, dir.x * speed * dt, dir.y * speed * dt);
     }
 
+    // 行走 / 待机序列帧 + 水平朝向翻转（屏幕方向）
+    const sdir = worldDirToScreen(moveX, moveY);
+    if (moving) {
+      const flags = stepUnitFacing(this.playerFacing, sdir.x, sdir.y, this.art);
+      if (flags & FACING_BACK_CHANGED) {
+        const heroKey = `hero-${run.classDef.id}`;
+        this.playerSprite
+          .setTexture(unitTextureKey(heroKey, this.playerFacing.back, this.art))
+          .setOrigin(0.5, this.art.unitOriginY)
+          .setScale(unitDisplayScale(this.art, heroKey))
+          .setFrame(unitAnimFrameIndex(this.art, moving, this.animFrame));
+      }
+      if (flags & (FACING_BACK_CHANGED | FACING_FLIP_CHANGED)) {
+        this.playerSprite.setFlipX(this.playerFacing.flip);
+      }
+    }
+    this.updatePlayerAnim(dt, moving);
+
     const regen = run.modifiers.regen + ultRegenPerSec(run);
     if (regen > 0) heal(run, regen * dt);
+    const boon = this.playerTerrainBoon();
+    if (boon.regenPctPerSec > 0) {
+      heal(run, run.maxHp * boon.regenPctPerSec * dt);
+    }
+  }
+
+  private triggerPlayerAttackAnim(
+    targetX: number,
+    targetY: number,
+    duration: number,
+  ): void {
+    if (!this.art.isV2 || this.mode !== "playing") return;
+    this.playerAttackDur = duration;
+    this.playerAttackTimer = duration;
+    const sdir = worldDirToScreen(
+      targetX - this.player.x,
+      targetY - this.player.y,
+    );
+    stepUnitFacing(this.playerFacing, sdir.x, sdir.y, this.art);
+    this.playerSprite.setFlipX(this.playerFacing.flip);
+  }
+
+  private updatePlayerAnim(dt: number, moving: boolean): void {
+    if (this.art.isV2 && this.run && this.playerAttackTimer > 0) {
+      this.playerAttackTimer = Math.max(0, this.playerAttackTimer - dt);
+      const heroBase = `hero-${this.run.classDef.id}`;
+      const atkKey = attackTextureKey(heroBase, true);
+      if (this.playerSprite.texture.key !== atkKey) {
+        this.playerSprite
+          .setTexture(atkKey)
+          .setOrigin(0.5, this.art.unitOriginY)
+          .setScale(unitDisplayScale(this.art, heroBase));
+      }
+      this.playerSprite
+        .setFlipX(this.playerFacing.flip)
+        .setFrame(
+          attackFrameAt(
+            this.playerAttackDur - this.playerAttackTimer,
+            this.playerAttackDur,
+          ),
+        );
+      if (this.playerAttackTimer > 0) return;
+    }
+
+    if (this.art.isV2 && this.run) {
+      const heroBase = `hero-${this.run.classDef.id}`;
+      const baseKey = unitTextureKey(
+        heroBase,
+        this.playerFacing.back,
+        this.art,
+      );
+      if (this.playerSprite.texture.key !== baseKey) {
+        this.playerSprite
+          .setTexture(baseKey)
+          .setOrigin(0.5, this.art.unitOriginY)
+          .setScale(unitDisplayScale(this.art, heroBase));
+      }
+    }
+
+    if (moving !== this.animMoving) {
+      this.animMoving = moving;
+      this.animTimer = 0;
+      this.animFrame = 0;
+      this.playerSprite.setFrame(unitAnimFrameIndex(this.art, moving, 0));
+      return;
+    }
+    this.animTimer += dt;
+    const dur = animFrameDurationOf(this.art, moving);
+    if (this.animTimer < dur) return;
+    this.animTimer -= dur;
+    this.animFrame =
+      (this.animFrame + 1) %
+      (moving ? this.art.runFrames : this.art.idleFrames);
+    this.playerSprite.setFrame(
+      unitAnimFrameIndex(this.art, moving, this.animFrame),
+    );
   }
 
   /** 世界方向 → 屏幕角度（度，0 = 向右，顺时针），用于 directional 粒子喷射 */
   private screenAngle(dx: number, dy: number): number {
     const s = worldDirToScreen(dx, dy);
     return (Math.atan2(s.y, s.x) * 180) / Math.PI;
+  }
+
+  /** 剑刃乱舞单跳旋风：对周围半径 6 格敌人结算一次范围伤害并播刀光 */
+  private castRogueBladeStormTick(): void {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return;
+    const p = this.player;
+    const radius = ROGUE_BLADE_STORM_RADIUS * run.modifiers.areaMul;
+    const col = colorNum(run.classDef.color);
+    const prevTag = this.damageTag;
+    this.damageTag = "ult";
+    try {
+      const roll = this.rollPlayerDamage(
+        rogueBladeStormTickDamage(run),
+        ultCritBonus(run),
+        false,
+        false,
+      );
+      this.resolveEnemyTargets(
+        (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+        (e) => this.damageEnemy(e, roll.amount, roll.crit, true),
+      );
+    } finally {
+      this.damageTag = prevTag;
+    }
+    this.fxSprites.spawnTwirl(p.x, p.y, radius, col);
+    const spinDeg = run.time * 800;
+    this.fxSprites.spawnSlash(p.x, p.y, spinDeg, col, radius * 0.72);
+    this.fxSprites.spawnSlash(p.x, p.y, spinDeg + 180, col, radius * 0.72);
+    this.triggerPlayerAttackAnim(
+      p.x + Math.cos(run.time * 14),
+      p.y + Math.sin(run.time * 14),
+      0.3,
+    );
   }
 
   /** 持续型大招（增益类）期间在角色周身持续发射粒子 */
@@ -943,8 +3048,8 @@ export class GameScene extends Phaser.Scene {
     if (this.auraTimer > 0) return;
     this.auraTimer = 0.06;
     const col = colorNum(run.classDef.color);
-    const ang = run.rng.range(0, Math.PI * 2);
-    const rad = run.rng.range(0.35, 0.85);
+    const ang = run.fxRng.range(0, Math.PI * 2);
+    const rad = run.fxRng.range(0.35, 0.85);
     const preset =
       run.classDef.id === "hunter" || run.classDef.id === "rogue"
         ? "spark"
@@ -972,11 +3077,160 @@ export class GameScene extends Phaser.Scene {
         this.lastFlowTx = ptx;
         this.lastFlowTy = pty;
       }
+      this.refreshTerrainFx();
       this.flowTimer = FLOW_INTERVAL;
     } else if (this.flowTimer <= 0) {
       this.flow.update(this.map, ptx, pty, p.x, p.y);
       this.flowTimer = FLOW_INTERVAL;
     }
+  }
+
+  /** 叠加当前地形事件后的实际地形效果（monster=true 时享受更高危险加成、不吃增益） */
+  private effectiveTerrainAt(
+    x: number,
+    y: number,
+    boss = false,
+    monster = false,
+  ): TerrainEffect {
+    const base = terrainEffectAt(this.map, x, y, boss);
+    return terrainEventEffect(base, this.terrainEvent.active, boss, monster);
+  }
+
+  /** 玩家当前所在地形的事件增益 */
+  private playerTerrainBoon(): TerrainBoon {
+    const kind = tileAt(
+      this.map,
+      Math.floor(this.player.x),
+      Math.floor(this.player.y),
+    );
+    return terrainEventBoon(kind, this.terrainEvent.active);
+  }
+
+  /** 站在符文/事件增益地形上时的冷却回复倍率 */
+  private terrainCooldownMul(): number {
+    const kind = tileAt(
+      this.map,
+      Math.floor(this.player.x),
+      Math.floor(this.player.y),
+    );
+    const base = terrainCooldownRecoveryMul(kind, this.terrainEvent.active);
+    return base * frenzyCooldownRecoveryMul(this.run?.frenzyTimer ?? 0);
+  }
+
+  private updateTerrainEvents(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const started = stepTerrainEvent(
+      this.terrainEvent,
+      dt,
+      run.rng,
+      this.map.theme,
+    );
+    if (started) {
+      const def = TERRAIN_EVENT_DEFS[started];
+      const part = terrainEventParticle(started);
+      this.ui.showBanner(def.title, def.subtitle, def.color);
+      this.bannerTimer = 3.2;
+      this.audio.sfx.elite();
+      this.spawnRing(
+        this.player.x,
+        this.player.y,
+        colorNum(def.color),
+        4.5,
+        0.5,
+        0.6,
+      );
+      this.pf.burst(part.preset, part.color, this.player.x, this.player.y, 14, {
+        z: 0.35,
+      });
+      this.cameras.main.shake(120, 0.004);
+    }
+    const active = this.terrainEvent.active;
+    if (!active) {
+      this.terrainEventFxTimer = 0;
+      return;
+    }
+    if (stepTerrainPulse(this.terrainEvent, dt)) {
+      this.triggerTerrainPulse(active);
+      if (this.mode !== "playing") return;
+    }
+    this.terrainEventFxTimer -= dt;
+    if (this.terrainEventFxTimer > 0) return;
+    this.terrainEventFxTimer = 0.16;
+    const def = TERRAIN_EVENT_DEFS[active];
+    const part = terrainEventParticle(active);
+    const p = this.player;
+    for (let i = 0; i < 3; i++) {
+      const ang = run.fxRng.range(0, Math.PI * 2);
+      const rad = run.fxRng.range(1.5, 6.5);
+      const tx = Math.floor(p.x + Math.cos(ang) * rad);
+      const ty = Math.floor(p.y + Math.sin(ang) * rad);
+      if (tileAt(this.map, tx, ty) !== def.hazardTile) continue;
+      this.pf.burst(part.preset, part.color, tx + 0.5, ty + 0.5, 1, {
+        z: 0.25,
+      });
+    }
+  }
+
+  /** 地形事件脉冲：伤害危险地形周围的怪物；玩家只有站在危险地形上才会被波及（符文事件为 0） */
+  private triggerTerrainPulse(kind: TerrainEventKind): void {
+    const def = TERRAIN_EVENT_DEFS[kind];
+    const spec = TERRAIN_EVENT_PULSES[kind];
+    const p = this.player;
+    const ptx = Math.floor(p.x);
+    const pty = Math.floor(p.y);
+    const R = TERRAIN_EVENT_PULSE_SCAN_RADIUS;
+    const tiles: { x: number; y: number; d: number }[] = [];
+    for (let dy = -R; dy <= R; dy++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R) continue;
+        const tx = ptx + dx;
+        const ty = pty + dy;
+        if (tileAt(this.map, tx, ty) !== def.hazardTile) continue;
+        tiles.push({ x: tx + 0.5, y: ty + 0.5, d: dx * dx + dy * dy });
+      }
+    }
+    if (tiles.length === 0) return;
+    let hits = 0;
+    const pulseDamageOpts = { sourceTag: "terrain", isDot: false };
+    const pulseDotKey = `terrain:${def.kind}`;
+    this.resolveEnemyTargets(
+      (e) => {
+        for (const t of tiles) {
+          if (Math.hypot(e.x - t.x, e.y - t.y) <= spec.radius + e.radius) {
+            return true;
+          }
+        }
+        return false;
+      },
+      (e) => {
+        hits++;
+        const activationId = e.activationId;
+        this.damageEnemy(e, spec.monsterDamage, false, false, pulseDamageOpts);
+        if (!isSameActiveTarget(e, activationId)) return;
+        if (spec.slowPct > 0 && spec.slowDur > 0) {
+          this.applySlow(e, spec.slowPct, spec.slowDur);
+        }
+        if (spec.dotDps > 0 && spec.dotDur > 0) {
+          this.applyDot(e, spec.dotDps, spec.dotDur, 0, 0, 0, 0, pulseDotKey);
+        }
+      },
+    );
+    const onHazard = tileAt(this.map, ptx, pty) === def.hazardTile;
+    if (onHazard && spec.playerDamage > 0) {
+      this.hurtPlayer(spec.playerDamage, false);
+      if (this.mode !== "playing") return;
+    }
+    tiles.sort((a, b) => a.d - b.d);
+    const part = terrainEventParticle(kind);
+    const col = colorNum(def.color);
+    const show = Math.min(tiles.length, 4);
+    for (let i = 0; i < show; i++) {
+      const t = tiles[i] as { x: number; y: number; d: number };
+      this.spawnRing(t.x, t.y, col, spec.radius, 0.36, 0.55);
+      this.pf.burst(part.preset, part.color, t.x, t.y, 4, { z: 0.22 });
+    }
+    if (hits > 0) this.audio.sfx.hit(false);
   }
 
   private updateTerrainTick(dt: number): void {
@@ -987,75 +3241,252 @@ export class GameScene extends Phaser.Scene {
     this.terrainTimer += TERRAIN_TICK;
     if (this.terrainTimer <= 0) this.terrainTimer = TERRAIN_TICK;
 
-    const pe = terrainEffectAt(this.map, this.player.x, this.player.y);
+    const pe = this.effectiveTerrainAt(this.player.x, this.player.y);
     if (pe.dot > 0) {
       this.hurtPlayer(pe.dot, false);
       if (this.mode !== "playing") return;
     }
-    for (const e of this.enemies) {
-      if (!e.active) continue;
-      const eff = terrainEffectAt(this.map, e.x, e.y);
-      if (eff.dot > 0) this.damageEnemy(e, eff.dot, false, false);
-    }
+    this.resolveEnemyTargets(
+      (e) =>
+        this.effectiveTerrainAt(
+          e.x,
+          e.y,
+          e.miniBoss || Boolean(e.bossKind),
+          true,
+        ).dot > 0,
+      (e) => {
+        const eff = this.effectiveTerrainAt(
+          e.x,
+          e.y,
+          e.miniBoss || Boolean(e.bossKind),
+          true,
+        );
+        this.damageEnemy(e, eff.dot, false, false, DOT_DAMAGE_OPTS);
+      },
+    );
   }
 
-  private updatePassiveResource(dt: number): void {
-    const run = this.run;
-    if (!run || run.classDef.id !== "priest") return;
-    this.priestResTimer += dt;
-    if (this.priestResTimer >= PRIEST_RESOURCE_INTERVAL) {
-      this.priestResTimer -= PRIEST_RESOURCE_INTERVAL;
-      this.gainClassResource(1);
-    }
-  }
-
-  private updateAutoAttack(dt: number): void {
+  /** 所有主动技能只推进冷却，不再自动施放（1=初始技能，2–5=已学技能） */
+  private updateSkillCooldowns(dt: number): void {
     const run = this.run;
     if (!run) return;
-    this.attackTimer -= dt;
-    if (this.attackTimer <= 0) {
-      const cast = this.tryAttack();
-      this.attackTimer = cast
-        ? attackIntervalOf(run, run.classDef.startSkill)
-        : 0;
+    const cdMul = this.terrainCooldownMul();
+    if (run.startSkillCooldown > 0) {
+      run.startSkillCooldown = Math.max(0, run.startSkillCooldown - dt * cdMul);
     }
-    // 可学习技能：各自独立冷却，冷却结束后在满足条件时自动施放
     for (const skillId of run.learnedSkills) {
       const remaining = run.skillCooldowns[skillId] ?? 0;
       if (remaining > 0) {
-        run.skillCooldowns[skillId] = Math.max(0, remaining - dt);
-        continue;
-      }
-      const def = getLearnableSkill(skillId);
-      if (!def) continue;
-      if (this.tryCastLearnable(def)) {
-        run.skillCooldowns[skillId] = skillCooldownTotal(run, def);
+        run.skillCooldowns[skillId] = Math.max(0, remaining - dt * cdMul);
       }
     }
   }
 
-  private tryCastLearnable(def: LearnableSkillDef): boolean {
+  /** 初始技能为自动连续攻击：冷却结束且范围内有目标时自动施放（不耗法；隐身期间自动停手） */
+  private updateStartSkillAuto(): void {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return;
+    if (run.startSkillCooldown > 0 || !canAutoCastStartSkill(run.stealthTimer))
+      return;
+    this.tryCastStartSkill();
+  }
+
+  /** 技能槽：0=初始技能（可点击补充施放），1–4=已学习技能（对应 1–4 键） */
+  private tryCastSkillSlot(slotIndex: number): boolean {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return false;
+    if (slotIndex === 0) return this.tryCastStartSkill();
+    const skillId = run.learnedSkills[slotIndex - 1];
+    if (!skillId) return false;
+    return this.tryCastLearnedSkill(skillId);
+  }
+
+  private tryCastStartSkill(): boolean {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return false;
+    if (run.startSkillCooldown > 0) return false;
+    const cost = skillManaCostOf(run, run.classDef.startSkill);
+    if (!canPayMana(run, cost)) return false;
+    const prevTag = this.damageTag;
+    this.damageTag = "start";
+    let ok = false;
+    try {
+      ok = this.tryAttack();
+    } finally {
+      this.damageTag = prevTag;
+    }
+    if (!ok) return false;
+    payMana(run, cost);
+    run.startSkillCooldown = startSkillCooldownOf(run);
+    if (run.stealthTimer > 0) run.stealthTimer = 0;
+    this.syncHud();
+    return true;
+  }
+
+  private tryCastLearnedSkill(skillId: string): boolean {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return false;
+    const def = getLearnableSkill(skillId);
+    if (!def) return false;
+    if ((run.skillCooldowns[skillId] ?? 0) > 0) return false;
+    const cost = skillManaCostOf(run, def);
+    if (!canPayMana(run, cost)) return false;
+    const energyCost = skillEnergyCostOf(run, def);
+    if (!canPayEnergy(run, energyCost)) return false;
+    const comboPoints = def.comboConsume ? Math.floor(run.resource) : 0;
+    if (def.comboConsume && comboPoints <= 0) return false;
+    const prevTag = this.damageTag;
+    this.damageTag = skillId;
+    let castOk = false;
+    try {
+      castOk = this.tryCastLearnable(def, comboPoints);
+    } finally {
+      this.damageTag = prevTag;
+    }
+    if (!castOk) return false;
+    payMana(run, cost);
+    payEnergy(run, energyCost);
+    if (def.comboConsume) {
+      run.resource = 0;
+      run.lastFinisherTime = run.time;
+    }
+    if (def.comboGain && def.comboGain > 0) {
+      run.resource = Math.min(
+        run.classDef.resource.max,
+        run.resource + def.comboGain,
+      );
+    }
+    if (def.stealthDuration && def.stealthDuration > 0) {
+      run.stealthTimer = Math.max(run.stealthTimer, def.stealthDuration);
+    } else if (run.stealthTimer > 0) {
+      // 主动出手会打破隐身
+      run.stealthTimer = 0;
+    }
+    if (def.evasionBonus && def.evasionBonus > 0) {
+      run.evasionTimer = Math.max(
+        run.evasionTimer,
+        def.evasionDuration ?? def.stealthDuration ?? 4,
+      );
+      run.evasionBonus = Math.max(run.evasionBonus, def.evasionBonus);
+    }
+    if (def.nextCrit) run.guaranteedCrit = true;
+    run.skillCooldowns[skillId] = skillCooldownTotal(run, def);
+    if (relicSkillCastProc(run)) this.triggerStormRing();
+    if (def.decoyDuration && def.kind !== "dash") {
+      run.decoyX = this.player.x;
+      run.decoyY = this.player.y;
+      run.decoyTimer = def.decoyDuration;
+    }
+    if (def.healPct && def.healPct > 0) {
+      const before = run.hp;
+      heal(run, run.maxHp * def.healPct);
+      if (run.hp > before) {
+        this.pf.burst(
+          "heal",
+          colorNum(run.classDef.color),
+          this.player.x,
+          this.player.y,
+          6,
+          {
+            z: 0.35,
+          },
+        );
+      }
+    }
+    this.syncHud();
+    return true;
+  }
+
+  private tryCastLearnable(def: LearnableSkillDef, comboPoints = 0): boolean {
     const run = this.run;
     if (!run) return false;
     const p = this.player;
     const area = run.modifiers.areaMul;
-    const col = colorNum(run.classDef.color);
-    const base = skillBaseDamage(run, def);
+    const col = def.color ? colorNum(def.color) : colorNum(run.classDef.color);
+    const cardId = masterySkillCardId(def.id);
+    const awakened = isAwakened(run, cardId);
+    const base = skillBaseDamage(run, def, cardId);
     const critBonus = (def.critBonus ?? 0) + ultCritBonus(run);
+    const sfxKind = learnableSfx(def);
+    const sig = skillSignatureFor(def.id);
+    const motif = sig.motif;
+    const masteryMul = masteryDamageMul(masteryLevel(run, cardId));
     const dotDps =
-      (def.dotDps ?? 0) * run.modifiers.damageMul * run.modifiers.skillDmgMul;
+      (def.dotDps ?? 0) *
+      run.modifiers.damageMul *
+      run.modifiers.skillDmgMul *
+      ultDamageMul(run) *
+      masteryMul;
+    const dotSpreadRadius = def.dotSpreadRadius ?? 0;
+    const vulnAmp = def.vulnAmp ?? 0;
+    const vulnDur = def.vulnDur ?? 0;
 
     switch (def.kind) {
       case "projectile": {
-        const target = this.nearestEnemy(p.x, p.y, def.range * area + 0.6);
+        const target =
+          def.role === "burst"
+            ? pickBurstTarget(
+                p.x,
+                p.y,
+                def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+                this.enemies,
+                this.canTargetLineOfSight,
+              )
+            : this.nearestEnemy(
+                p.x,
+                p.y,
+                def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+                this.canTargetLineOfSight,
+              );
         if (!target) return false;
+        const spec = learnableProjectileSpec(def, awakened);
+        const comboMul = def.comboConsume
+          ? comboDamageMultiplier(comboPoints, def.comboDmgPerPoint ?? 0.35)
+          : 1;
+        const prism = relicPrismExtra(run);
+        const baseDmg = base * spec.damageMul * comboMul * prism.damageMul;
+        this.audio.sfx.skill(sfxKind);
         const dx = target.x - p.x;
         const dy = target.y - p.y;
         const baseAngle = Math.atan2(dy, dx);
         this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
-        const count = def.count ?? 1;
-        const spreadRad = ((def.spread ?? 0) * Math.PI) / 180;
+        const count = spec.count + prism.extraProjectiles;
+        const spreadRad =
+          count === 1
+            ? 0
+            : Math.max(spec.spreadRad, prism.extraProjectiles > 0 ? 0.24 : 0);
         const start = baseAngle - spreadRad / 2;
+        const aoeRadius = spec.aoeRadius * area;
+        const slowPct = (def.slow ?? 0) * spec.slowMul;
+        const dot = dotDps * spec.dotMul * comboMul;
+        const visual: BulletVisual =
+          sig.bulletVisual ??
+          def.visual ??
+          (run.classDef.id === "hunter"
+            ? "arrow"
+            : run.classDef.id === "priest" || run.classDef.id === "paladin"
+              ? "holy"
+              : "orb");
+        const pierce = spec.pierce ?? def.pierce ?? 0;
+        const projRadius = def.projRadius * (spec.radiusMul ?? 1);
+        const spin =
+          visual === "hammer"
+            ? 14
+            : visual === "bomb"
+              ? 5
+              : visual === "net"
+                ? 2.5
+                : 0;
+        const bulletLife =
+          def.projSpeed > 0
+            ? Math.max(
+                0.3,
+                Math.min(
+                  2.2,
+                  (Math.max(1, def.range) * area * 1.25) / def.projSpeed,
+                ),
+              )
+            : 2.2;
         for (let i = 0; i < count; i++) {
           const ang =
             count === 1 ? baseAngle : start + (spreadRad * i) / (count - 1);
@@ -1064,18 +3495,135 @@ export class GameScene extends Phaser.Scene {
             p.y + Math.sin(ang) * 0.45,
             ang,
             def.projSpeed,
-            base,
-            def.projRadius,
-            def.aoeRadius * area,
+            baseDmg,
+            projRadius,
+            aoeRadius,
             col,
             critBonus,
             false,
-            2.2,
-            def.slow ?? 0,
+            bulletLife,
+            slowPct,
             def.slowDur ?? 0,
-            dotDps,
+            dot,
             def.dotDur ?? 0,
+            visual,
+            spec.bounces + run.modifiers.bounceCount,
+            0,
+            def.splashDamageMul ?? 1,
+            def.bounceDamageMul ?? BOUNCE_DAMAGE_MUL,
+            pierce,
+            motif,
+            spin,
+            sig.impact,
+            dotSpreadRadius,
           );
+        }
+        if (sig.impact === "venom") {
+          this.skillFx.spawnSigil(
+            target.x,
+            target.y,
+            1.45,
+            "crosshair",
+            col,
+            0.7,
+            {
+              alpha: 0.95,
+            },
+          );
+        } else if (sig.impact === "arrow-fan") {
+          this.skillFx.spawnSigil(p.x, p.y, 1.5, "crosshair", col, 0.35, {
+            alpha: 0.85,
+          });
+          this.fxSprites.spawnSlash(
+            p.x + Math.cos(baseAngle) * 1.35,
+            p.y + Math.sin(baseAngle) * 1.35,
+            this.screenAngle(Math.cos(baseAngle), Math.sin(baseAngle)),
+            col,
+            3.8,
+          );
+          this.pf.burst(
+            "spark",
+            col,
+            p.x + this.facing.x * 0.5,
+            p.y + this.facing.y * 0.5,
+            12,
+            {
+              z: 0.55,
+              angle: this.screenAngle(this.facing.x, this.facing.y),
+              spread: 85,
+            },
+          );
+        } else if (sig.impact === "wind") {
+          const corridorLen = Math.min(
+            def.range * area + 0.6,
+            def.projSpeed * bulletLife,
+          );
+          const ux = Math.cos(baseAngle);
+          const uy = Math.sin(baseAngle);
+          const nx = -uy;
+          const ny = ux;
+          this.skillFx.spawnBeam(
+            p.x,
+            p.y,
+            0.55,
+            p.x + ux * corridorLen,
+            p.y + uy * corridorLen,
+            0.55,
+            awakened ? 0.62 : 0.45,
+            col,
+            0.34,
+            "slash",
+          );
+          for (const side of [-1, 1]) {
+            const off = side * (awakened ? 0.85 : 0.62);
+            this.skillFx.spawnBeam(
+              p.x + nx * off,
+              p.y + ny * off,
+              0.6,
+              p.x + nx * off + ux * corridorLen * 0.92,
+              p.y + ny * off + uy * corridorLen * 0.92,
+              0.6,
+              0.12,
+              col,
+              0.46,
+              "slash",
+            );
+          }
+          this.skillFx.spawnSigil(
+            p.x + ux * 0.8,
+            p.y + uy * 0.8,
+            1.4,
+            "star",
+            col,
+            0.4,
+            { alpha: 0.9 },
+          );
+          this.pf.burst("shard", col, p.x + ux * 0.6, p.y + uy * 0.6, 10, {
+            z: 0.55,
+            angle: this.screenAngle(ux, uy),
+            spread: 28,
+          });
+        } else if (sig.impact === "fire") {
+          this.skillFx.spawnSigil(p.x, p.y, 2.0, "rune", col, 0.65, {
+            alpha: 0.95,
+          });
+          this.pf.burst("flame", FX_COLOR.fire, p.x, p.y, 8, { z: 0.5 });
+        } else if (sig.impact === "ice-lance") {
+          this.skillFx.spawnSigil(p.x, p.y, 1.6, "snowflake", col, 0.55, {
+            alpha: 0.9,
+          });
+        } else if (sig.impact === "crescent") {
+          this.fxSprites.spawnSlash(
+            p.x + Math.cos(baseAngle) * 1.2,
+            p.y + Math.sin(baseAngle) * 1.2,
+            this.screenAngle(Math.cos(baseAngle), Math.sin(baseAngle)),
+            col,
+            3.2,
+          );
+        } else if (sig.impact === "explosive") {
+          this.skillFx.spawnSigil(p.x, p.y, 1.3, "crosshair", col, 0.4, {
+            alpha: 0.8,
+          });
         }
         const sAngle = this.screenAngle(
           Math.cos(baseAngle),
@@ -1091,54 +3639,283 @@ export class GameScene extends Phaser.Scene {
         );
         return true;
       }
-      case "nova": {
-        const radius = def.aoeRadius * area;
-        const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
-        let hits = 0;
-        for (const e of this.enemies) {
-          if (!e.active) continue;
-          if (Math.hypot(e.x - p.x, e.y - p.y) > radius + e.radius) continue;
-          this.damageEnemy(e, roll.amount, roll.crit, true);
-          this.applySlow(e, def.slow ?? 0, def.slowDur ?? 0);
-          hits++;
+      case "cone": {
+        const backSwing = def.backSwing === true;
+        const target = backSwing
+          ? null
+          : this.nearestEnemy(
+              p.x,
+              p.y,
+              def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+              this.canTargetLineOfSight,
+            );
+        if (!backSwing && !target) return false;
+        const spec = learnableConeSpec(def, awakened);
+        const range = def.range * area * spec.rangeMul;
+        const halfAngle = def.halfAngle * spec.halfAngleMul;
+        let nx: number;
+        let ny: number;
+        if (backSwing) {
+          const bdir = moveBackSwingDir(
+            run.moveFacingX,
+            run.moveFacingY,
+            this.facing.x,
+            this.facing.y,
+          );
+          nx = bdir.x;
+          ny = bdir.y;
+        } else {
+          const dx = target!.x - p.x;
+          const dy = target!.y - p.y;
+          const len = Math.hypot(dx, dy) || 1;
+          nx = dx / len;
+          ny = dy / len;
+          this.facing = { x: nx, y: ny };
         }
-        let shielded = false;
-        if ((def.shieldPct ?? 0) > 0) {
-          const gain = run.maxHp * (def.shieldPct ?? 0);
-          run.shield = Math.min(run.maxHp * 0.6, run.shield + gain);
-          run.shieldTimer = Math.max(run.shieldTimer, def.duration ?? 4);
-          shielded = true;
+        const comboMul = def.comboConsume
+          ? comboDamageMultiplier(comboPoints, def.comboDmgPerPoint ?? 0.35)
+          : 1;
+        let roll: { amount: number; crit: boolean } | null = null;
+        const slowPct = spec.slowOverride ?? def.slow ?? 0;
+        const hits = this.resolveEnemyTargets(
+          (e) =>
+            pointInCone(
+              e.x - p.x,
+              e.y - p.y,
+              nx,
+              ny,
+              range,
+              halfAngle,
+              e.radius,
+            ),
+          (e) => {
+            roll ??= this.rollPlayerDamage(
+              base * spec.damageMul * comboMul,
+              critBonus,
+            );
+            const activationId = e.activationId;
+            this.damageEnemy(e, roll!.amount, roll!.crit, true);
+            if (!isSameActiveTarget(e, activationId)) return;
+            this.applySlow(e, slowPct, def.slowDur ?? 0);
+            this.applyDot(
+              e,
+              dotDps * comboMul,
+              def.dotDur ?? 0,
+              dotSpreadRadius,
+              vulnAmp,
+              vulnDur,
+            );
+            if (!backSwing && def.knockback && def.knockback > 0) {
+              moveWithCollision(
+                this.map,
+                e,
+                nx * def.knockback,
+                ny * def.knockback,
+              );
+            }
+          },
+        );
+        const shieldPct = (def.shieldPct ?? 0) * spec.shieldMul;
+        const shielded = shieldPct > 0;
+        if (shielded) {
+          grantShield(
+            run,
+            shieldPct,
+            def.duration ?? BALANCE.scene.defaultShieldDuration,
+          );
         }
         if (hits === 0 && !shielded) return false;
-        const isIce = (def.slow ?? 0) > 0 && run.classDef.id === "mage";
-        this.spawnRing(p.x, p.y, col, radius, 0.3, 0.8);
-        this.spawnBurst(p.x, p.y, col, 0.35, radius, 0.24, 0.75);
-        this.pf.burst(
-          isIce ? "ice" : "spark",
-          isIce ? FX_COLOR.ice : col,
+        this.audio.sfx.skill(sfxKind);
+        if (target) this.triggerPlayerAttackAnim(target.x, target.y, 0.34);
+        this.impactVfx.playCone(
+          sig.impact,
           p.x,
           p.y,
-          isIce ? 14 : 12,
-          { z: 0.35 },
+          nx,
+          ny,
+          range,
+          halfAngle,
+          col,
+          shielded,
         );
-        if (isIce)
-          this.pf.burst("shard", FX_COLOR.frost, p.x, p.y, 5, { z: 0.3 });
-        if (shielded)
-          this.pf.burst("heal", FX_COLOR.holy, p.x, p.y, 8, { z: 0.3 });
+        if (run.classDef.id === "warrior" && hits > 0) {
+          this.gainClassResource(6 * Math.min(hits, 3));
+        }
+        this.cameras.main.shake(65, 0.004);
+        return true;
+      }
+      case "nova": {
+        const spec = learnableNovaSpec(def, awakened);
+        const radius = def.aoeRadius * area * spec.radiusMul;
+        const hitDamage = base * spec.damageMul;
+        const dot = dotDps * spec.dotMul;
+        let roll: { amount: number; crit: boolean } | null = null;
+        const hits = this.resolveEnemyTargets(
+          (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+          (e) => {
+            const activationId = e.activationId;
+            if (hitDamage > 0) {
+              roll ??= this.rollPlayerDamage(hitDamage, critBonus);
+              this.damageEnemy(e, roll!.amount, roll!.crit, true);
+              if (!isSameActiveTarget(e, activationId)) return;
+            }
+            this.applySlow(
+              e,
+              spec.slowOverride ?? def.slow ?? 0,
+              def.slowDur ?? 0,
+            );
+            this.applyDot(
+              e,
+              dot,
+              def.dotDur ?? 0,
+              dotSpreadRadius,
+              vulnAmp,
+              vulnDur,
+              0,
+              def.id,
+              def.nonLethalDot ?? false,
+              def.lifestealPct ?? 0,
+            );
+            if (def.freezeDur && def.freezeDur > 0) {
+              this.applyFreeze(e, def.freezeDur);
+            }
+            if (def.knockback && def.knockback > 0 && e.active) {
+              const kx = e.x - p.x;
+              const ky = e.y - p.y;
+              const kl = Math.hypot(kx, ky);
+              if (kl > 1e-3) {
+                moveWithCollision(
+                  this.map,
+                  e,
+                  (kx / kl) * def.knockback,
+                  (ky / kl) * def.knockback,
+                );
+              }
+            }
+          },
+        );
+        const shieldPct = spec.shieldPct;
+        const shielded = shieldPct > 0;
+        if (shielded) {
+          grantShield(
+            run,
+            shieldPct,
+            def.duration ??
+              (awakened
+                ? BALANCE.scene.awakenedNovaShieldDuration
+                : BALANCE.scene.defaultShieldDuration),
+          );
+        }
+        if (hits === 0 && !shielded && !novaAllowsEmptyCast(def)) return false;
+        this.audio.sfx.skill(sfxKind);
+        this.impactVfx.playNova(
+          sig.impact,
+          sig.sigil,
+          p.x,
+          p.y,
+          radius,
+          col,
+          shielded,
+        );
+        if (run.classDef.id === "warrior" && hits > 0) {
+          this.gainClassResource(6 * Math.min(hits, 3));
+        }
+        if (spec.ringBullets > 0) {
+          for (let i = 0; i < spec.ringBullets; i++) {
+            const ang = (Math.PI * 2 * i) / spec.ringBullets;
+            this.spawnBullet(
+              p.x + Math.cos(ang) * 0.45,
+              p.y + Math.sin(ang) * 0.45,
+              ang,
+              AWAKEN_NOVA_RING_BULLET_SPEED,
+              base * spec.damageMul * AWAKEN_NOVA_RING_BULLET_DAMAGE_MUL,
+              0.22,
+              0,
+              col,
+              critBonus,
+              false,
+              AWAKEN_NOVA_RING_BULLET_LIFE,
+              0,
+              0,
+              0,
+              0,
+              sig.bulletVisual ??
+                (run.classDef.id === "priest"
+                  ? "holy-cross"
+                  : (def.visual ?? "knife")),
+              run.modifiers.bounceCount,
+            );
+          }
+        }
+        const groundDur = def.groundDuration ?? 0;
+        if (groundDur > 0 && (def.groundDamageMul ?? 0) > 0) {
+          this.spawnZone(
+            p.x,
+            p.y,
+            radius * (def.groundRadiusMul ?? 1),
+            groundDur + (spec.zoneDuration ?? 0),
+            0.5,
+            base * spec.damageMul * (def.groundDamageMul ?? 0),
+            col,
+            0,
+            0.7,
+            skillSigilTextureKey(sig.sigil),
+          );
+        } else if (spec.zoneDuration > 0) {
+          this.spawnZone(
+            p.x,
+            p.y,
+            radius * spec.zoneRadiusMul,
+            spec.zoneDuration,
+            0.5,
+            base * spec.damageMul * spec.zoneDamageMul,
+            col,
+            0,
+            0.7,
+            skillSigilTextureKey(sig.sigil),
+          );
+        }
         this.cameras.main.shake(60, 0.0035);
         return true;
       }
+
       case "dash": {
-        const target = this.nearestEnemy(p.x, p.y, def.range + 0.6);
+        const target =
+          def.role === "burst"
+            ? pickBurstTarget(
+                p.x,
+                p.y,
+                def.range + SKILL_ACQUIRE_RANGE_BONUS,
+                this.enemies,
+                this.canTargetLineOfSight,
+              )
+            : this.nearestEnemy(
+                p.x,
+                p.y,
+                def.range + SKILL_ACQUIRE_RANGE_BONUS,
+                this.canTargetLineOfSight,
+              );
         if (!target) return false;
+        const spec = learnableDashSpec(def, awakened);
+        this.audio.sfx.skill(sfxKind);
         const dx = target.x - p.x;
         const dy = target.y - p.y;
         const len = Math.hypot(dx, dy) || 1;
         const ux = dx / len;
         const uy = dy / len;
         this.facing = { x: ux, y: uy };
-        const maxDist = Math.min(def.distance ?? 4, Math.max(0, len - 0.7));
+        const distance = (def.distance ?? 4) + spec.distanceAdd;
+        const maxDist = Math.min(distance, Math.max(0, len - 0.7));
+        run.moveFacingX = ux;
+        run.moveFacingY = uy;
         const steps = Math.max(1, Math.ceil(maxDist / 0.25));
+        const startX = p.x;
+        const startY = p.y;
+        if (def.decoyDuration && def.decoyDuration > 0) {
+          run.decoyX = startX;
+          run.decoyY = startY;
+          run.decoyTimer = def.decoyDuration;
+        }
         this.pf.burst("smoke", col, p.x, p.y, 6, { z: 0.2 });
         for (let i = 0; i < steps && maxDist > 0; i++) {
           const res = moveWithCollision(
@@ -1150,33 +3927,238 @@ export class GameScene extends Phaser.Scene {
           if (res.hitX && res.hitY) break;
         }
         this.pf.burst("spark", col, p.x, p.y, 10, { z: 0.35 });
-        const radius = (def.aoeRadius ?? 0) * area;
+        const radius = (def.aoeRadius ?? 0) * area * spec.radiusMul;
         if (radius > 0) {
-          const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
-          for (const e of this.enemies) {
-            if (
-              e.active &&
-              Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius
-            ) {
-              this.damageEnemy(e, roll.amount, roll.crit, true);
-            }
+          const roll = this.rollPlayerDamage(
+            base * spec.damageMul,
+            critBonus + spec.critBonusAdd,
+          );
+          const dashHits = this.resolveEnemyTargets(
+            (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+            (e) => {
+              const activationId = e.activationId;
+              this.damageEnemy(
+                e,
+                roll.amount *
+                  splashDamageRatio(
+                    e.activationId === target.activationId,
+                    def.splashDamageMul ?? 1,
+                  ),
+                roll.crit,
+                true,
+              );
+              if (!isSameActiveTarget(e, activationId)) return;
+              this.applySlow(e, def.slow ?? 0, def.slowDur ?? 0);
+              this.applyDot(
+                e,
+                dotDps,
+                def.dotDur ?? 0,
+                dotSpreadRadius,
+                vulnAmp,
+                vulnDur,
+              );
+            },
+          );
+          if (run.classDef.id === "warrior" && dashHits > 0) {
+            this.gainClassResource(6 * Math.min(dashHits, 3));
           }
           this.spawnRing(p.x, p.y, col, radius, 0.28, 0.8);
           this.spawnBurst(p.x, p.y, col, 0.4, radius, 0.2, 0.75);
         }
+        if (def.shieldPct && def.shieldPct > 0) {
+          grantShield(
+            run,
+            def.shieldPct,
+            def.duration ?? BALANCE.scene.defaultShieldDuration,
+          );
+        }
+        this.impactVfx.playDash(
+          sig.impact,
+          startX,
+          startY,
+          p.x,
+          p.y,
+          radius,
+          col,
+        );
+        if (spec.secondWaveMul > 0) {
+          const secondRadius = radius * spec.secondWaveRadiusMul;
+          const roll = this.rollPlayerDamage(
+            base * spec.damageMul * spec.secondWaveMul,
+            critBonus,
+          );
+          this.resolveEnemyTargets(
+            (e) => Math.hypot(e.x - p.x, e.y - p.y) <= secondRadius + e.radius,
+            (e) => {
+              this.damageEnemy(
+                e,
+                roll.amount *
+                  splashDamageRatio(
+                    e.activationId === target.activationId,
+                    def.splashDamageMul,
+                  ),
+                roll.crit,
+                true,
+              );
+              this.applySlow(e, spec.slowPct, spec.slowDur);
+            },
+          );
+          this.spawnRing(
+            p.x,
+            p.y,
+            sig.impact === "charge" ? col : FX_COLOR.ice,
+            secondRadius,
+            0.32,
+            0.75,
+          );
+        }
         this.cameras.main.shake(70, 0.004);
         return true;
       }
+      case "strike": {
+        const spec = learnableStrikeSpec(def, awakened);
+        const target = pickBurstTarget(
+          p.x,
+          p.y,
+          strikeAcquireRangeOf(def.range, area, spec) +
+            SKILL_ACQUIRE_RANGE_BONUS,
+          this.enemies,
+          this.canTargetLineOfSight,
+        );
+        if (!target) return false;
+        const comboMul = def.comboConsume
+          ? comboDamageMultiplier(comboPoints, def.comboDmgPerPoint ?? 0.3)
+          : 1;
+        const roll = this.rollPlayerDamage(
+          base * spec.damageMul * comboMul,
+          critBonus,
+        );
+        const tx = target.x;
+        const ty = target.y;
+        const targetActivationId = target.activationId;
+        this.audio.sfx.skill(sfxKind);
+        this.triggerPlayerAttackAnim(tx, ty, 0.3);
+        this.damageEnemy(target, roll.amount, roll.crit, true);
+        if (isSameActiveTarget(target, targetActivationId)) {
+          this.applyDot(target, dotDps, def.dotDur ?? 0, dotSpreadRadius);
+        }
+        const splashRadius = (def.aoeRadius ?? 0) * area * spec.radiusMul;
+        if (splashRadius > 0) {
+          this.resolveEnemyTargets(
+            (e) =>
+              e.activationId !== targetActivationId &&
+              Math.hypot(e.x - tx, e.y - ty) <= splashRadius + e.radius,
+            (e) => {
+              const activationId = e.activationId;
+              this.damageEnemy(
+                e,
+                roll.amount * (def.splashDamageMul ?? 1),
+                roll.crit,
+                true,
+              );
+              if (!isSameActiveTarget(e, activationId)) return;
+              this.applyDot(e, dotDps, def.dotDur ?? 0, dotSpreadRadius);
+            },
+          );
+        }
+        this.fxSprites.spawnSlash(
+          tx,
+          ty,
+          this.screenAngle(tx - p.x, ty - p.y),
+          col,
+          2.2,
+        );
+        this.spawnBurst(tx, ty, col, 0.3, 1.1, 0.18, 0.65);
+        this.skillFx.spawnSigil(tx, ty, 1.0, sig.sigil, col, 0.35, {
+          alpha: 0.9,
+        });
+        this.pf.burst("spark", col, tx, ty, 8, { z: 0.35 });
+        this.cameras.main.shake(55, 0.0035);
+        return true;
+      }
+      case "beam":
+        return this.castBeamLearnable(
+          def,
+          base,
+          dotDps,
+          critBonus,
+          col,
+          sfxKind,
+          sig,
+        );
+      case "call":
+        return this.castCallLearnable(
+          def,
+          base,
+          dotDps,
+          critBonus,
+          col,
+          sfxKind,
+          sig,
+        );
+      case "orbit":
+        return this.startOrbitCast(def, base, critBonus, col, sfxKind, sig);
       case "shield": {
         if (run.shield > 0.5) return false;
-        run.shield = Math.min(
-          run.maxHp * 0.6,
-          run.shield + run.maxHp * (def.shieldPct ?? 0.15),
-        );
-        run.shieldTimer = Math.max(run.shieldTimer, def.duration ?? 5);
+        const spec = learnableShieldSpec(def.id, awakened);
+        this.audio.sfx.skill(sfxKind);
+        const shieldPct = (def.shieldPct ?? 0.15) * spec.shieldMul;
+        grantShield(run, shieldPct, def.duration ?? 5);
         this.spawnRing(p.x, p.y, col, 1.8, 0.3, 0.8);
         this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.35 });
         this.pf.burst("ember", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
+        if (spec.novaRadius > 0) {
+          const radius = spec.novaRadius * area;
+          const nova = this.rollPlayerDamage(
+            run.maxHp * spec.novaHpPct,
+            critBonus,
+          );
+          this.resolveEnemyTargets(
+            (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+            (e) => this.damageEnemy(e, nova.amount, nova.crit, true),
+          );
+          this.spawnRing(p.x, p.y, col, radius, 0.3, 0.8);
+          this.spawnBurst(p.x, p.y, col, 0.4, radius, 0.24, 0.7);
+          this.pf.burst("spark", col, p.x, p.y, 10, { z: 0.35 });
+        }
+        return true;
+      }
+      case "buff": {
+        // 切割：与 computeSliceBuff 共用纯规则；存续期拒绝重复施放（返回 false 不扣连击不进冷却），每次覆盖倍率
+        const decision = computeSliceBuff(
+          run.sliceTimer,
+          comboPoints,
+          def.atkSpeedPerPoint ?? 0.1,
+          def.atkSpeedCap ?? 2,
+          masteryMul,
+          def.duration ?? 12,
+        );
+        if (!decision.canCast) return false;
+        const speedMul = decision.sliceSpeedMul;
+        run.sliceTimer = decision.sliceTimer;
+        run.sliceSpeedMul = decision.sliceSpeedMul;
+        this.audio.sfx.skill(sfxKind);
+        this.spawnRing(p.x, p.y, col, 2.2, 0.32, 0.85);
+        this.skillFx.spawnSigil(p.x, p.y, 2.0, sig.sigil, col, 0.55, {
+          alpha: 0.85,
+        });
+        for (let i = 0; i < 5; i++) {
+          const a = (Math.PI * 2 * i) / 5 + run.time;
+          this.fxSprites.spawnSlash(
+            p.x + Math.cos(a) * 0.9,
+            p.y + Math.sin(a) * 0.9,
+            this.screenAngle(Math.cos(a + 1), Math.sin(a + 1)),
+            col,
+            2.0,
+          );
+        }
+        this.pf.burst("spark", col, p.x, p.y, 12, { z: 0.4 });
+        this.spawnFloatLabel(
+          p.x,
+          p.y - 0.5,
+          `切割 · 攻速×${speedMul.toFixed(1)}`,
+          "#f472b6",
+        );
         return true;
       }
       default:
@@ -1184,16 +4166,913 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private applySlow(e: EnemyEntity, slow: number, slowDur: number): void {
-    if (!e.active || slow <= 0 || slowDur <= 0) return;
-    e.slowTimer = Math.max(e.slowTimer, slowDur);
-    e.slowMul = Math.min(e.slowMul, slow);
+  private startShadowWhipCast(
+    def: LearnableSkillDef,
+    spec: ReturnType<typeof learnableBeamSpec>,
+    base: number,
+    critBonus: number,
+    col: number,
+    sfxKind: SkillSfxKind,
+  ): boolean {
+    const run = this.run;
+    if (!run || this.shadowWhips.length === 0) return false;
+    const area = run.modifiers.areaMul;
+    const range = def.range * area * (spec.lengthMul ?? 1);
+    const p = this.player;
+    const target = this.nearestEnemy(
+      p.x,
+      p.y,
+      range,
+      this.canTargetLineOfSight,
+    );
+    if (!target) return false;
+    let slot = this.shadowWhips.find((w) => !w.active);
+    if (!slot) {
+      slot = this.shadowWhips.reduce((a, b) =>
+        a.duration - a.elapsed < b.duration - b.elapsed ? a : b,
+      );
+    }
+    const duration = def.duration ?? 4;
+    const tickInterval = def.tickInterval ?? 0.5;
+    slot.active = true;
+    slot.skillId = def.id;
+    slot.elapsed = 0;
+    slot.duration = duration;
+    slot.ticksFired = 0;
+    slot.maxTicks = Math.max(1, Math.floor(duration / tickInterval + 1e-6));
+    slot.tickInterval = tickInterval;
+    slot.range = range;
+    slot.damage = base * spec.damageMul;
+    slot.critBonus = critBonus;
+    slot.color = col;
+    slot.width = (def.beamWidth ?? 0.5) * area * (spec.widthMul ?? 1);
+    slot.lastX = target.x;
+    slot.lastY = target.y;
+    slot.damageOpts.sourceTag = def.id;
+    const dx = target.x - p.x;
+    const dy = target.y - p.y;
+    const dl = Math.hypot(dx, dy) || 1;
+    this.facing = { x: dx / dl, y: dy / dl };
+    this.audio.sfx.skill(sfxKind);
+    this.triggerPlayerAttackAnim(target.x, target.y, 0.4);
+    this.pf.burst("smoke", col, p.x, p.y, 10, { z: 0.45 });
+    this.skillFx.spawnSigil(p.x, p.y, 1.6, "dark-eye", col, 0.6, {
+      alpha: 0.85,
+    });
+    return true;
   }
 
-  private applyDot(e: EnemyEntity, dps: number, dur: number): void {
-    if (!e.active || dps <= 0 || dur <= 0) return;
-    e.dotDps = Math.max(e.dotDps, dps);
-    e.dotTimer = Math.max(e.dotTimer, dur);
+  private updateShadowWhips(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    for (const s of this.shadowWhips) {
+      if (!s.active) continue;
+      s.elapsed += dt;
+      const dueTicks = Math.min(
+        s.maxTicks,
+        Math.floor((s.elapsed + 1e-6) / s.tickInterval),
+      );
+      while (s.ticksFired < dueTicks) {
+        s.ticksFired++;
+        const t = this.nearestEnemy(
+          p.x,
+          p.y,
+          s.range,
+          this.canTargetLineOfSight,
+        );
+        if (t) {
+          const tx = t.x;
+          const ty = t.y;
+          s.lastX = tx;
+          s.lastY = ty;
+          const roll = this.rollPlayerDamage(s.damage, s.critBonus);
+          this.damageEnemy(t, roll.amount, roll.crit, true, s.damageOpts);
+          this.pf.burst("spark", s.color, tx, ty, 5, { z: 0.6 });
+          this.skillFx.spawnSigil(tx, ty, 0.75, "dark-eye", s.color, 0.35, {
+            alpha: 0.8,
+          });
+        } else {
+          s.lastX = p.x + this.facing.x * 2.5;
+          s.lastY = p.y + this.facing.y * 2.5;
+        }
+      }
+      if (s.elapsed >= s.duration - 1e-4 && s.ticksFired >= s.maxTicks) {
+        s.active = false;
+      }
+    }
+  }
+
+  /** 鞭笞连续暗影波线：与血条/闪电链共用 enemyBars Graphics 每帧重绘，不新建对象 */
+  private drawShadowWhips(g: Phaser.GameObjects.Graphics): void {
+    const p = this.player;
+    for (let i = 0; i < this.shadowWhips.length; i++) {
+      const s = this.shadowWhips[i];
+      if (!s || !s.active) continue;
+      const p1 = toScreen(p.x, p.y, 0.65);
+      const p2 = toScreen(s.lastX, s.lastY, 0.65);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const phase = s.elapsed * 28;
+      const waveW = 5 + s.width * 3;
+      for (let pass = 0; pass < 2; pass++) {
+        g.lineStyle(
+          pass === 0 ? 7 : 2.5,
+          pass === 0 ? s.color : 0xf3e8ff,
+          pass === 0 ? 0.38 : 0.92,
+        );
+        g.beginPath();
+        g.moveTo(p1.x, p1.y);
+        for (let k = 1; k <= 8; k++) {
+          const t = k / 8;
+          const wobble =
+            k === 8
+              ? 0
+              : Math.sin(k * 1.7 - phase + i) * waveW * (pass === 0 ? 1.3 : 1);
+          g.lineTo(p1.x + dx * t + nx * wobble, p1.y + dy * t + ny * wobble);
+        }
+        g.strokePath();
+      }
+      g.fillStyle(s.color, 0.32);
+      g.fillCircle(p2.x, p2.y, 10);
+      g.fillStyle(0xf5d0fe, 0.88);
+      g.fillCircle(p2.x, p2.y, 4);
+    }
+  }
+
+  private castBeamLearnable(
+    def: LearnableSkillDef,
+    base: number,
+    dotDps: number,
+    critBonus: number,
+    col: number,
+    sfxKind: SkillSfxKind,
+    sig: SkillSignatureSpec,
+  ): boolean {
+    const run = this.run;
+    if (!run) return false;
+    const p = this.player;
+    const area = run.modifiers.areaMul;
+    const spec = learnableBeamSpec(
+      def,
+      isAwakened(run, masterySkillCardId(def.id)),
+    );
+    if (def.id === "shadow-whip")
+      return this.startShadowWhipCast(def, spec, base, critBonus, col, sfxKind);
+    const target =
+      def.role === "burst"
+        ? pickBurstTarget(
+            p.x,
+            p.y,
+            def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+            this.enemies,
+            this.canTargetLineOfSight,
+          )
+        : this.nearestEnemy(
+            p.x,
+            p.y,
+            def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+            this.canTargetLineOfSight,
+          );
+    if (!target) return false;
+    const baseDmg = base * spec.damageMul;
+    const dot = dotDps * spec.dotMul;
+    const halfW = (def.beamWidth ?? 0.8) * area * spec.widthMul;
+    const cross = Boolean(def.cross);
+    const length = (cross ? def.aoeRadius : def.range) * area * spec.lengthMul;
+    const baseAngle = Math.atan2(target.y - p.y, target.x - p.x);
+    const cx = cross ? target.x : p.x;
+    const cy = cross ? target.y : p.y;
+    this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
+
+    let roll: { amount: number; crit: boolean } | null = null;
+    let hits = 0;
+    if (def.id === "shadow-word-pain") {
+      // 暗言术·痛：主目标满效，溅射范围/目标上限随 spec 扩展（Lv0 默认 3m / 共 3 目标不变）；无死亡传染
+      const splashRadius =
+        (def.dotSplashRadius ?? 0) * (spec.dotSplashRadiusMul ?? 1);
+      const splashMax = Math.max(
+        1,
+        Math.floor((def.dotSplashMax ?? 1) + (spec.dotSplashMaxAdd ?? 0)),
+      );
+      const splashScale = def.dotSplashScale ?? 0.5;
+      const vulnAmpDef = def.vulnAmp ?? 0;
+      const vulnDurDef = def.vulnDur ?? 0;
+      this.applyDot(target, dot, def.dotDur ?? 0, 0, vulnAmpDef, vulnDurDef);
+      hits = 1;
+      if (splashRadius > 0 && splashMax > 1) {
+        const candidates: EnemyEntity[] = [];
+        for (const e of this.enemies) {
+          if (!e.active || e.activationId === target.activationId) continue;
+          if (
+            Math.hypot(e.x - target.x, e.y - target.y) <=
+            splashRadius + e.radius
+          ) {
+            candidates.push(e);
+          }
+        }
+        candidates.sort(
+          (a, b) =>
+            Math.hypot(a.x - target.x, a.y - target.y) -
+            Math.hypot(b.x - target.x, b.y - target.y),
+        );
+        for (const e of candidates) {
+          if (hits >= splashMax) break;
+          this.applyDot(
+            e,
+            dot * splashScale,
+            def.dotDur ?? 0,
+            0,
+            vulnAmpDef * splashScale,
+            vulnDurDef,
+          );
+          hits++;
+        }
+        if (hits > 1) {
+          this.spawnRing(target.x, target.y, col, splashRadius, 0.3, 0.55);
+        }
+      }
+    } else {
+      hits = this.resolveEnemyTargets(
+        (e) =>
+          cross
+            ? crossFanHit(
+                e.x,
+                e.y,
+                cx,
+                cy,
+                baseAngle,
+                spec.count,
+                spec.spreadRad,
+                length,
+                halfW,
+                e.radius,
+              )
+            : beamFanHit(
+                e.x,
+                e.y,
+                p.x,
+                p.y,
+                baseAngle,
+                spec.count,
+                spec.spreadRad,
+                length,
+                halfW,
+                e.radius,
+              ),
+        (e) => {
+          const ratio =
+            def.role === "burst"
+              ? splashDamageRatio(
+                  e.activationId === target.activationId,
+                  def.splashDamageMul ?? 0.28,
+                )
+              : 1;
+          const factor =
+            ratio *
+            (def.id === "seraph-orbit" && (e.vulnTimer > 0 || e.dotTimer > 0)
+              ? 1.25
+              : 1);
+          const activationId = e.activationId;
+          if (baseDmg * factor > 0) {
+            roll ??= this.rollPlayerDamage(baseDmg, critBonus);
+            this.damageEnemy(e, roll.amount * factor, roll.crit, true);
+          }
+          if (!isSameActiveTarget(e, activationId)) return;
+          this.applySlow(e, def.slow ?? 0, def.slowDur ?? 0);
+          this.applyDot(
+            e,
+            dot,
+            def.dotDur ?? 0,
+            def.dotSpreadRadius ?? 0,
+            def.vulnAmp ?? 0,
+            def.vulnDur ?? 0,
+          );
+        },
+      );
+    }
+
+    const shielded = Boolean(def.shieldPct && def.shieldPct > 0);
+    if (shielded) {
+      grantShield(
+        run,
+        def.shieldPct ?? 0,
+        def.duration ?? BALANCE.scene.defaultShieldDuration,
+      );
+    }
+    if (hits === 0 && !shielded) return false;
+    if (def.groundDuration && (def.groundDamageMul ?? 0) > 0) {
+      const gRadius =
+        (def.aoeRadius > 0 ? def.aoeRadius : 1.6) *
+        area *
+        (def.groundRadiusMul ?? 1);
+      this.spawnZone(
+        target.x,
+        target.y,
+        gRadius,
+        def.groundDuration,
+        0.5,
+        baseDmg * (def.groundDamageMul ?? 0),
+        col,
+        0,
+        0.7,
+        skillSigilTextureKey(sig.sigil),
+      );
+    }
+
+    this.audio.sfx.skill(sfxKind);
+    this.triggerPlayerAttackAnim(target.x, target.y, 0.36);
+    if (run.classDef.id === "warrior" && hits > 0) {
+      this.gainClassResource(6 * Math.min(hits, 3));
+    }
+    const renderStyle: BeamRenderStyle = cross
+      ? "slash"
+      : sig.beamStyle === "fissure"
+        ? "fissure"
+        : sig.beamStyle === "arcane"
+          ? "arcane"
+          : sig.beamStyle === "shadow"
+            ? "shadow"
+            : "holy";
+
+    for (let i = 0; i < spec.count; i++) {
+      const a = beamAngleAt(baseAngle, spec.count, spec.spreadRad, i);
+      const dx = Math.cos(a);
+      const dy = Math.sin(a);
+      if (cross) {
+        const ex = -dy;
+        const ey = dx;
+        this.skillFx.spawnBeam(
+          cx - dx * length,
+          cy - dy * length,
+          0.55,
+          cx + dx * length,
+          cy + dy * length,
+          0.55,
+          halfW,
+          col,
+          0.42,
+          renderStyle,
+        );
+        this.skillFx.spawnBeam(
+          cx - ex * length,
+          cy - ey * length,
+          0.55,
+          cx + ex * length,
+          cy + ey * length,
+          0.55,
+          halfW,
+          col,
+          0.42,
+          renderStyle,
+        );
+      } else {
+        const ex = p.x + dx * length;
+        const ey = p.y + dy * length;
+        this.skillFx.spawnBeam(
+          p.x,
+          p.y,
+          0.65,
+          ex,
+          ey,
+          0.65,
+          halfW,
+          col,
+          sig.beamStyle === "fissure" ? 0.62 : 0.4,
+          renderStyle,
+        );
+        if (sig.beamStyle === "fissure") {
+          for (let k = 0; k < 6; k++) {
+            const f = (k + 0.7) / 6.5;
+            const side = k % 2 === 0 ? 1 : -1;
+            const wx = p.x + dx * length * f - dy * halfW * 0.35 * side;
+            const wy = p.y + dy * length * f + dx * halfW * 0.35 * side;
+            this.skillFx.spawnEffectImage(
+              "fx-sig-body-rock-spike",
+              wx,
+              wy,
+              0.04,
+              {
+                clearTint: true,
+                scaleX: 0.85,
+                scaleY: 1.15,
+                dur: 0.72,
+                originY: 0.95,
+                rotation: side * 0.12,
+              },
+            );
+          }
+        } else if (sig.beamStyle === "holy") {
+          const s0 = toScreen(p.x, p.y, 0.65);
+          const s1 = toScreen(ex, ey, 0.65);
+          const dur = 0.24;
+          this.skillFx.spawnEffectImage(
+            "fx-sig-bullet-sun-spear",
+            p.x,
+            p.y,
+            0.65,
+            {
+              tint: col,
+              blendAdd: true,
+              scaleX: 1.45,
+              scaleY: 1.45,
+              dur,
+              vx: (s1.x - s0.x) / dur,
+              vy: (s1.y - s0.y) / dur,
+              rotation: Math.atan2(s1.y - s0.y, s1.x - s0.x),
+            },
+          );
+          this.skillFx.spawnSigil(ex, ey, 1.4, "holy-seal", col, 0.45, {
+            alpha: 0.8,
+          });
+        } else if (sig.beamStyle === "arcane") {
+          this.skillFx.spawnSigil(p.x, p.y, halfW * 2.2, "rune", col, 0.5, {
+            alpha: 0.9,
+          });
+          this.skillFx.spawnSigil(ex, ey, halfW * 1.8, "rune", col, 0.45, {
+            alpha: 0.8,
+          });
+          this.pf.burst("spark", col, ex, ey, 8, { z: 0.6 });
+        } else if (sig.beamStyle === "shadow") {
+          this.skillFx.spawnBeam(
+            p.x,
+            p.y,
+            0.8,
+            target.x,
+            target.y,
+            0.55,
+            0.14,
+            col,
+            0.32,
+            "lightning",
+          );
+        }
+      }
+    }
+
+    if (cross) {
+      this.skillFx.spawnSigil(cx, cy, length * 0.9, "shadow-cross", col, 0.55, {
+        alpha: 0.95,
+      });
+      this.pf.burst("smoke", 0x3c1958, cx, cy, 10, { z: 0.25 });
+      this.pf.burst("spark", col, cx, cy, 14, { z: 0.4 });
+      this.cameras.main.shake(75, 0.005);
+    } else if (sig.beamStyle === "fissure") {
+      this.pf.burst("ember", col, cx, cy, 12, { z: 0.3 });
+      this.cameras.main.shake(85, 0.006);
+    } else if (sig.beamStyle === "shadow") {
+      this.skillFx.spawnSigil(target.x, target.y, 1.65, "dark-eye", col, 0.95, {
+        alpha: 0.95,
+      });
+      this.pf.burst("smoke", 0x4b1775, target.x, target.y, 8, { z: 0.25 });
+      this.pf.burst("spark", col, target.x, target.y, 12, { z: 0.4 });
+      if (shielded) this.pf.burst("heal", col, p.x, p.y, 8, { z: 0.3 });
+    }
+    return true;
+  }
+
+  private strikeFallDuration(body: SkillCallBody): number {
+    switch (body) {
+      case "meteor":
+        return 0.6;
+      case "hammer":
+        return 0.52;
+      case "greatsword":
+        return 0.4;
+      case "net":
+        return 0.45;
+      case "light-pillar":
+        return 0.34;
+      default:
+        return 0.32;
+    }
+  }
+
+  private castCallLearnable(
+    def: LearnableSkillDef,
+    base: number,
+    dotDps: number,
+    critBonus: number,
+    col: number,
+    sfxKind: SkillSfxKind,
+    sig: SkillSignatureSpec,
+  ): boolean {
+    const run = this.run;
+    if (!run) return false;
+    const p = this.player;
+    const area = run.modifiers.areaMul;
+    const target =
+      def.role === "burst"
+        ? pickBurstTarget(
+            p.x,
+            p.y,
+            def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+            this.enemies,
+            this.canTargetLineOfSight,
+          )
+        : this.nearestEnemy(
+            p.x,
+            p.y,
+            def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+            this.canTargetLineOfSight,
+          );
+    if (!target) return false;
+    const body = sig.callBody ?? "meteor";
+    if (!sig.callBody) return false;
+
+    const spec = learnableCallSpec(
+      def,
+      isAwakened(run, masterySkillCardId(def.id)),
+    );
+    const radius = def.aoeRadius * area * spec.radiusMul;
+    const scatter = (def.scatterRadius ?? 0) * area * spec.scatterMul;
+    const fallDur = this.strikeFallDuration(body);
+    const dot = dotDps * spec.dotMul;
+    const baseAngle = Math.atan2(target.y - p.y, target.x - p.x);
+    this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
+    this.triggerPlayerAttackAnim(target.x, target.y, 0.4);
+
+    for (let i = 0; i < spec.count; i++) {
+      const splashRule = callStrikeSplashRule(
+        def.role,
+        def.splashDamageMul,
+        i === 0,
+      );
+      callStrikeOffset(
+        i,
+        spec.count,
+        scatter,
+        run.rng.next(),
+        run.rng.next(),
+        this.callOffsetScratch,
+      );
+      let sx = target.x + this.callOffsetScratch.x;
+      let sy = target.y + this.callOffsetScratch.y;
+      if (isBlockedAt(this.map, sx, sy, 0.2)) {
+        sx = target.x + this.callOffsetScratch.x * 0.3;
+        sy = target.y + this.callOffsetScratch.y * 0.3;
+      }
+      sx = clampMapX(this.map, sx, 0.8);
+      sy = clampMapY(this.map, sy, 0.8);
+      this.skillFx.spawnStrike({
+        skillId: def.id,
+        motif: sig.motif,
+        role: def.role,
+        callBody: body,
+        impact: sig.impact,
+        x: sx,
+        y: sy,
+        radius,
+        damage: base * spec.damageMul,
+        critBonus,
+        slowPct: def.slow ?? 0,
+        slowDur: def.slowDur ?? 0,
+        dotDps: dot,
+        dotDur: def.dotDur ?? 0,
+        splashMul: splashRule.splashMul,
+        primaryId: splashRule.primaryScaled ? target.activationId : 0,
+        color: col,
+        sigil: sig.sigil,
+        fallDelay: callStrikeDelay(
+          i,
+          spec.count,
+          def.fallDelay ?? 0.5,
+          def.duration ?? 0,
+        ),
+        fallDuration: fallDur,
+        seed: run.fxRng.next() * 100,
+      });
+    }
+    this.audio.sfx.skill(sfxKind);
+    this.cameras.main.shake(45, 0.0025);
+    return true;
+  }
+
+  private startOrbitCast(
+    def: LearnableSkillDef,
+    base: number,
+    critBonus: number,
+    col: number,
+    sfxKind: SkillSfxKind,
+    sig: SkillSignatureSpec,
+  ): boolean {
+    const run = this.run;
+    if (!run) return false;
+    const p = this.player;
+    const area = run.modifiers.areaMul;
+    const near = this.nearestEnemy(p.x, p.y, 11);
+    if (!near) return false;
+    const body = sig.orbitBody ?? "knife";
+    const spec = learnableOrbitSpec(
+      def,
+      isAwakened(run, masterySkillCardId(def.id)),
+    );
+    let cast = this.orbitCasts.find((o) => !o.active);
+    if (!cast) {
+      cast = this.orbitCasts.reduce((a, b) =>
+        a.timeLeft < b.timeLeft ? a : b,
+      );
+    }
+    const count = Math.min(MAX_ORBIT_BLADES, Math.max(1, spec.count));
+    const radius = def.aoeRadius * area * spec.radiusMul;
+    cast.active = true;
+    cast.elapsed = 0;
+    cast.lastTickElapsed = 0;
+    cast.duration = (def.duration ?? 4) * spec.durationMul;
+    cast.timeLeft = cast.duration;
+    cast.radius = radius;
+    cast.count = count;
+    cast.angularSpeed = def.orbitSpeed ?? 4;
+    cast.phaseOffset = Math.atan2(near.y - p.y, near.x - p.x);
+    cast.tickInterval = def.tickInterval ?? 0.35;
+    cast.tickTimer = cast.tickInterval * 0.5;
+    cast.trailTimer = 0;
+    cast.damage = base * spec.damageMul;
+    cast.critBonus = critBonus;
+    cast.slowPct = def.slow ?? 0;
+    cast.slowDur = def.slowDur ?? 0;
+    cast.color = col;
+    cast.orbitBody = body;
+    cast.sourceTag = def.id;
+    cast.damageOpts.sourceTag = def.id;
+    if (def.shieldPct && def.shieldPct > 0) {
+      grantShield(
+        run,
+        def.shieldPct,
+        def.duration ?? BALANCE.scene.defaultShieldDuration,
+      );
+    }
+
+    const key = orbitBodyTextureKey(body);
+    for (let i = 0; i < MAX_ORBIT_BLADES; i++) {
+      if (i >= count) {
+        const old = cast.sprites[i];
+        if (old) old.setVisible(false).setActive(false);
+        continue;
+      }
+      let spr = cast.sprites[i];
+      if (!spr) {
+        spr = this.add.image(0, 0, key);
+        cast.sprites[i] = spr;
+      }
+      const scale =
+        body === "holy-cross" ? 1.05 : body === "hammer" ? 0.88 : 1.2;
+      spr
+        .setTexture(key)
+        .setOrigin(0.5, 0.5)
+        .setBlendMode(
+          body === "holy-cross"
+            ? Phaser.BlendModes.ADD
+            : Phaser.BlendModes.NORMAL,
+        );
+      if (body === "hammer") spr.clearTint();
+      else spr.setTint(col);
+      spr
+        .setAlpha(0.96)
+        .setScale(scale, scale)
+        .setVisible(true)
+        .setActive(true);
+    }
+    if (def.shieldPct && def.shieldPct > 0) {
+      this.pf.burst("heal", FX_COLOR.holy, p.x, p.y, 8, { z: 0.3 });
+    }
+    this.skillFx.spawnSigil(p.x, p.y, radius, sig.sigil, col, cast.duration, {
+      alpha: 0.55,
+      followPlayer: true,
+    });
+    this.pf.burst("spark", col, p.x, p.y, 14, { z: 0.4 });
+    this.audio.sfx.skill(sfxKind);
+    this.triggerPlayerAttackAnim(near.x, near.y, 0.36);
+    return true;
+  }
+
+  private updateOrbitCasts(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    for (const cast of this.orbitCasts) {
+      if (!cast.active) continue;
+      cast.elapsed += dt;
+      cast.timeLeft -= dt;
+      if (cast.timeLeft <= 0) {
+        cast.active = false;
+        for (const spr of cast.sprites) {
+          if (spr) spr.setVisible(false).setActive(false);
+        }
+        continue;
+      }
+      for (let i = 0; i < cast.count; i++) {
+        const a = orbitBladeAngle(
+          i,
+          cast.count,
+          cast.elapsed,
+          cast.angularSpeed,
+          cast.phaseOffset,
+        );
+        const wx = this.player.x + Math.cos(a) * cast.radius;
+        const wy = this.player.y + Math.sin(a) * cast.radius;
+        cast.bladeX[i] = wx;
+        cast.bladeY[i] = wy;
+        const spr = cast.sprites[i];
+        if (!spr) continue;
+        const s = toScreen(wx, wy, 0.55);
+        spr.setPosition(s.x, s.y).setDepth(depthOf(wx, wy) + 0.55);
+        if (cast.orbitBody === "knife") {
+          const sv = worldDirToScreen(-Math.sin(a), Math.cos(a));
+          spr.setRotation(Math.atan2(sv.y, sv.x) + cast.elapsed * 4);
+        } else if (cast.orbitBody === "hammer") {
+          spr.setRotation(cast.elapsed * 6.5);
+        } else {
+          spr.setRotation(cast.elapsed * 2.2);
+        }
+      }
+      cast.trailTimer -= dt;
+      if (cast.trailTimer <= 0) {
+        cast.trailTimer = 0.09;
+        for (let i = 0; i < Math.min(4, cast.count); i++) {
+          this.pf.emit(
+            "trail",
+            cast.color,
+            cast.bladeX[i * 2],
+            cast.bladeY[i * 2],
+            0.55,
+          );
+        }
+      }
+      cast.tickTimer -= dt;
+      if (cast.tickTimer > 0) continue;
+      cast.tickTimer += cast.tickInterval;
+      const prevElapsed = cast.lastTickElapsed;
+      const elapsedNow = cast.elapsed;
+      cast.lastTickElapsed = elapsedNow;
+      let roll: { amount: number; crit: boolean } | null = null;
+      let sparks = 0;
+      this.resolveEnemyTargets(
+        (e) =>
+          orbitSweepHitsPoint(
+            this.player.x,
+            this.player.y,
+            prevElapsed,
+            elapsedNow,
+            cast.radius,
+            cast.count,
+            cast.angularSpeed,
+            cast.phaseOffset,
+            e.x,
+            e.y,
+            ORBIT_BLADE_HIT_RADIUS + e.radius,
+            BALANCE.skillModel.orbitTickSubsteps,
+          ),
+        (e) => {
+          const activationId = e.activationId;
+          const r = (roll ??= this.rollPlayerDamage(
+            cast.damage,
+            cast.critBonus,
+          ));
+          this.damageEnemy(e, r.amount, r.crit, true, cast.damageOpts);
+          if (!isSameActiveTarget(e, activationId)) return;
+          this.applySlow(e, cast.slowPct, cast.slowDur);
+          if (sparks < 6) {
+            sparks++;
+            this.pf.burst("spark", cast.color, e.x, e.y, 2, { z: 0.4 });
+          }
+        },
+      );
+    }
+  }
+
+  /** 同一次范围效果只处理施放开始时的目标，避免中途生成的子怪二次受击 */
+  private resolveEnemyTargets(
+    predicate: (e: EnemyEntity) => boolean,
+    apply: (e: EnemyEntity) => void,
+  ): number {
+    return resolveCombatTargets(
+      this.enemies,
+      (e) => e.activationId,
+      predicate,
+      apply,
+    );
+  }
+
+  private applySlow(e: EnemyEntity, slowPct: number, slowDur: number): void {
+    if (!e.active || slowPct <= 0 || slowDur <= 0) return;
+    const next = mergeSlowState(e.slowMul, e.slowTimer, slowPct, slowDur);
+    e.slowMul = next.speedMul;
+    e.slowTimer = next.timer;
+    if (e.sprite && e.hitFlash <= 0) e.sprite.setTint(0x8fd6ff);
+  }
+
+  /** 冻结：期间无法移动/攻击，精英与巨型时长减半；复用减速计时显示蓝色状态环 */
+  private applyFreeze(e: EnemyEntity, dur: number): void {
+    if (!e.active || dur <= 0) return;
+    const actual = freezeDurationForTarget(
+      dur,
+      Boolean(e.bossKind),
+      e.elite || e.miniBoss || e.affix !== null,
+    );
+    if (actual <= 0) return;
+    e.freezeTimer = Math.max(e.freezeTimer, actual);
+    e.slowTimer = Math.max(e.slowTimer, actual);
+    this.pf.burst("ice", FX_COLOR.ice, e.x, e.y, 5, { z: 0.3 });
+  }
+
+  private applyDot(
+    e: EnemyEntity,
+    dps: number,
+    dur: number,
+    spreadRadius = 0,
+    vulnAmp = 0,
+    vulnDur = 0,
+    spreadDepth = 0,
+    sourceKey = "",
+    nonLethal = false,
+    lifestealPct = 0,
+  ): void {
+    if (!e.active) return;
+    if (dps > 0 && dur > 0) {
+      const key = sourceKey || this.damageTag || "skill";
+      if (
+        applyDotSource(
+          e.dotSlots,
+          key,
+          dps,
+          dur,
+          spreadRadius,
+          spreadDepth,
+          vulnAmp,
+          vulnDur,
+          nonLethal,
+          lifestealPct,
+        )
+      ) {
+        summarizeDotSources(e.dotSlots, e.dotSummary);
+        e.dotDps = e.dotSummary.dps;
+        e.dotTimer = e.dotSummary.timeLeft;
+        e.dotSpreadRadius = e.dotSummary.spreadRadius;
+      }
+    }
+    if (vulnAmp > 0 && vulnDur > 0) {
+      e.vulnAmp = Math.max(e.vulnAmp, vulnAmp);
+      e.vulnTimer = Math.max(e.vulnTimer, vulnDur);
+    }
+  }
+
+  /** 毒蛇钉刺死亡传染：只传染带传染属性的来源槽自身 DoT，最多 2 个目标、最多 2 层 */
+  private spreadDeathDebuffs(x: number, y: number, src: DotSpreadSource): void {
+    if (src.radius <= 0 || src.dps <= 0 || !canSpreadDotDepth(src.depth))
+      return;
+    const candidates: EnemyEntity[] = [];
+    for (const t of this.enemies) {
+      if (!t.active) continue;
+      if (Math.hypot(t.x - x, t.y - y) <= src.radius + t.radius)
+        candidates.push(t);
+    }
+    candidates.sort(
+      (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
+    );
+    const nextDepth = src.depth + 1;
+    let spread = 0;
+    for (const t of candidates) {
+      if (spread >= DOT_SPREAD_MAX_TARGETS) break;
+      this.applyDot(
+        t,
+        src.dps,
+        src.dur,
+        src.radius,
+        src.vulnAmp,
+        src.vulnDur,
+        nextDepth,
+        src.key,
+      );
+      spread++;
+    }
+    if (spread > 0) {
+      const col = src.vulnAmp > 0 ? 0xc026d3 : 0x65e85a;
+      this.spawnRing(x, y, col, src.radius, 0.34, 0.6);
+      this.pf.burst("smoke", col, x, y, 6, { z: 0.25 });
+    }
+  }
+
+  /** 玩家伤害掷骰：消费暗影步的“下一次必定暴击”标记 */
+  private rollPlayerDamage(
+    base: number,
+    critBonus = 0,
+    forceCrit = false,
+    consumeGuarantee = true,
+  ): { amount: number; crit: boolean } {
+    const run = this.run;
+    if (!run) return { amount: base, crit: false };
+    const force = forceCrit || (consumeGuarantee && consumeGuaranteedCrit(run));
+    return rollDamage(
+      base * relicDamageMul(run),
+      run.modifiers,
+      run.rng,
+      critBonus,
+      force,
+    );
   }
 
   private updateSpawning(dt: number): void {
@@ -1206,6 +5085,109 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < tuning.batch; i++) this.spawnEnemy();
   }
 
+  private updateEventSchedule(dt: number): void {
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.ui.hideBanner();
+    }
+    this.miniBossTimer -= dt;
+    if (this.miniBossTimer <= 0) {
+      this.miniBossTimer += MINI_BOSS_INTERVAL;
+      this.spawnMiniBoss();
+    }
+    this.eventTimer -= dt;
+    if (this.eventTimer <= 0) {
+      this.eventTimer += EVENT_INTERVAL;
+      this.triggerEventWave();
+    }
+  }
+
+  private spawnMiniBoss(): void {
+    const run = this.run;
+    if (!run) return;
+    const pt = this.findSpawnPoint(0.9, 10, 12.5);
+    if (!pt) return;
+    const affix = miniBossAffixAt(this.miniBossSpawned);
+    this.miniBossSpawned += 1;
+    this.placeEnemy(pt.x, pt.y, "brute", { forceAffix: affix, miniBoss: true });
+    this.ui.showBanner(
+      "巨型精英降临",
+      "击杀必掉白银宝箱、治疗宝珠、海量经验与额外重抽次数",
+      "#ffb84d",
+    );
+    this.bannerTimer = 3.2;
+    this.spawnRing(pt.x, pt.y, 0xffb84d, 3.2, 0.45, 0.85);
+    this.pf.burst("ember", FX_COLOR.fire, pt.x, pt.y, 14, { z: 0.35 });
+    this.spawnFloatLabel(pt.x, pt.y - 0.9, "巨型精英", "#ffb84d");
+    this.audio.sfx.elite();
+    this.cameras.main.shake(140, 0.006);
+  }
+
+  private triggerEventWave(): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    const kind = pickEventKind(run.rng, this.lastEventKind);
+    this.lastEventKind = kind;
+    const def = EVENT_DEFS[kind];
+    this.ui.showBanner(def.title, def.subtitle, def.color);
+    this.bannerTimer = 3.2;
+
+    switch (kind) {
+      case "ring-siege": {
+        this.audio.sfx.elite();
+        const gap = run.rng.range(0, Math.PI * 2);
+        const pts = ringSiegePoints(
+          p.x,
+          p.y,
+          RING_SIEGE_RADIUS,
+          ringSiegeCount(run.time),
+          gap,
+        );
+        for (const pt of pts) {
+          if (!inPlayableBounds(this.map, pt.x, pt.y, 1.5)) continue;
+          if (isBlockedAt(this.map, pt.x, pt.y, 0.4)) continue;
+          const k = pickEnemyKind(run.time, run.rng, this.pickEnemyOpts());
+          this.placeEnemy(pt.x, pt.y, k, { forceNoElite: true });
+          this.spawnBurst(pt.x, pt.y, 0xff5a4a, 0.2, 0.85, 0.2, 0.6);
+        }
+        this.spawnRing(p.x, p.y, 0xff6b4a, RING_SIEGE_RADIUS, 0.55, 0.5);
+        const gx = p.x + Math.cos(gap) * 4.2;
+        const gy = p.y + Math.sin(gap) * 4.2;
+        this.spawnRing(gx, gy, FX_COLOR.ice, 1.4, 0.7, 0.7);
+        this.spawnFloatLabel(gx, gy, "突围方向", "#7be0ff");
+        break;
+      }
+      case "treasure-rush": {
+        this.audio.sfx.cardPick();
+        const n = treasureImpCount(run.time);
+        for (let i = 0; i < n; i++) {
+          const pt = this.findSpawnPoint(0.3, 9, 11.5, 7);
+          if (!pt) continue;
+          this.placeEnemy(pt.x, pt.y, "runner", {
+            forceNoElite: true,
+            treasure: true,
+            lifeTime: TREASURE_IMP_LIFETIME,
+          });
+          this.spawnRing(pt.x, pt.y, 0xffd75e, 1.2, 0.35, 0.8);
+          this.spawnFloatLabel(pt.x, pt.y, "宝箱斥候", "#ffd75e");
+        }
+        break;
+      }
+      case "elite-duo": {
+        this.audio.sfx.elite();
+        const [a1, a2] = pickEliteDuo(run.rng);
+        const affixes: readonly EliteAffix[] = [a1, a2];
+        for (const affix of affixes) {
+          const pt = this.findSpawnPoint(0.7, 10, 12.5);
+          if (!pt) continue;
+          this.placeEnemy(pt.x, pt.y, "brute", { forceAffix: affix });
+        }
+        break;
+      }
+    }
+  }
+
   /* ------------------------------------------------------------------ */
   /* 攻击                                                                 */
   /* ------------------------------------------------------------------ */
@@ -1214,11 +5196,23 @@ export class GameScene extends Phaser.Scene {
     x: number,
     y: number,
     maxDist: number,
+    canTarget?: (e: EnemyEntity) => boolean,
+  ): EnemyEntity | null {
+    return this.nearestEnemyExcluding(x, y, maxDist, null, canTarget);
+  }
+
+  private nearestEnemyExcluding(
+    x: number,
+    y: number,
+    maxDist: number,
+    exclude: EnemyEntity | null,
+    canTarget?: (e: EnemyEntity) => boolean,
   ): EnemyEntity | null {
     let best: EnemyEntity | null = null;
     let bestD = maxDist * maxDist;
     for (const e of this.enemies) {
-      if (!e.active) continue;
+      if (!e.active || e === exclude) continue;
+      if (canTarget && !canTarget(e)) continue;
       const dx = e.x - x;
       const dy = e.y - y;
       const d = dx * dx + dy * dy;
@@ -1237,7 +5231,13 @@ export class GameScene extends Phaser.Scene {
     const skill = def.startSkill;
     const area = run.modifiers.areaMul;
     const range = skill.range * area;
-    const target = this.nearestEnemy(this.player.x, this.player.y, range + 0.6);
+    const target = pickStartSkillTarget(
+      this.player.x,
+      this.player.y,
+      range,
+      this.enemies,
+      this.canTargetLineOfSight,
+    );
     if (!target) return false;
 
     const dx = target.x - this.player.x;
@@ -1262,28 +5262,38 @@ export class GameScene extends Phaser.Scene {
     const def = run.classDef;
     const skill = def.startSkill;
     const p = this.player;
-    const fx = target.x - p.x;
-    const fy = target.y - p.y;
+    const tx = target.x;
+    const ty = target.y;
+    const fx = tx - p.x;
+    const fy = ty - p.y;
     const flen = Math.hypot(fx, fy) || 1;
     const nx = fx / flen;
     const ny = fy / flen;
     this.facing = { x: nx, y: ny };
+    this.triggerPlayerAttackAnim(target.x, target.y, 0.32);
 
     const cosHalf = Math.cos(skill.halfAngle);
-    const base = skillBaseDamage(run, skill);
+    const startCard = masteryStartCardId(def.id);
+    const awakened = isAwakened(run, startCard);
+    const base = skillBaseDamage(run, skill, startCard);
+    const dmgBase = awakened
+      ? base * startAwakenDamageScale(skill, def.id)
+      : base;
     const critBonus = (skill.critBonus ?? 0) + ultCritBonus(run);
-    let hits = 0;
-    for (const e of this.enemies) {
-      if (!e.active) continue;
-      const ex = e.x - p.x;
-      const ey = e.y - p.y;
-      const d = Math.hypot(ex, ey);
-      if (d > range + e.radius) continue;
-      if (d > 0.05 && (ex * nx + ey * ny) / d < cosHalf) continue;
-      const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
-      this.damageEnemy(e, roll.amount, roll.crit, true);
-      hits++;
-    }
+    this.audio.sfx.skill("melee");
+    const hits = this.resolveEnemyTargets(
+      (e) => {
+        const ex = e.x - p.x;
+        const ey = e.y - p.y;
+        const d = Math.hypot(ex, ey);
+        if (d > range + e.radius) return false;
+        return d <= 0.05 || (ex * nx + ey * ny) / d >= cosHalf;
+      },
+      (e) => {
+        const roll = this.rollPlayerDamage(dmgBase, critBonus);
+        this.damageEnemy(e, roll.amount, roll.crit, true);
+      },
+    );
     const col = colorNum(def.color);
     this.spawnBurst(
       p.x + nx * range * 0.55,
@@ -1295,6 +5305,39 @@ export class GameScene extends Phaser.Scene {
       0.6,
     );
     const dirScreen = this.screenAngle(nx, ny);
+    this.fxSprites.spawnSlash(
+      p.x + nx * range * 0.45,
+      p.y + ny * range * 0.45,
+      dirScreen,
+      col,
+      range * 0.8,
+    );
+    if (def.id === "paladin") {
+      this.fxSprites.spawnSlash(
+        p.x + nx * range * 0.42,
+        p.y + ny * range * 0.42,
+        dirScreen + 90,
+        0xffe9a8,
+        range * 0.7,
+      );
+      this.skillFx.spawnSigil(
+        p.x + nx * range * 0.35,
+        p.y + ny * range * 0.35,
+        1.7,
+        "holy-seal",
+        col,
+        0.38,
+        { alpha: 0.85 },
+      );
+    } else {
+      this.fxSprites.spawnSlash(
+        p.x + nx * range * 0.4,
+        p.y + ny * range * 0.4,
+        dirScreen - 16,
+        0xffb067,
+        range * 0.72,
+      );
+    }
     this.pf.burst("spark", col, p.x + nx * 0.7, p.y + ny * 0.7, 10, {
       z: 0.35,
       angle: dirScreen,
@@ -1305,28 +5348,106 @@ export class GameScene extends Phaser.Scene {
       angle: dirScreen,
       spread: 60,
     });
-    if (hits > 0) {
-      if (def.id === "warrior") this.gainClassResource(10 * Math.min(hits, 3));
-      else if (def.id === "paladin") this.gainClassResource(Math.min(hits, 2));
+    if (hits > 0 && def.id === "warrior") {
+      this.gainClassResource(10 * Math.min(hits, 3));
+    }
+    if (!awakened) return;
+    if (def.id === "paladin") {
+      // 觉醒·圣光余震：命中后在目标脚下留下小奉献区
+      if (hits > 0) {
+        this.spawnZone(
+          tx,
+          ty,
+          AWAKEN_PALADIN_ZONE_RADIUS * run.modifiers.areaMul,
+          AWAKEN_PALADIN_ZONE_DURATION,
+          0.5,
+          dmgBase * AWAKEN_PALADIN_ZONE_DAMAGE_MUL,
+          col,
+          0,
+          0.7,
+          skillSigilTextureKey("holy-seal"),
+        );
+      }
+    } else {
+      // 觉醒·回旋剑气：追加一圈环形冲击
+      const ringRadius = range * AWAKEN_CONE_RING_RADIUS_MUL;
+      const ringRoll = this.rollPlayerDamage(
+        dmgBase * AWAKEN_CONE_RING_DAMAGE_MUL,
+        critBonus,
+      );
+      this.resolveEnemyTargets(
+        (e) => Math.hypot(e.x - p.x, e.y - p.y) <= ringRadius + e.radius,
+        (e) => this.damageEnemy(e, ringRoll.amount, ringRoll.crit, true),
+      );
+      this.spawnRing(p.x, p.y, col, ringRadius, 0.26, 0.55);
+      this.pf.burst("spark", col, p.x, p.y, 8, { z: 0.3 });
     }
   }
 
   private castStrike(target: EnemyEntity): void {
     const run = this.run;
     if (!run) return;
+    this.triggerPlayerAttackAnim(target.x, target.y, 0.3);
     const def = run.classDef;
     const skill = def.startSkill;
-    const base = skillBaseDamage(run, skill);
-    const critBonus = (skill.critBonus ?? 0) + ultCritBonus(run);
-    const roll = rollDamage(base, run.modifiers, run.rng, critBonus);
+    const area = run.modifiers.areaMul;
+    const startCard = masteryStartCardId(def.id);
+    const awakened = isAwakened(run, startCard);
+    const base = skillBaseDamage(run, skill, startCard);
+    const dmgBase = awakened
+      ? base * startAwakenDamageScale(skill, def.id)
+      : base;
+    const critBonus =
+      (skill.critBonus ?? 0) +
+      ultCritBonus(run) +
+      (awakened ? AWAKEN_STRIKE_CRIT_BONUS : 0);
+    const roll = this.rollPlayerDamage(dmgBase, critBonus);
     const tx = target.x;
     const ty = target.y;
+    const targetActivationId = target.activationId;
     const col = colorNum(def.color);
+    this.audio.sfx.skill("melee");
     this.damageEnemy(target, roll.amount, roll.crit, true);
     this.spawnBurst(tx, ty, col, 0.3, 1.15, 0.16, 0.6);
+    this.skillFx.spawnSigil(tx, ty, 1.1, "shadow-cross", col, 0.3, {
+      alpha: 0.9,
+    });
+    this.fxSprites.spawnSlash(
+      tx,
+      ty,
+      this.screenAngle(tx - this.player.x, ty - this.player.y) + 65,
+      col,
+      1.7,
+    );
+    this.pf.burst("smoke", 0x3c1958, tx, ty, 3, { z: 0.2 });
     this.pf.burst("spark", col, tx, ty, 6, { z: 0.35 });
     this.pf.burst("shard", col, tx, ty, 2, { z: 0.3 });
     this.gainClassResource(1);
+    if (awakened) {
+      // 觉醒·双影：追击另一名敌人（按原目标激活序号排除，防分裂槽位复用误排除新怪）
+      const exclude = this.chainExclude;
+      exclude.length = 0;
+      exclude.push(targetActivationId);
+      const second = findNearestUnvisitedTarget(
+        tx,
+        ty,
+        AWAKEN_STRIKE_EXTRA_RANGE * area,
+        this.enemies,
+        exclude,
+        (en) => en.activationId,
+      );
+      if (second) {
+        const extra = this.rollPlayerDamage(
+          dmgBase * AWAKEN_STRIKE_EXTRA_DAMAGE_MUL,
+          critBonus,
+        );
+        const sx = second.x;
+        const sy = second.y;
+        this.damageEnemy(second, extra.amount, extra.crit, true);
+        this.spawnBurst(sx, sy, col, 0.3, 1.15, 0.16, 0.6);
+        this.pf.burst("spark", col, sx, sy, 5, { z: 0.35 });
+      }
+    }
   }
 
   private castProjectile(target: EnemyEntity): void {
@@ -1342,71 +5463,149 @@ export class GameScene extends Phaser.Scene {
     const ux = dx / len;
     const uy = dy / len;
     this.facing = { x: ux, y: uy };
+    this.triggerPlayerAttackAnim(target.x, target.y, 0.34);
 
-    const base = skillBaseDamage(run, skill);
+    const startCard = masteryStartCardId(def.id);
+    const awakened = isAwakened(run, startCard);
+    const base = skillBaseDamage(run, skill, startCard);
+    const dmgBase = awakened
+      ? base * startAwakenDamageScale(skill, def.id)
+      : base;
     const critBonus = (skill.critBonus ?? 0) + ultCritBonus(run);
+    this.audio.sfx.skill(classStartSfx(def.id));
 
     if (def.id === "mage") {
-      const charge = consumeMageCharge(run.resource, def.resource.max);
-      run.resource = charge.resource;
-      const empowered = charge.empowered;
-      const aoe = skill.aoeRadius * area * (empowered ? 1.85 : 1);
-      const dmg = base * (empowered ? 1.9 : 1);
-      const speed = skill.projSpeed * (empowered ? 0.88 : 1);
+      const aoe =
+        skill.aoeRadius * area * (awakened ? AWAKEN_MAGE_MAIN_AOE_MUL : 1);
       this.spawnBullet(
         p.x + ux * 0.45,
         p.y + uy * 0.45,
         Math.atan2(uy, ux),
-        speed,
-        dmg,
-        skill.projRadius * (empowered ? 1.5 : 1),
+        skill.projSpeed,
+        dmgBase,
+        skill.projRadius,
         aoe,
-        empowered ? 0xffd166 : 0xff8a3d,
+        0xff8a3d,
         critBonus,
         false,
-        2.4,
+        BALANCE.skillModel.startLifeMage,
+        0,
+        0,
+        0,
+        0,
+        "fireball",
+        run.modifiers.bounceCount,
       );
       this.pf.burst(
         "spark",
-        empowered ? FX_COLOR.fireHot : FX_COLOR.fire,
+        FX_COLOR.fire,
         p.x + ux * 0.45,
         p.y + uy * 0.45,
-        empowered ? 8 : 4,
+        4,
         { z: 0.55, angle: this.screenAngle(ux, uy), spread: 30 },
       );
+      if (awakened) {
+        // 觉醒·双生火球：两侧各补一发小火球
+        const baseAngle = Math.atan2(uy, ux);
+        for (let i = 0; i < AWAKEN_MAGE_SIDE_COUNT; i++) {
+          const ang =
+            baseAngle +
+            (i === 0 ? -1 : 1) * BALANCE.mastery.awakenMageSideSpreadRad;
+          this.spawnBullet(
+            p.x + Math.cos(ang) * 0.45,
+            p.y + Math.sin(ang) * 0.45,
+            ang,
+            skill.projSpeed * BALANCE.mastery.awakenMageSideSpeedMul,
+            dmgBase * AWAKEN_MAGE_SIDE_DAMAGE_MUL,
+            skill.projRadius * 0.8,
+            skill.aoeRadius * area * AWAKEN_MAGE_SIDE_AOE_MUL,
+            0xff8a3d,
+            critBonus,
+            false,
+            BALANCE.skillModel.startMageSideLife,
+            0,
+            0,
+            0,
+            0,
+            "fireball",
+            run.modifiers.bounceCount,
+          );
+        }
+      }
     } else if (def.id === "hunter") {
+      const swiftCol = 0x8ff5cf;
+      const swiftVisual: BulletVisual =
+        skill.visual === "swift-arrow" ? skill.visual : "arrow";
       this.spawnBullet(
         p.x + ux * 0.45,
         p.y + uy * 0.45,
         Math.atan2(uy, ux),
         skill.projSpeed,
-        base,
+        dmgBase,
         skill.projRadius,
         0,
-        0xd6f08a,
+        swiftCol,
         critBonus,
-        true,
-        1.8,
+        false,
+        BALANCE.skillModel.startLifeHunter,
+        0,
+        0,
+        0,
+        0,
+        swiftVisual,
+        run.modifiers.bounceCount,
       );
-      this.pf.burst("spark", 0xd6f08a, p.x + ux * 0.45, p.y + uy * 0.45, 3, {
+      this.pf.burst("spark", swiftCol, p.x + ux * 0.45, p.y + uy * 0.45, 3, {
         z: 0.55,
         angle: this.screenAngle(ux, uy),
-        spread: 25,
+        spread: 18,
       });
+      if (awakened) {
+        const baseAngle = Math.atan2(uy, ux);
+        for (let i = 0; i < 2; i++) {
+          const ang =
+            baseAngle + (i === 0 ? -1 : 1) * AWAKEN_HUNTER_SIDE_SPREAD;
+          this.spawnBullet(
+            p.x + Math.cos(ang) * 0.45,
+            p.y + Math.sin(ang) * 0.45,
+            ang,
+            skill.projSpeed,
+            dmgBase * AWAKEN_HUNTER_SIDE_DAMAGE_MUL,
+            skill.projRadius,
+            0,
+            swiftCol,
+            critBonus,
+            false,
+            BALANCE.skillModel.startLifeHunter,
+            0,
+            0,
+            0,
+            0,
+            swiftVisual,
+            run.modifiers.bounceCount,
+          );
+        }
+      }
     } else {
-      // 牧师惩击
+      // 牧师惩击（觉醒后附带小范围爆炸）
       this.spawnBullet(
         p.x + ux * 0.45,
         p.y + uy * 0.45,
         Math.atan2(uy, ux),
         skill.projSpeed,
-        base,
+        dmgBase,
         skill.projRadius,
-        0,
+        awakened ? AWAKEN_PRIEST_AOE_RADIUS * area : 0,
         0xfff0b8,
         critBonus,
         false,
-        2.2,
+        BALANCE.skillModel.startLifePriest,
+        0,
+        0,
+        0,
+        0,
+        "holy",
+        run.modifiers.bounceCount,
       );
       this.pf.burst("spark", 0xfff0b8, p.x + ux * 0.45, p.y + uy * 0.45, 3, {
         z: 0.55,
@@ -1428,13 +5627,26 @@ export class GameScene extends Phaser.Scene {
     critBonus: number,
     gainFocus: boolean,
     life: number,
-    slow = 0,
+    slowPct = 0,
     slowDur = 0,
     dotDps = 0,
     dotDur = 0,
-  ): void {
-    const slot = this.bullets.find((b) => !b.active);
-    if (!slot) return;
+    visual: BulletVisual = "orb",
+    bounces = 0,
+    ignoreId = 0,
+    splashDamageMul = 1,
+    bounceDamageMul = BOUNCE_DAMAGE_MUL,
+    pierce = 0,
+    motif = "",
+    spin = 0,
+    impactStyle = "",
+    dotSpreadRadius = 0,
+    sourceTag?: string,
+  ): boolean {
+    // 满载时回收剩余寿命最短的旧弹体，保证新技能不会因池满而空放
+    const acq = acquireRecyclableSlot(this.bullets, (b) => b.life);
+    if (!acq) return false;
+    const slot = acq.slot;
     slot.active = true;
     slot.x = x;
     slot.y = y;
@@ -1448,24 +5660,65 @@ export class GameScene extends Phaser.Scene {
     slot.critBonus = critBonus;
     slot.gainFocus = gainFocus;
     slot.trailTimer = 0;
-    slot.slow = slow;
+    slot.slowPct = slowPct;
     slot.slowDur = slowDur;
     slot.dotDps = dotDps;
     slot.dotDur = dotDur;
+    slot.dotSpreadRadius = dotSpreadRadius;
+    slot.sourceTag = sourceTag ?? this.damageTag;
+    slot.visual = visual;
+    slot.bouncesLeft = Math.max(0, Math.floor(bounces));
+    slot.splashDamageMul = splashDamageMul;
+    slot.bounceDamageMul = bounceDamageMul;
+    slot.lastHitId = ignoreId;
+    slot.pierceLeft = Math.max(0, Math.floor(pierce));
+    slot.hitCount = 0;
+    slot.spin = spin;
+    slot.motif = motif;
+    slot.impactStyle = impactStyle;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add.image(0, 0, "fx-bullet").setOrigin(0.5, 0.5);
       slot.sprite = spr;
     }
+    const bs = bulletVisualSpec(
+      visual,
+      {
+        isMage: this.run?.classDef.id === "mage",
+        radius: slot.radius,
+        color,
+      },
+      this.art.isV2,
+    );
+    // 箭矢 / 飞刀 / 月牙 / 冰枪 / 毒牙按屏幕方向旋转；战锤自转；法球保持水平
+    let rotation = 0;
+    if (
+      visual === "arrow" ||
+      visual === "knife" ||
+      visual === "crescent" ||
+      visual === "ice-lance" ||
+      visual === "fang" ||
+      visual === "sun-spear" ||
+      visual === "swift-arrow" ||
+      visual === "gale-lance"
+    ) {
+      const sv = worldDirToScreen(slot.vx, slot.vy);
+      rotation = Math.atan2(sv.y, sv.x);
+    }
     spr
-      .setTexture("fx-bullet")
+      .setTexture(bs.key)
+      .setBlendMode(
+        bs.blendAdd ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL,
+      )
       .setVisible(true)
       .setActive(true)
-      .setTint(color)
+      .setTint(bs.tint)
       .setAlpha(0.95)
-      .setScale(clamp(slot.radius * 3.4, 0.55, 2.6));
+      .setRotation(rotation)
+      .setScale(bs.scale);
     const s = toScreen(x, y, 0.55);
     spr.setPosition(s.x, s.y).setDepth(depthOf(x, y) + 0.45);
+    return true;
   }
 
   /* ------------------------------------------------------------------ */
@@ -1476,10 +5729,18 @@ export class GameScene extends Phaser.Scene {
     const run = this.run;
     if (!run) return;
     const def = run.classDef;
-    if (def.id === "mage") return; // 法师在施放时结算充能
+    if (def.resource.kind === "mana") {
+      // 法力职业没有自动终结技：资源获得直接转为回蓝（如完美闪避）
+      run.resource = Math.min(
+        def.resource.max,
+        run.resource + Math.max(0, amount),
+      );
+      return;
+    }
     const res = gainResource(run.resource, def.resource.max, amount);
     run.resource = res.resource;
-    if (res.full) this.castFinisher();
+    // 仅怒气满值自动释放终结技；潜行者连击点保留给毒雾喷吐等消耗技能
+    if (res.full && def.resource.kind === "rage") this.castFinisher();
   }
 
   private castFinisher(): void {
@@ -1491,125 +5752,204 @@ export class GameScene extends Phaser.Scene {
     const p = this.player;
     const col = colorNum(def.color);
     run.resource = resetResource();
+    run.lastFinisherTime = run.time;
+    this.audio.sfx.finisher();
+    const prevTag = this.damageTag;
+    this.damageTag = "finisher";
+    if (this.art.isV2) {
+      const ft = this.nearestEnemy(this.player.x, this.player.y, 14);
+      this.triggerPlayerAttackAnim(
+        ft ? ft.x : this.player.x + this.facing.x,
+        ft ? ft.y : this.player.y + this.facing.y,
+        0.42,
+      );
+    }
 
-    switch (def.id) {
-      case "warrior": {
-        const radius = 3.6 * area;
-        const roll = rollDamage(
-          skillBaseDamage(run, skill) * 2.4,
-          run.modifiers,
-          run.rng,
-          ultCritBonus(run),
-        );
-        for (const e of this.enemies) {
-          if (
-            e.active &&
-            Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius
-          ) {
-            this.damageEnemy(e, roll.amount, roll.crit, true);
-          }
-        }
-        this.spawnRing(p.x, p.y, col, radius, 0.3, 0.85);
-        this.spawnBurst(p.x, p.y, col, 0.6, radius, 0.24, 0.7);
-        this.pf.burst("spark", col, p.x, p.y, 16, { z: 0.35 });
-        this.pf.burst("smoke", FX_COLOR.dust, p.x, p.y, 6, { z: 0.2 });
-        this.pf.burst("shard", col, p.x, p.y, 4, { z: 0.3 });
-        this.cameras.main.shake(70, 0.0045);
-        break;
-      }
-      case "hunter": {
-        // 多重射击：朝最近敌人扇形 5 箭
-        const target = this.nearestEnemy(p.x, p.y, 11 * area);
-        const baseAngle = target
-          ? Math.atan2(target.y - p.y, target.x - p.x)
-          : Math.atan2(this.facing.y, this.facing.x);
-        for (let i = -2; i <= 2; i++) {
-          const ang = baseAngle + i * 0.2;
-          this.spawnBullet(
-            p.x + Math.cos(ang) * 0.4,
-            p.y + Math.sin(ang) * 0.4,
-            ang,
-            skill.projSpeed * 1.1,
-            skillBaseDamage(run, skill) * 0.9,
-            skill.projRadius,
-            0,
-            0xf6e27a,
+    try {
+      switch (def.id) {
+        case "warrior": {
+          const radius = BALANCE.run.warriorFinisherRadius * area;
+          const roll = this.rollPlayerDamage(
+            skillBaseDamage(run, skill, masteryStartCardId(run.classDef.id)) *
+              BALANCE.run.warriorFinisherDamageMul,
             ultCritBonus(run),
-            false,
-            1.5,
           );
-        }
-        this.spawnBurst(
-          p.x + Math.cos(baseAngle) * 0.8,
-          p.y + Math.sin(baseAngle) * 0.8,
-          col,
-          0.5,
-          2.0,
-          0.18,
-          0.6,
-        );
-        this.pf.burst("spark", FX_COLOR.fireHot, p.x, p.y, 12, {
-          z: 0.45,
-          angle: this.screenAngle(Math.cos(baseAngle), Math.sin(baseAngle)),
-          spread: 50,
-        });
-        break;
-      }
-      case "rogue": {
-        const target = this.nearestEnemy(p.x, p.y, 3.6 * area + 0.6);
-        const base = skillBaseDamage(run, skill) * 5.0;
-        if (target) {
-          const roll = rollDamage(base, run.modifiers, run.rng, 0, true);
-          const tx = target.x;
-          const ty = target.y;
-          this.damageEnemy(target, roll.amount, true, true);
-          this.spawnBurst(tx, ty, col, 0.45, 1.6, 0.2, 0.85);
-          this.pf.burst("spark", col, tx, ty, 10, { z: 0.4 });
-          this.pf.burst("shard", col, tx, ty, 5, { z: 0.35 });
-        } else {
-          const roll = rollDamage(base, run.modifiers, run.rng, 0, true);
-          const fx = p.x + this.facing.x * 1.4;
-          const fy = p.y + this.facing.y * 1.4;
-          for (const e of this.enemies) {
-            if (e.active && Math.hypot(e.x - fx, e.y - fy) < 1.5)
-              this.damageEnemy(e, roll.amount, true, true);
+          this.resolveEnemyTargets(
+            (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+            (e) => this.damageEnemy(e, roll.amount, roll.crit, true),
+          );
+          this.spawnRing(p.x, p.y, col, radius, 0.3, 0.85);
+          this.fxSprites.spawnTwirl(p.x, p.y, radius, col);
+          for (let i = 0; i < 8; i++) {
+            const a = (Math.PI * 2 * i) / 8;
+            this.fxSprites.spawnSlash(
+              p.x + Math.cos(a) * radius * 0.55,
+              p.y + Math.sin(a) * radius * 0.55,
+              this.screenAngle(Math.cos(a), Math.sin(a)) + 70,
+              col,
+              radius * 0.75,
+            );
           }
-          this.spawnBurst(fx, fy, col, 0.4, 1.5, 0.2, 0.8);
-          this.pf.burst("spark", col, fx, fy, 8, { z: 0.4 });
-          this.pf.burst("shard", col, fx, fy, 4, { z: 0.35 });
+          this.skillFx.spawnSigil(p.x, p.y, radius, "slash", col, 0.45, {
+            alpha: 0.85,
+          });
+          this.spawnBurst(p.x, p.y, col, 0.6, radius, 0.24, 0.7);
+          this.pf.burst("spark", col, p.x, p.y, 16, { z: 0.35 });
+          this.pf.burst("smoke", FX_COLOR.dust, p.x, p.y, 6, { z: 0.2 });
+          this.pf.burst("shard", col, p.x, p.y, 4, { z: 0.3 });
+          this.cameras.main.shake(70, 0.0045);
+          break;
         }
-        this.cameras.main.shake(60, 0.004);
-        break;
+        case "hunter": {
+          // 多重射击：朝最近敌人扇形 5 箭
+          const target = this.nearestEnemy(p.x, p.y, 11 * area);
+          const baseAngle = target
+            ? Math.atan2(target.y - p.y, target.x - p.x)
+            : Math.atan2(this.facing.y, this.facing.x);
+          for (let i = -2; i <= 2; i++) {
+            const ang = baseAngle + i * 0.2;
+            this.spawnBullet(
+              p.x + Math.cos(ang) * 0.4,
+              p.y + Math.sin(ang) * 0.4,
+              ang,
+              skill.projSpeed * 1.1,
+              skillBaseDamage(run, skill, masteryStartCardId(run.classDef.id)) *
+                0.9,
+              skill.projRadius,
+              0,
+              0xf6e27a,
+              ultCritBonus(run),
+              false,
+              1.5,
+              0,
+              0,
+              0,
+              0,
+              "arrow",
+            );
+          }
+          this.spawnBurst(
+            p.x + Math.cos(baseAngle) * 0.8,
+            p.y + Math.sin(baseAngle) * 0.8,
+            col,
+            0.5,
+            2.0,
+            0.18,
+            0.6,
+          );
+          this.pf.burst("spark", FX_COLOR.fireHot, p.x, p.y, 12, {
+            z: 0.45,
+            angle: this.screenAngle(Math.cos(baseAngle), Math.sin(baseAngle)),
+            spread: 50,
+          });
+          break;
+        }
+        case "rogue": {
+          const target = this.nearestEnemy(p.x, p.y, 3.6 * area + 0.6);
+          const base =
+            skillBaseDamage(run, skill, masteryStartCardId(run.classDef.id)) *
+            5.0;
+          if (target) {
+            const roll = this.rollPlayerDamage(base, 0, true);
+            const tx = target.x;
+            const ty = target.y;
+            this.damageEnemy(target, roll.amount, true, true);
+            this.spawnBurst(tx, ty, col, 0.45, 1.6, 0.2, 0.85);
+            this.pf.burst("spark", col, tx, ty, 10, { z: 0.4 });
+            this.pf.burst("shard", col, tx, ty, 5, { z: 0.35 });
+          } else {
+            const roll = this.rollPlayerDamage(base, 0, true);
+            const fx = p.x + this.facing.x * 1.4;
+            const fy = p.y + this.facing.y * 1.4;
+            this.resolveEnemyTargets(
+              (e) => Math.hypot(e.x - fx, e.y - fy) < 1.5,
+              (e) => this.damageEnemy(e, roll.amount, true, true),
+            );
+            this.spawnBurst(fx, fy, col, 0.4, 1.5, 0.2, 0.8);
+            this.pf.burst("spark", col, fx, fy, 8, { z: 0.4 });
+            this.pf.burst("shard", col, fx, fy, 4, { z: 0.35 });
+          }
+          const hx = target ? target.x : p.x + this.facing.x * 1.4;
+          const hy = target ? target.y : p.y + this.facing.y * 1.4;
+          this.skillFx.spawnSigil(hx, hy, 2.1, "shadow-cross", col, 0.55, {
+            alpha: 0.95,
+          });
+          this.skillFx.spawnBeam(
+            hx - 1.5,
+            hy - 1.5,
+            0.5,
+            hx + 1.5,
+            hy + 1.5,
+            0.5,
+            0.24,
+            col,
+            0.32,
+            "slash",
+          );
+          this.skillFx.spawnBeam(
+            hx - 1.5,
+            hy + 1.5,
+            0.5,
+            hx + 1.5,
+            hy - 1.5,
+            0.5,
+            0.24,
+            col,
+            0.32,
+            "slash",
+          );
+          this.pf.burst("smoke", 0x3c1958, hx, hy, 8, { z: 0.25 });
+          this.cameras.main.shake(60, 0.004);
+          break;
+        }
+        case "priest": {
+          heal(run, run.maxHp * PRIEST_FINISHER_HEAL_PCT);
+          grantShield(run, PRIEST_FINISHER_SHIELD_PCT, 6);
+          this.skillFx.spawnSigil(p.x, p.y, 2.6, "holy-seal", 0xffe9a8, 1.0, {
+            alpha: 0.95,
+          });
+          this.skillFx.spawnSigil(p.x, p.y, 2.1, "shield", col, 1.6, {
+            alpha: 0.8,
+          });
+          this.skillFx.spawnVerticalPillar(
+            p.x,
+            p.y,
+            1.2,
+            10,
+            0xffe9a8,
+            0.6,
+            "holy",
+          );
+          this.spawnRing(p.x, p.y, col, 2.4, 0.3, 0.8);
+          this.spawnBurst(p.x, p.y, 0xfff0b8, 0.35, 1.6, 0.26, 0.6);
+          this.pf.burst("heal", FX_COLOR.holy, p.x, p.y, 14, { z: 0.3 });
+          this.pf.burst("spark", col, p.x, p.y, 8, { z: 0.35 });
+          break;
+        }
+        case "paladin": {
+          this.spawnZone(
+            p.x,
+            p.y,
+            2.6 * area,
+            3.5,
+            0.5,
+            skillBaseDamage(run, skill, masteryStartCardId(run.classDef.id)) *
+              0.62,
+            col,
+            0,
+            0.7,
+            skillSigilTextureKey("holy-seal"),
+          );
+          this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.25 });
+          this.pf.burst("spark", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
+          this.cameras.main.shake(50, 0.003);
+          break;
+        }
+        case "mage":
+          break;
       }
-      case "priest": {
-        heal(run, run.maxHp * 0.18);
-        run.shield = Math.min(run.maxHp * 0.6, run.shield + run.maxHp * 0.2);
-        run.shieldTimer = 6;
-        this.spawnRing(p.x, p.y, col, 2.4, 0.3, 0.8);
-        this.spawnBurst(p.x, p.y, 0xfff0b8, 0.35, 1.6, 0.26, 0.6);
-        this.pf.burst("heal", FX_COLOR.holy, p.x, p.y, 14, { z: 0.3 });
-        this.pf.burst("spark", col, p.x, p.y, 8, { z: 0.35 });
-        break;
-      }
-      case "paladin": {
-        this.spawnZone(
-          p.x,
-          p.y,
-          2.6 * area,
-          3.5,
-          0.5,
-          skillBaseDamage(run, skill) * 0.62,
-          col,
-          0,
-          1,
-        );
-        this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.25 });
-        this.pf.burst("spark", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
-        this.cameras.main.shake(50, 0.003);
-        break;
-      }
-      case "mage":
-        break;
+    } finally {
+      this.damageTag = prevTag;
     }
   }
 
@@ -1617,63 +5957,449 @@ export class GameScene extends Phaser.Scene {
   /* 刷怪与敌人                                                           */
   /* ------------------------------------------------------------------ */
 
+  private findSpawnPoint(
+    radius: number,
+    minR = 11,
+    maxR = 14.5,
+    minPlayerDist = 5.5,
+  ): { x: number; y: number } | null {
+    const run = this.run;
+    if (!run) return null;
+    const p = this.player;
+    // 第一轮 24 次：优先流场可达且绕路不太远的点（距离刻度 4/格）
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const ang = run.rng.range(0, Math.PI * 2);
+      const rad = minR + run.rng.range(0, Math.max(0, maxR - minR));
+      const x = p.x + Math.cos(ang) * rad;
+      const y = p.y + Math.sin(ang) * rad;
+      if (!inPlayableBounds(this.map, x, y, 1.5)) continue;
+      if (isBlockedAt(this.map, x, y, radius)) continue;
+      const dist = Math.hypot(x - p.x, y - p.y);
+      if (dist < minPlayerDist) continue;
+      const pathCost = this.flow.distanceAt(Math.floor(x), Math.floor(y));
+      if (pathCost > rad * 2.6 * 4 + 24) continue;
+      return { x, y };
+    }
+    // 第二轮 16 次降级：密林等复杂地形中只要求非阻挡与安全距离，避免漏刷
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const ang = run.rng.range(0, Math.PI * 2);
+      const rad = minR + run.rng.range(0, Math.max(0, maxR + 3.5 - minR));
+      const x = p.x + Math.cos(ang) * rad;
+      const y = p.y + Math.sin(ang) * rad;
+      if (!inPlayableBounds(this.map, x, y, 1.5)) continue;
+      if (isBlockedAt(this.map, x, y, radius)) continue;
+      if (Math.hypot(x - p.x, y - p.y) < minPlayerDist) continue;
+      return { x, y };
+    }
+    return null;
+  }
+
   private spawnEnemy(): void {
     const run = this.run;
     if (!run) return;
-    const slot = this.enemies.find((e) => !e.active);
-    if (!slot) return;
-    const tuning = spawnTuning(run.time);
-    const kind: EnemyKindId = pickEnemyKind(run.time, run.rng);
+    const kind: EnemyKindId = pickEnemyKind(
+      run.time,
+      run.rng,
+      this.pickEnemyOpts(),
+    );
     const def = getEnemy(kind);
-    const p = this.player;
-    let x = 0;
-    let y = 0;
-    let ok = false;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const ang = run.rng.range(0, Math.PI * 2);
-      const rad = 11 + run.rng.range(0, 3.5);
-      x = p.x + Math.cos(ang) * rad;
-      y = p.y + Math.sin(ang) * rad;
-      if (x < 1.5 || y < 1.5 || x > this.map.w - 1.5 || y > this.map.h - 1.5)
-        continue;
-      if (isBlockedAt(this.map, x, y, def.radius)) continue;
-      if (Math.hypot(x - p.x, y - p.y) < 5.5) continue;
-      ok = true;
-      break;
-    }
-    if (!ok) return;
+    const pt = this.findSpawnPoint(def.radius);
+    if (!pt) return;
+    const x = pt.x;
+    const y = pt.y;
 
+    const mark = this.spawnMarks.find((m) => !m.active);
+    if (!mark) {
+      // 标记池满时直接落怪，避免漏刷
+      this.placeEnemy(x, y, kind);
+      return;
+    }
+    mark.active = true;
+    mark.x = x;
+    mark.y = y;
+    mark.kind = kind;
+    mark.t = 0;
+    mark.dur = SPAWN_MARK_TIME;
+    let spr = mark.sprite;
+    if (!spr) {
+      spr = this.add
+        .image(0, 0, "fx-ring")
+        .setOrigin(0.5, 0.5)
+        .setDepth(-360)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      mark.sprite = spr;
+    }
+    const s = toScreen(x, y, 0.02);
+    const rs = ringScale(def.radius * 2.4);
+    spr
+      .setPosition(s.x, s.y)
+      .setVisible(true)
+      .setActive(true)
+      .setTint(0xc8323c)
+      .setAlpha(0.85)
+      .setScale(rs.x * 1.3, rs.y * 1.3);
+    this.pf.burst("smoke", 0x7a3a44, x, y, 3, { z: 0.12 });
+  }
+
+  private updateSpawnMarks(dt: number): void {
+    for (const m of this.spawnMarks) {
+      if (!m.active) continue;
+      m.t += dt;
+      const p = Math.min(1, m.t / m.dur);
+      if (m.sprite) {
+        const rs = ringScale(getEnemy(m.kind).radius * 2.4);
+        const shrink = 1.3 - 0.55 * p;
+        m.sprite
+          .setScale(rs.x * shrink, rs.y * shrink)
+          .setAlpha(0.3 + 0.6 * (1 - p));
+      }
+      if (m.t >= m.dur) {
+        m.active = false;
+        if (m.sprite) m.sprite.setVisible(false).setActive(false);
+        this.placeEnemy(m.x, m.y, m.kind);
+      }
+    }
+  }
+
+  private placeEnemy(
+    x: number,
+    y: number,
+    kind: EnemyKindId,
+    opts?: PlaceEnemyOverrides,
+  ): boolean {
+    const run = this.run;
+    if (!run) return false;
+    const slot = this.enemies.find((e) => !e.active);
+    if (!slot) return false;
+    const bossDefKind = opts?.bossKind ?? null;
+    if (bossDefKind && opts?.bossSpec) {
+      const bDef = getBossDef(bossDefKind);
+      this.activateEnemy(slot, getEnemy(bDef.modelKind), x, y, {
+        maxHp: opts.bossSpec.maxHp,
+        damage: opts.bossSpec.damage,
+        speed: opts.bossSpec.speed,
+        radius: opts.bossSpec.radius,
+        xp: opts.bossSpec.xp,
+        elite: false,
+        affix: null,
+        scale: opts.bossSpec.scale,
+        bossKind: bossDefKind,
+      });
+      return true;
+    }
+    const tuning = spawnTuning(run.time);
+    const def = getEnemy(kind);
+    let elite: EliteRoll | null = null;
+    if (opts?.forceAffix) elite = makeEliteRoll(opts.forceAffix);
+    else if (!opts?.forceNoElite) elite = rollElite(run.time, run.rng, kind);
+
+    const mini = opts?.miniBoss ?? false;
+    const treasure = opts?.treasure ?? false;
+    const hpScale = mini
+      ? MINI_BOSS_HP_MUL
+      : (elite?.hpMul ?? 1) * (treasure ? TREASURE_HP_MUL : 1);
+    const dmgScale = mini ? 1.4 : treasure ? 0 : (elite?.damageMul ?? 1);
+    const speedScale = mini
+      ? 1.1
+      : treasure
+        ? TREASURE_IMP_SPEED_MUL
+        : (elite?.speedMul ?? 1);
+    const radiusScale = mini ? MINI_BOSS_RADIUS_MUL : (elite?.radiusMul ?? 1);
+    const scale = mini
+      ? MINI_BOSS_SCALE
+      : treasure
+        ? 1.08
+        : (elite?.scaleMul ?? 1);
+    this.activateEnemy(slot, def, x, y, {
+      maxHp: def.hp * tuning.hpMul * hpScale,
+      damage: def.damage * tuning.dmgMul * dmgScale,
+      speed: def.speed * (1 + Math.min(0.3, run.time * 0.0004)) * speedScale,
+      radius: def.radius * radiusScale,
+      xp: mini
+        ? MINI_BOSS_XP
+        : treasure
+          ? TREASURE_IMP_XP
+          : Math.max(1, Math.round(def.xp * (elite?.xpMul ?? 1))),
+      elite: mini || elite !== null,
+      affix: elite?.affix ?? null,
+      scale,
+      treasure,
+      miniBoss: mini,
+      lifeTime: opts?.lifeTime,
+      landmarkId: opts?.landmarkId,
+    });
+    if (elite && !mini) {
+      const affixDef = getEliteAffix(elite.affix);
+      const col = colorNum(affixDef.color);
+      this.audio.sfx.elite();
+      this.spawnRing(x, y, col, def.radius * 2.6, 0.35, 0.7);
+      this.pf.burst("shard", col, x, y, 6, { z: 0.3 });
+      this.spawnFloatLabel(x, y, `精英·${affixDef.name}`, affixDef.color);
+    }
+    return true;
+  }
+
+  private activateEnemy(
+    slot: EnemyEntity,
+    def: EnemyDef,
+    x: number,
+    y: number,
+    opts: EnemyActivateOpts,
+  ): void {
     slot.active = true;
+    slot.activationId = ++this.enemyActivationSeq;
     slot.def = def;
     slot.x = x;
     slot.y = y;
-    slot.radius = def.radius;
-    slot.maxHp = def.hp * tuning.hpMul;
+    slot.radius = opts.radius;
+    slot.maxHp = Math.max(1, opts.maxHp);
     slot.hp = slot.maxHp;
-    slot.damage = def.damage * tuning.dmgMul;
-    slot.speed = def.speed * (1 + Math.min(0.3, run.time * 0.0004));
-    slot.xp = def.xp;
+    slot.damage = opts.damage;
+    slot.speed = opts.speed;
+    slot.xp = opts.xp;
     slot.contactCd = 0;
     slot.hitFlash = 0;
     slot.slowTimer = 0;
     slot.slowMul = 1;
     slot.dotTimer = 0;
     slot.dotDps = 0;
+    resetDotSourceSlots(slot.dotSlots);
+    slot.dotSummary.dps = 0;
+    slot.dotSummary.timeLeft = 0;
+    slot.dotSummary.spreadRadius = 0;
+    slot.dotFxTimer = 0;
+    slot.dotSpreadRadius = 0;
+    slot.dotSpreadDur = 0;
+    slot.dotSpreadDepth = 0;
+    slot.freezeTimer = 0;
+    slot.vulnTimer = 0;
+    slot.vulnAmp = 0;
+    slot.vulnSpreadDur = 0;
+    slot.moveBleedTimer = 0;
+    slot.moveBleedPerUnit = 0;
+    slot.moveBleedFxTimer = 0;
+    slot.elite = opts.elite;
+    slot.affix = opts.affix;
+    slot.animTimer = 0;
+    slot.animFrame = 0;
+    slot.facing.back = false;
+    slot.facing.flip = false;
+    slot.phase = "chase";
+    slot.aiTimer = 0;
+    slot.aiCd = 0.8;
+    slot.aiDirX = 0;
+    slot.aiDirY = 0;
+    slot.shotCd = 1.0 + (slot.activationId % 6) * 0.22;
+    slot.lifeTimer = opts.lifeTime ?? 0;
+    slot.treasure = opts.treasure ?? false;
+    slot.miniBoss = opts.miniBoss ?? false;
+    slot.bossKind = opts.bossKind;
+    slot.bossBrain = opts.bossKind ? createBossBrain(opts.bossKind) : null;
+    slot.landmarkId = opts.landmarkId ?? "";
+    slot.healLock = 0;
+    slot.summoned = false;
+    slot.summonerId = 0;
+    const initDx = this.player.x - x;
+    const initDy = this.player.y - y;
+    const initDl = Math.hypot(initDx, initDy) || 1;
+    slot.aiDirX = initDx / initDl;
+    slot.aiDirY = initDy / initDl;
+    const eKey = `enemy-${def.id}`;
+    const eScale = opts.scale * unitDisplayScale(this.art, eKey);
     let spr = slot.sprite;
     if (!spr) {
-      spr = this.add
-        .image(0, 0, `enemy-${def.id}`)
-        .setOrigin(0.5, UNIT_ORIGIN_Y);
+      spr = this.add.image(0, 0, eKey).setOrigin(0.5, this.art.unitOriginY);
       slot.sprite = spr;
     }
     spr
-      .setTexture(`enemy-${def.id}`)
+      .setTexture(unitTextureKey(eKey, false, this.art))
+      .setFrame(0)
+      .setFlipX(slot.facing.flip)
       .setVisible(true)
       .setActive(true)
-      .clearTint()
       .setAlpha(1)
-      .setOrigin(0.5, UNIT_ORIGIN_Y);
+      .setOrigin(0.5, this.art.unitOriginY)
+      .setScale(eScale);
+    this.restoreEnemyTint(slot);
     this.syncEnemySprite(slot);
+  }
+
+  /** 精英「分裂」：死亡时在原地生成 2 只更小的同类 */
+  private spawnSplitChildren(
+    x: number,
+    y: number,
+    def: EnemyDef,
+    maxHp: number,
+    damage: number,
+    radius: number,
+    speed: number,
+    landmarkId = "",
+  ): void {
+    for (let i = 0; i < SPLIT_CHILD_COUNT; i++) {
+      const slot = this.enemies.find((e) => !e.active);
+      if (!slot) return;
+      const ang = Math.PI * (0.35 + i * 0.9) + (x + y);
+      const childRadius = radius * 0.72;
+      let cx = clampMapX(this.map, x + Math.cos(ang) * 0.65, 1.2);
+      let cy = clampMapY(this.map, y + Math.sin(ang) * 0.65, 1.2);
+      if (isBlockedAt(this.map, cx, cy, childRadius)) {
+        cx = x;
+        cy = y;
+      }
+      this.activateEnemy(slot, def, cx, cy, {
+        maxHp: Math.max(1, maxHp * SPLIT_CHILD_HP_PCT),
+        damage: damage * 0.55,
+        speed: speed * 1.12,
+        radius: childRadius,
+        xp: Math.max(1, Math.round(def.xp * 0.4)),
+        elite: false,
+        affix: null,
+        scale: SPLIT_CHILD_SCALE,
+        landmarkId,
+      });
+    }
+  }
+
+  /** 精英「爆裂」：死亡后在原地留下延迟爆炸 */
+  private queueBlast(
+    x: number,
+    y: number,
+    damage: number,
+    radius = VOLATILE_RADIUS,
+    fuse = VOLATILE_FUSE_TIME,
+    color = 0xff5a36,
+    applyVolatileMul = true,
+  ): void {
+    const slot = this.blasts.find((b) => !b.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.timer = fuse;
+    slot.fuse = fuse;
+    slot.radius = radius;
+    slot.color = color;
+    slot.damage = applyVolatileMul ? damage * VOLATILE_DAMAGE_MUL : damage;
+    let spr = slot.sprite;
+    if (!spr) {
+      spr = this.add
+        .image(0, 0, "fx-ring")
+        .setOrigin(0.5, 0.5)
+        .setDepth(-390)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      slot.sprite = spr;
+    }
+    const s = toScreen(x, y, 0.03);
+    const rs = ringScale(radius);
+    spr
+      .setPosition(s.x, s.y)
+      .setVisible(true)
+      .setActive(true)
+      .setTint(color)
+      .setAlpha(0.4)
+      .setScale(rs.x, rs.y);
+    this.pf.burst("ember", 0xff8a4a, x, y, 6, { z: 0.25 });
+  }
+
+  private updateBlasts(dt: number): void {
+    for (const b of this.blasts) {
+      if (!b.active) continue;
+      b.timer -= dt;
+      const fuseTotal = Math.max(0.05, b.fuse ?? VOLATILE_FUSE_TIME);
+      if (b.sprite) {
+        const p = clamp(1 - b.timer / fuseTotal, 0, 1);
+        b.sprite.setAlpha(0.35 + 0.55 * p);
+        b.sprite.setScale(
+          ringScale(b.radius).x * (1.25 - 0.25 * p),
+          ringScale(b.radius).y * (1.25 - 0.25 * p),
+        );
+      }
+      if (b.timer > 0) continue;
+      b.active = false;
+      if (b.sprite) b.sprite.setVisible(false).setActive(false);
+      this.audio.sfx.blast();
+      const blastCol = b.color ?? 0xff5a36;
+      this.spawnRing(b.x, b.y, blastCol, b.radius, 0.28, 0.85);
+      this.spawnBurst(b.x, b.y, blastCol, 0.35, b.radius, 0.28, 0.85);
+      this.pf.burst("ember", 0xff8a4a, b.x, b.y, 14, { z: 0.35 });
+      this.pf.burst("spark", FX_COLOR.fireHot, b.x, b.y, 10, { z: 0.35 });
+      this.cameras.main.shake(70, 0.005);
+      const p = this.player;
+      if (Math.hypot(p.x - b.x, p.y - b.y) <= b.radius + p.radius) {
+        this.handlePlayerHit(b.damage, true);
+        if (this.mode !== "playing") return;
+      }
+    }
+  }
+
+  /** 恢复敌人常驻着色（减速蓝 / 精英词缀色 / 无） */
+  /** 脚下状态法阵环（v2 保留立牌材质原色，状态用地面环表达；单 Graphics 重绘不建对象） */
+  private updateStatusRings(): void {
+    const rings = this.statusRings;
+    if (!rings) return;
+    rings.clear();
+    const run = this.run;
+    if (!this.art.isV2 || !run || this.mode !== "playing") return;
+
+    for (const e of this.enemies) {
+      if (!e.active) continue;
+      const kind = enemyStatusRingKind(
+        e.slowTimer,
+        e.phase === "windup",
+        e.treasure,
+        e.affix !== null,
+      );
+      if (!kind) continue;
+      let color: number;
+      if (kind === "affix" && e.affix) {
+        const cached = this.statusColorCache.get(e.affix);
+        if (cached !== undefined) {
+          color = cached;
+        } else {
+          color = colorNum(getEliteAffix(e.affix).color);
+          this.statusColorCache.set(e.affix, color);
+        }
+      } else {
+        color = STATUS_RING_COLORS[kind === "affix" ? "treasure" : kind];
+      }
+      const pulse = statusRingPulse(run.time, kind);
+      const sx = this.groundOriginX + (e.x - e.y) * ISO_K;
+      const sy = this.groundOriginY + (e.x + e.y) * 0.5 * ISO_K - 0.02 * ISO_K;
+      const rw = e.radius * ISO_K * 4.6;
+      const rh = rw * 0.5;
+      if (kind === "windup") {
+        rings.fillStyle(color, 0.14 * pulse);
+        rings.fillEllipse(sx, sy, rw * 0.92, rh * 0.92);
+      }
+      rings.lineStyle(2, color, 0.62 * pulse);
+      rings.strokeEllipse(sx, sy, rw, rh);
+    }
+  }
+
+  private restoreEnemyTint(e: EnemyEntity): void {
+    const spr = e.sprite;
+    if (!spr) return;
+    if (this.art.isV2) {
+      // v2 保留预渲染立牌材质颜色；减速/词缀/蓄力状态改由脚下法阵环表达，受击白闪另行处理
+      spr.clearTint();
+      return;
+    }
+    if (e.slowTimer > 0) {
+      spr.setTint(0x8fd6ff);
+    } else if (e.def.role === "charger" && e.phase === "windup") {
+      spr.setTint(0xff7a45);
+    } else if (e.treasure) {
+      spr.setTint(0xffd75e);
+    } else if (e.affix) {
+      spr.setTint(colorNum(getEliteAffix(e.affix).color));
+    } else {
+      spr.clearTint();
+    }
+  }
+
+  private despawnEnemy(e: EnemyEntity): void {
+    e.active = false;
+    if (e.sprite) e.sprite.setVisible(false).setActive(false).clearTint();
   }
 
   private syncEnemySprite(e: EnemyEntity): void {
@@ -1687,54 +6413,1152 @@ export class GameScene extends Phaser.Scene {
     const run = this.run;
     if (!run) return;
     const p = this.player;
+    const stealthed = run.stealthTimer > 0;
+    const decoyActive = run.decoyTimer > 0;
     for (const e of this.enemies) {
       if (!e.active) continue;
       if (e.hitFlash > 0) {
         e.hitFlash -= dt;
-        if (e.hitFlash <= 0 && e.sprite) e.sprite.clearTint();
+        if (e.hitFlash <= 0) this.restoreEnemyTint(e);
       }
       if (e.contactCd > 0) e.contactCd -= dt;
+      if (e.freezeTimer > 0) {
+        e.freezeTimer = Math.max(0, e.freezeTimer - dt);
+      }
+      const frozen = e.freezeTimer > 0;
       if (e.slowTimer > 0) {
         e.slowTimer -= dt;
-        if (e.slowTimer <= 0) e.slowMul = 1;
+        if (e.slowTimer <= 0) {
+          e.slowMul = 1;
+          if (e.hitFlash <= 0) this.restoreEnemyTint(e);
+        }
+      }
+      if (e.moveBleedTimer > 0) {
+        e.moveBleedTimer -= dt;
+        if (e.moveBleedTimer <= 0) {
+          e.moveBleedTimer = 0;
+          e.moveBleedPerUnit = 0;
+        }
+      }
+      if (e.vulnTimer > 0) {
+        e.vulnTimer -= dt;
+        if (e.vulnTimer <= 0) {
+          e.vulnTimer = 0;
+          e.vulnAmp = 0;
+          e.vulnSpreadDur = 0;
+        }
       }
       if (e.dotTimer > 0) {
-        e.dotTimer -= dt;
-        e.hp -= e.dotDps * dt;
+        e.dotFxTimer -= dt;
+        if (e.dotFxTimer <= 0) {
+          e.dotFxTimer = 0.16 + run.fxRng.next() * 0.12;
+          const dotCol = e.vulnTimer > 0 ? 0xc026d3 : FX_COLOR.fire;
+          this.pf.burst(
+            e.vulnTimer > 0 ? "smoke" : "ember",
+            dotCol,
+            e.x,
+            e.y,
+            1,
+            { z: 0.55 },
+          );
+        }
+        resolveDotDamageStep(
+          e.dotSlots,
+          e.hp,
+          dt,
+          e.vulnTimer > 0 ? 1 + e.vulnAmp : 1,
+          DOT_STEP_SCRATCH,
+        );
+        tickDotSources(e.dotSlots, dt);
+        summarizeDotSources(e.dotSlots, e.dotSummary);
+        e.dotDps = e.dotSummary.dps;
+        e.dotTimer = e.dotSummary.timeLeft;
+        const dotDealt = Math.max(0, e.hp - DOT_STEP_SCRATCH.hpAfter);
+        e.hp = DOT_STEP_SCRATCH.hpAfter;
+        if (dotDealt > 0) {
+          recordDamage(run.damageStats, "dot", dotDealt, run.time);
+        }
+        if (DOT_STEP_SCRATCH.lifesteal > 0) {
+          heal(run, DOT_STEP_SCRATCH.lifesteal);
+        }
         if (e.hp <= 0) {
           this.killEnemy(e);
           continue;
         }
       }
 
-      this.flow.directionAt(e.x, e.y, this.tmpDir);
-      const eff = terrainEffectAt(this.map, e.x, e.y);
-      const speed = e.speed * e.slowMul * eff.speedMul;
-      if (speed > 0) {
-        moveWithCollision(
-          this.map,
-          e,
-          this.tmpDir.x * speed * dt,
-          this.tmpDir.y * speed * dt,
+      // 暗影步残影吸引敌人：2 秒内敌人朝残影移动、萨满朝残影开火
+      const tgtX = decoyActive ? run.decoyX : p.x;
+      const tgtY = decoyActive ? run.decoyY : p.y;
+      const dx = tgtX - e.x;
+      const dy = tgtY - e.y;
+      const d = Math.hypot(dx, dy);
+      if (decoyActive) {
+        const dl = d || 1;
+        this.tmpDir.x = dx / dl;
+        this.tmpDir.y = dy / dl;
+      } else {
+        this.flow.directionAt(e.x, e.y, this.tmpDir);
+      }
+      const eff = this.effectiveTerrainAt(
+        e.x,
+        e.y,
+        e.miniBoss || Boolean(e.bossKind),
+        true,
+      );
+      const baseSpeed = e.speed * e.slowMul * eff.speedMul;
+      let mx = this.tmpDir.x;
+      let my = this.tmpDir.y;
+      let speed = baseSpeed;
+      if (e.healLock > 0) e.healLock = Math.max(0, e.healLock - dt);
+      const canContact = !e.treasure && !stealthed && !frozen;
+      let contactEnabled = canContact;
+
+      if (e.bossKind && e.bossBrain) {
+        const brain = e.bossBrain;
+        if (!frozen && !stealthed) {
+          this.bossStepCtx.x = e.x;
+          this.bossStepCtx.y = e.y;
+          this.bossStepCtx.targetX = tgtX;
+          this.bossStepCtx.targetY = tgtY;
+          this.bossStepCtx.damage = e.damage;
+          const n = stepBossBrain(
+            brain,
+            dt,
+            this.bossStepCtx,
+            this.bossActionBuf,
+          );
+          for (let i = 0; i < n; i++) {
+            const act = this.bossActionBuf[i];
+            if (act) this.executeBossAction(act);
+          }
+        }
+        if (brain.state === "charge") {
+          mx = brain.dirX;
+          my = brain.dirY;
+        }
+        speed = baseSpeed * bossMoveSpeedMul(brain);
+      } else if (e.treasure) {
+        e.lifeTimer -= dt;
+        if (e.lifeTimer <= 0) {
+          this.despawnEnemy(e);
+          this.pf.burst("smoke", 0xffd75e, e.x, e.y, 5, { z: 0.2 });
+          this.spawnFloatLabel(e.x, e.y, "斥候逃走了", "#d8c48a");
+          continue;
+        }
+        const f = fleeDirection(p.x - e.x, p.y - e.y);
+        mx = f.x;
+        my = f.y;
+      } else if (e.def.role === "spitter") {
+        e.shotCd = Math.max(0, e.shotCd - dt);
+        const canSeeTarget =
+          !stealthed &&
+          hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        const dir = spitterMoveDirection(dx, dy, this.tmpDir.x, this.tmpDir.y);
+        mx = dir.x;
+        my = dir.y;
+        if (!canSeeTarget && !frozen) {
+          mx = this.tmpDir.x;
+          my = this.tmpDir.y;
+        } else if (dir.x === 0 && dir.y === 0) {
+          speed = 0;
+        }
+        if (canSeeTarget && !frozen && spitterShouldFire(d, e.shotCd)) {
+          e.shotCd = SPITTER_SHOT_INTERVAL;
+          const dl = d || 1;
+          const ux = dx / dl;
+          const uy = dy / dl;
+          this.spawnEnemyShot(
+            e.x + ux * 0.4,
+            e.y + uy * 0.4,
+            ux * SPITTER_SHOT_SPEED,
+            uy * SPITTER_SHOT_SPEED,
+            e.damage,
+            0xb47ce8,
+          );
+          this.pf.burst("spark", 0xb47ce8, e.x, e.y, 3, { z: 0.45 });
+          this.audio.sfx.skill("shadow");
+        }
+      } else if (e.def.role === "charger") {
+        if (e.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+        } else if (e.phase === "charge") {
+          mx = e.aiDirX;
+          my = e.aiDirY;
+          speed = baseSpeed * CHARGER_CHARGE_SPEED_MUL;
+        } else if (e.phase === "recover") {
+          speed = baseSpeed * 0.35;
+        }
+      } else if (e.def.role === "bulwark" && e.def.ability) {
+        const ab = e.def.ability;
+        if (e.phase !== "windup") {
+          const dl = d || 1;
+          e.aiDirX = dx / dl;
+          e.aiDirY = dy / dl;
+        }
+        const canBash = !stealthed && !frozen && d <= (ab.triggerRange ?? 2.2);
+        const next = stepTimedSkillAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          {
+            cooldown: ab.cooldown ?? 5.5,
+            windup: ab.windup ?? 0.65,
+            recover: ab.recover ?? 0.3,
+          },
+          canBash,
+          this.timedAiOut,
         );
+        e.phase = next.phase;
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+        if (next.phase === "windup" || next.phase === "recover") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+        }
+        if (next.fire && !stealthed && !frozen) {
+          const plx = p.x - e.x;
+          const ply = p.y - e.y;
+          const pDist = Math.hypot(plx, ply);
+          const frontMul = shieldFrontDamageMul(
+            e.aiDirX,
+            e.aiDirY,
+            plx,
+            ply,
+            ab.angleDeg ?? 55,
+            ab.frontReduction ?? 0.5,
+          );
+          this.spawnRing(
+            e.x + e.aiDirX * 0.8,
+            e.y + e.aiDirY * 0.8,
+            0x8fb8ff,
+            1.4,
+            0.22,
+            0.7,
+          );
+          this.audio.sfx.skill("shield");
+          if (
+            pDist <= (ab.triggerRange ?? 2.2) + p.radius &&
+            frontMul < 1 &&
+            !stealthed
+          ) {
+            this.handlePlayerHit(e.damage * (ab.damageMul ?? 1), true);
+            if (this.mode !== "playing") return;
+            if (pDist > 1e-3) {
+              const kb = ab.knockback ?? 0.6;
+              moveWithCollision(
+                this.map,
+                p,
+                (plx / pDist) * kb,
+                (ply / pDist) * kb,
+              );
+            }
+          }
+        }
+      } else if (e.def.role === "bomber" && e.def.ability) {
+        const ab = e.def.ability;
+        const canDetonate = !stealthed && !frozen;
+        const next = canDetonate
+          ? stepBomberAi(
+              { phase: e.phase, timer: e.aiTimer },
+              dt,
+              d,
+              ab.triggerRange ?? 1.7,
+              ab.windup ?? 0.95,
+              this.bomberAiOut,
+            )
+          : this.bomberAiOut;
+        if (canDetonate) {
+          e.phase = next.phase;
+          e.aiTimer = next.timer;
+        }
+        if (e.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+          contactEnabled = false;
+          if (e.sprite && e.phase === "windup") {
+            e.sprite.setAlpha(0.75 + 0.25 * Math.abs(Math.sin(run.time * 24)));
+          }
+          if (canDetonate && next.detonate) {
+            this.detonateBomber(e);
+            if (this.mode !== "playing") return;
+            continue;
+          }
+        }
+      } else if (e.def.role === "weaver" && e.def.ability) {
+        const ab = e.def.ability;
+        const dir = spitterMoveDirection(
+          dx,
+          dy,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          ab.minKeepDist,
+          ab.maxKeepDist,
+        );
+        const canSeeTarget =
+          !stealthed &&
+          hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        mx = canSeeTarget ? dir.x : this.tmpDir.x;
+        my = canSeeTarget ? dir.y : this.tmpDir.y;
+        if (canSeeTarget && dir.x === 0 && dir.y === 0) speed = 0;
+        if (!stealthed && !frozen) {
+          e.shotCd = Math.max(0, e.shotCd - dt);
+          if (canSeeTarget && e.shotCd <= 0 && d <= (ab.attackRange ?? 8)) {
+            e.shotCd = ab.cooldown ?? 4.5;
+            resolveCastPoint(
+              e.x,
+              e.y,
+              tgtX,
+              tgtY,
+              ab.attackRange ?? 8,
+              this.isCastPointBlocked,
+              this.castPointScratch,
+            );
+            this.spawnEnemyHazard(
+              "net",
+              this.castPointScratch.x,
+              this.castPointScratch.y,
+              ab.effectRadius ?? 1.7,
+              ab.windup ?? 0.55,
+              ab.duration ?? 5,
+              {
+                slowPct: ab.slowPct ?? 0.3,
+                slowDuration: ab.slowDuration ?? 0.3,
+              },
+            );
+            this.audio.sfx.skill("arrow");
+          }
+        }
+      } else if (e.def.role === "frostcaster" && e.def.ability) {
+        const ab = e.def.ability;
+        const dir = spitterMoveDirection(
+          dx,
+          dy,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          ab.minKeepDist,
+          ab.maxKeepDist,
+        );
+        const canSeeTarget =
+          !stealthed &&
+          hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        mx = canSeeTarget ? dir.x : this.tmpDir.x;
+        my = canSeeTarget ? dir.y : this.tmpDir.y;
+        if (canSeeTarget && dir.x === 0 && dir.y === 0) speed = 0;
+        if (!stealthed && !frozen) {
+          e.shotCd = Math.max(0, e.shotCd - dt);
+          if (canSeeTarget && e.shotCd <= 0 && d <= (ab.attackRange ?? 8)) {
+            e.shotCd = ab.cooldown ?? 3.4;
+            const dl = d || 1;
+            const ux = dx / dl;
+            const uy = dy / dl;
+            const spd = ab.projSpeed ?? 4.2;
+            this.spawnEnemyShot(
+              e.x + ux * 0.4,
+              e.y + uy * 0.4,
+              ux * spd,
+              uy * spd,
+              e.damage * (ab.damageMul ?? 0.9),
+              0x7dd3fc,
+              {
+                kind: "frost-mother",
+                life: ab.projLife ?? 1.9,
+                radius: 0.28,
+                burstDamage: e.damage * (ab.childDamageMul ?? 0.5),
+                slowPct: ab.slowPct ?? 0.15,
+                slowDuration: ab.slowDuration ?? 1.5,
+              },
+            );
+            this.pf.burst("spark", 0x9fe4ff, e.x, e.y, 4, { z: 0.45 });
+            this.audio.sfx.skill("ice");
+          }
+        }
+      } else if (e.def.role === "medic" && e.def.ability) {
+        const ab = e.def.ability;
+        const dir = spitterMoveDirection(
+          dx,
+          dy,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          ab.minKeepDist,
+          ab.maxKeepDist,
+        );
+        mx = dir.x;
+        my = dir.y;
+        if (dir.x === 0 && dir.y === 0) speed = 0;
+        const cdReady = e.phase === "chase" && e.aiCd - dt <= 0;
+        const hasHealTarget =
+          cdReady && !stealthed && !frozen && this.collectMedicTargets(e) > 0;
+        const next = stepTimedSkillAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          {
+            cooldown: ab.cooldown ?? 4.8,
+            windup: ab.windup ?? 0.9,
+            recover: 0.25,
+          },
+          hasHealTarget,
+          this.timedAiOut,
+        );
+        e.phase = next.phase;
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+        if (next.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+        }
+        if (next.fire && !stealthed && !frozen) {
+          const n = this.collectMedicTargets(e);
+          for (let i = 0; i < n; i++) {
+            const slot = this.medicTargetsScratch[i];
+            const target = slot?.entity;
+            if (!target || !target.active || target.bossKind) continue;
+            const healPct =
+              target.elite && !target.miniBoss
+                ? (ab.healPct ?? 0.06) * (ab.eliteHealMul ?? 0.5)
+                : (ab.healPct ?? 0.06);
+            target.hp = Math.min(
+              target.maxHp,
+              target.hp + target.maxHp * healPct,
+            );
+            target.healLock = ab.targetLockDuration ?? 1.5;
+            this.spawnRing(
+              target.x,
+              target.y,
+              0xe85d75,
+              target.radius * 2.4,
+              0.35,
+              0.7,
+            );
+            this.pf.burst("heal", 0xe85d75, target.x, target.y, 4, { z: 0.45 });
+          }
+          this.audio.sfx.skill("holy");
+        }
+      } else if (e.def.role === "necro" && e.def.ability) {
+        const ab = e.def.ability;
+        const dir = spitterMoveDirection(
+          dx,
+          dy,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          ab.minKeepDist,
+          ab.maxKeepDist,
+        );
+        mx = dir.x;
+        my = dir.y;
+        if (dir.x === 0 && dir.y === 0) speed = 0;
+        const cdReady = e.phase === "chase" && e.aiCd - dt <= 0;
+        const canSummon =
+          cdReady &&
+          !stealthed &&
+          !frozen &&
+          d <= (ab.attackRange ?? 8) &&
+          this.availableSummonCount(e) > 0;
+        const next = stepTimedSkillAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          {
+            cooldown: ab.cooldown ?? 6.8,
+            windup: ab.windup ?? 1.2,
+            recover: 0.3,
+          },
+          canSummon,
+          this.timedAiOut,
+        );
+        e.phase = next.phase;
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+        if (next.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+        }
+        if (next.fire && !stealthed && !frozen) {
+          this.summonSkeletons(e);
+          this.audio.sfx.skill("shadow");
+        }
+      } else if (e.def.role === "nightwing" && e.def.ability) {
+        const ab = e.def.ability;
+        contactEnabled =
+          canContact && (e.phase === "chase" || e.phase === "charge");
+        if (e.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+        } else if (e.phase === "charge") {
+          mx = e.aiDirX;
+          my = e.aiDirY;
+          speed = baseSpeed * (ab.diveSpeedMul ?? 3.3);
+        } else if (e.phase === "recover") {
+          // 扑空后拉起脱离，绕回环绕半径
+          const f = fleeDirection(dx, dy);
+          mx = f.x;
+          my = f.y;
+          speed = baseSpeed * 0.55;
+        } else {
+          const canSee =
+            !stealthed &&
+            hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+          if (canSee && d > 0.8) {
+            const sign = (e.activationId & 1) === 0 ? 1 : -1;
+            nightwingOrbitDirection(
+              dx,
+              dy,
+              this.tmpDir.x,
+              this.tmpDir.y,
+              ab.orbitRadius ?? 3.2,
+              sign,
+              this.orbitDirScratch,
+            );
+            mx = this.orbitDirScratch.x;
+            my = this.orbitDirScratch.y;
+          } else {
+            mx = this.tmpDir.x;
+            my = this.tmpDir.y;
+          }
+        }
+      } else if (e.def.role === "gargoyle" && e.def.ability) {
+        const ab = e.def.ability;
+        if (e.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+          contactEnabled = false;
+        } else if (e.phase === "charge") {
+          mx = e.aiDirX;
+          my = e.aiDirY;
+          speed = baseSpeed * (ab.diveSpeedMul ?? 10);
+        } else if (e.phase === "recover") {
+          // 落地石化硬直：不可移动/接触伤害，且承受额外伤害
+          mx = 0;
+          my = 0;
+          speed = 0;
+          contactEnabled = false;
+        }
+      } else if (e.def.role === "hurler" && e.def.ability) {
+        const ab = e.def.ability;
+        const dir = spitterMoveDirection(
+          dx,
+          dy,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          ab.minKeepDist ?? 4.5,
+          ab.maxKeepDist ?? 8,
+        );
+        const canSee =
+          !stealthed &&
+          hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        mx = canSee ? dir.x : this.tmpDir.x;
+        my = canSee ? dir.y : this.tmpDir.y;
+        if (canSee && dir.x === 0 && dir.y === 0) speed = 0;
+        const canThrow =
+          !stealthed && !frozen && canSee && d <= (ab.attackRange ?? 9);
+        const next = stepTimedSkillAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          {
+            cooldown: ab.cooldown ?? 5.2,
+            windup: ab.windup ?? 0.55,
+            recover: ab.recover ?? 0.45,
+          },
+          canThrow,
+          this.timedAiOut,
+        );
+        e.phase = next.phase;
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+        if (next.phase === "windup" || next.phase === "recover") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+        }
+        if (next.fire && !stealthed && !frozen) {
+          resolveCastPoint(
+            e.x,
+            e.y,
+            tgtX,
+            tgtY,
+            ab.attackRange ?? 9,
+            this.isCastPointBlocked,
+            this.castPointScratch,
+          );
+          this.spawnEnemyHazard(
+            "poison",
+            this.castPointScratch.x,
+            this.castPointScratch.y,
+            ab.effectRadius ?? 1.9,
+            ab.landTime ?? 0.95,
+            ab.duration ?? 3.6,
+            {
+              damage: e.damage * (ab.damageMul ?? 1.25),
+              tickDamage: e.damage * (ab.tickDamageMul ?? 0.42),
+              tickEvery: ab.tickInterval ?? 0.5,
+              slowPct: ab.slowPct ?? 0.18,
+              slowDuration: ab.slowDuration ?? 0.6,
+            },
+          );
+          this.pf.burst("smoke", 0x9ccc3c, e.x, e.y, 4, { z: 0.45 });
+          this.audio.sfx.skill("shadow");
+        }
+      } else if (e.def.role === "butcher" && e.def.ability) {
+        const ab = e.def.ability;
+        const prevPhase = e.phase;
+        const canHook =
+          !stealthed &&
+          !frozen &&
+          d >= (ab.minKeepDist ?? 2.3) &&
+          d <= (ab.attackRange ?? 7.4) &&
+          hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        const next = stepTimedSkillAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          {
+            cooldown: ab.cooldown ?? 5,
+            windup: ab.windup ?? 0.65,
+            recover: ab.recover ?? 0.45,
+          },
+          canHook,
+          this.timedAiOut,
+        );
+        e.phase = next.phase;
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+        if (next.phase === "windup") {
+          if (prevPhase !== "windup") {
+            const dl = d || 1;
+            e.aiDirX = dx / dl;
+            e.aiDirY = dy / dl;
+            this.spawnRing(e.x, e.y, 0xff4b5c, 1.05, 0.25, 0.6);
+          }
+          mx = 0;
+          my = 0;
+          speed = 0;
+          contactEnabled = false;
+        } else if (next.phase === "recover") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+          contactEnabled = false;
+        }
+        if (next.fire && !stealthed && !frozen) {
+          const spd = ab.projSpeed ?? 15;
+          const ox = e.x + e.aiDirX * 0.55;
+          const oy = e.y + e.aiDirY * 0.55;
+          this.spawnEnemyShot(
+            ox,
+            oy,
+            e.aiDirX * spd,
+            e.aiDirY * spd,
+            e.damage * (ab.damageMul ?? 0.9),
+            0xffffff,
+            {
+              kind: "hook",
+              life: ab.projLife ?? 0.5,
+              radius: 0.3,
+              pullDistance: ab.pullDistance ?? 2.4,
+            },
+          );
+          this.pf.burst("spark", 0xff6b5a, ox, oy, 4, { z: 0.45 });
+          this.audio.sfx.skill("arrow");
+        }
       }
 
-      const dx = p.x - e.x;
-      const dy = p.y - e.y;
-      const d = Math.hypot(dx, dy);
-      if (d < e.radius + p.radius && e.contactCd <= 0) {
-        e.contactCd = 0.8;
-        if (run.invuln <= 0) {
-          this.hurtPlayer(e.damage, true);
-          if (this.mode !== "playing") return;
+      // 隐身或冻结期间敌人失去行动能力：原地停留，不蓄力冲锋、不攻击
+      if (frozen || (stealthed && !e.treasure)) {
+        mx = 0;
+        my = 0;
+        speed = 0;
+      }
+
+      const beforeX = e.x;
+      const beforeY = e.y;
+      let hitWall = false;
+      if (speed > 0) {
+        const res = moveWithCollision(
+          this.map,
+          e,
+          mx * speed * dt,
+          my * speed * dt,
+        );
+        hitWall = res.hitX || res.hitY;
+      }
+
+      if (
+        e.def.role === "charger" &&
+        !e.treasure &&
+        !e.bossKind &&
+        !stealthed &&
+        !frozen
+      ) {
+        const next = stepChargerAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          d,
+          e.phase === "charge" && hitWall,
+        );
+        if (next.phase !== e.phase) {
+          if (next.phase === "windup") {
+            const dl = d || 1;
+            e.aiDirX = dx / dl;
+            e.aiDirY = dy / dl;
+            this.spawnRing(e.x, e.y, 0xff7a45, 1.2, 0.35, 0.55);
+          } else if (next.phase === "charge") {
+            this.pf.burst("smoke", FX_COLOR.dust, e.x, e.y, 4, { z: 0.2 });
+          }
+          e.phase = next.phase;
+          this.restoreEnemyTint(e);
         }
-        if (d > 1e-3 && e.active) {
-          moveWithCollision(this.map, e, (-dx / d) * 0.25, (-dy / d) * 0.25);
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+      }
+
+      if (
+        (e.def.role === "nightwing" || e.def.role === "gargoyle") &&
+        e.def.ability &&
+        !e.treasure &&
+        !e.bossKind &&
+        !stealthed &&
+        !frozen
+      ) {
+        const ab = e.def.ability;
+        const nightwing = e.def.role === "nightwing";
+        const canSee = hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        const inDiveRange = nightwing
+          ? d <= (ab.triggerRange ?? 5.2)
+          : d >= (ab.minTriggerRange ?? 2.2) && d <= (ab.triggerRange ?? 6.5);
+        const next = stepDiveAi(
+          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+          dt,
+          {
+            cooldown: ab.cooldown ?? (nightwing ? 3.2 : 6.5),
+            windup: ab.windup ?? (nightwing ? 0.45 : 0.55),
+            diveTime: ab.diveTime ?? (nightwing ? 0.5 : 0.65),
+            recoverTime: ab.recover ?? (nightwing ? 0.7 : 1.6),
+          },
+          canSee && inDiveRange,
+          e.phase === "charge" && hitWall,
+          this.timedAiOut,
+        );
+        if (next.phase !== e.phase) {
+          if (next.phase === "windup") {
+            const dl = d || 1;
+            e.aiDirX = dx / dl;
+            e.aiDirY = dy / dl;
+            if (nightwing) {
+              this.spawnRing(e.x, e.y, 0x8b6cff, 1.05, 0.25, 0.6);
+            } else {
+              this.spawnRing(e.x, e.y, 0xffb347, 1.35, 0.3, 0.65);
+              this.audio.sfx.skill("shield");
+            }
+          } else if (next.phase === "charge") {
+            if (nightwing) {
+              this.pf.burst("smoke", 0x7c5cff, e.x, e.y, 4, { z: 0.25 });
+              this.audio.sfx.skill("shadow");
+            } else {
+              this.pf.burst("smoke", FX_COLOR.dust, e.x, e.y, 5, { z: 0.2 });
+            }
+          } else if (next.phase === "recover" && !nightwing) {
+            this.spawnRing(e.x, e.y, 0xffb347, 2.2, 0.32, 0.8);
+            this.pf.burst("shard", 0xffb347, e.x, e.y, 6, { z: 0.35 });
+            this.spawnFloatLabel(e.x, e.y - 0.55, "石化硬直!", "#ffd28a");
+            this.audio.sfx.blast();
+            this.cameras.main.shake(50, 0.0025);
+          }
+          e.phase = next.phase;
+          this.restoreEnemyTint(e);
+        }
+        e.aiTimer = next.timer;
+        e.aiCd = next.cooldown;
+      }
+
+      // 箭雨移动流血：按本帧实际移动距离结算
+      const moved = Math.hypot(e.x - beforeX, e.y - beforeY);
+      if (e.moveBleedTimer > 0 && e.moveBleedPerUnit > 0 && moved > 0.0005) {
+        const activationId = e.activationId;
+        this.damageEnemy(
+          e,
+          moved * e.moveBleedPerUnit,
+          false,
+          false,
+          DOT_DAMAGE_OPTS,
+        );
+        if (!isSameActiveTarget(e, activationId)) continue;
+        e.moveBleedFxTimer -= dt;
+        if (e.moveBleedFxTimer <= 0) {
+          e.moveBleedFxTimer = 0.16;
+          this.pf.burst("shard", 0xb91c1c, e.x, e.y, 1, { z: 0.3 });
+        }
+      }
+
+      if (contactEnabled && e.active && e.contactCd <= 0) {
+        const pdx = p.x - e.x;
+        const pdy = p.y - e.y;
+        const pd = Math.hypot(pdx, pdy);
+        if (pd < e.radius + p.radius) {
+          e.contactCd = 0.8;
+          this.handlePlayerHit(e.damage, true);
+          if (this.mode !== "playing") return;
+          if (pd > 1e-3 && e.active) {
+            moveWithCollision(
+              this.map,
+              e,
+              (-pdx / pd) * 0.25,
+              (-pdy / pd) * 0.25,
+            );
+          }
         }
       }
 
       this.syncEnemySprite(e);
+      // 序列帧奔跑动画 + 朝向翻转（位移驱动帧推进，站定时播待机动画）
+      const actualSpeed = moved / Math.max(dt, 1e-4);
+      if (actualSpeed > 0.2 && e.sprite) {
+        const eDir = worldDirToScreen(mx, my);
+        const eFlags = stepUnitFacing(e.facing, eDir.x, eDir.y, this.art);
+        if (eFlags & FACING_BACK_CHANGED) {
+          const baseKey = `enemy-${e.def.id}`;
+          e.sprite
+            .setTexture(unitTextureKey(baseKey, e.facing.back, this.art))
+            .setOrigin(0.5, this.art.unitOriginY)
+            .setFrame(unitAnimFrameIndex(this.art, true, e.animFrame));
+        }
+        if (eFlags & (FACING_BACK_CHANGED | FACING_FLIP_CHANGED)) {
+          e.sprite.setFlipX(e.facing.flip);
+        }
+        e.animTimer -= dt;
+        if (e.animTimer <= 0) {
+          e.animTimer = 0.1;
+          e.animFrame = (e.animFrame + 1) % this.art.runFrames;
+          e.sprite.setFrame(unitAnimFrameIndex(this.art, true, e.animFrame));
+        }
+      } else if (
+        e.sprite &&
+        Number(e.sprite.frame.name) >= this.art.runOffset
+      ) {
+        // 站定时回到待机首帧，避免定格在跨步姿态
+        e.animFrame = 0;
+        e.sprite.setFrame(unitAnimFrameIndex(this.art, false, 0));
+      }
     }
+  }
+
+  private pickEnemyOpts(): {
+    theme: GameMap["theme"];
+    activeCounts: Partial<Record<EnemyKindId, number>>;
+  } {
+    const counts = this.pickEnemyOptsScratch.activeCounts;
+    for (const k of FIRST_WAVE_ENEMY_IDS) counts[k] = 0;
+    for (const e of this.enemies) {
+      if (!e.active || e.summoned) continue;
+      if (FIRST_WAVE_ENEMY_SPAWN[e.def.id]) {
+        counts[e.def.id] = (counts[e.def.id] ?? 0) + 1;
+      }
+    }
+    this.pickEnemyOptsScratch.theme = this.map.theme;
+    return this.pickEnemyOptsScratch;
+  }
+
+  private spawnEnemyHazard(
+    kind: EnemyHazardKind,
+    x: number,
+    y: number,
+    radius: number,
+    delay: number,
+    life: number,
+    opts?: {
+      slowPct?: number;
+      slowDuration?: number;
+      damage?: number;
+      tickDamage?: number;
+      tickEvery?: number;
+    },
+  ): void {
+    let slot = this.enemyHazards.find((h) => !h.active);
+    if (!slot) {
+      slot = this.enemyHazards.reduce((best, h) =>
+        h.delay + h.life < best.delay + best.life ? h : best,
+      );
+    }
+    const tickEvery = Math.max(0.1, opts?.tickEvery ?? 0.5);
+    slot.active = true;
+    slot.kind = kind;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = radius;
+    slot.delay = Math.max(0, delay);
+    slot.maxDelay = Math.max(0.01, delay);
+    slot.life = Math.max(0.1, life);
+    slot.maxLife = Math.max(0.1, life);
+    slot.slowPct = opts?.slowPct ?? 0;
+    slot.slowDuration = opts?.slowDuration ?? 0;
+    slot.damage = opts?.damage ?? 0;
+    slot.tickDamage = opts?.tickDamage ?? 0;
+    slot.tickEvery = tickEvery;
+    slot.tickTimer = tickEvery;
+  }
+
+  private updateEnemyHazards(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    for (const h of this.enemyHazards) {
+      if (!h.active) continue;
+      if (h.delay > 0) {
+        h.delay = Math.max(0, h.delay - dt);
+        if (h.delay === 0) {
+          if (h.kind === "poison") {
+            // 腐尸毒囊落地：范围直伤 + 后续留场毒池周期跳伤
+            this.audio.sfx.skill("shadow");
+            this.spawnRing(h.x, h.y, 0xa6e04a, h.radius * 1.15, 0.28, 0.8);
+            this.pf.burst("smoke", 0x8fcf3c, h.x, h.y, 8, { z: 0.2 });
+            this.pf.burst("spark", 0xc8ff6a, h.x, h.y, 5, { z: 0.3 });
+            if (Math.hypot(p.x - h.x, p.y - h.y) <= h.radius + p.radius) {
+              this.handlePlayerHit(h.damage, true);
+              if (this.mode !== "playing") return;
+            }
+          } else {
+            this.pf.burst("smoke", 0x9be36d, h.x, h.y, 5, { z: 0.15 });
+          }
+        }
+        continue;
+      }
+      h.life -= dt;
+      if (h.life <= 0) {
+        h.active = false;
+        continue;
+      }
+      const pd = Math.hypot(p.x - h.x, p.y - h.y);
+      if (h.kind === "net") {
+        if (pd <= h.radius + p.radius * 0.5) {
+          applyPlayerSlow(run, h.slowPct, h.slowDuration, "zone");
+        }
+        continue;
+      }
+      stepHazardPulse(h.tickTimer, dt, h.tickEvery, this.hazardPulseOut);
+      h.tickTimer = this.hazardPulseOut.timer;
+      if (this.hazardPulseOut.fire && pd <= h.radius + p.radius * 0.5) {
+        if (h.slowPct > 0) {
+          applyPlayerSlow(run, h.slowPct, h.slowDuration, "zone");
+        }
+        if (h.tickDamage > 0) {
+          this.handlePlayerHit(h.tickDamage, false);
+          if (this.mode !== "playing") return;
+          this.pf.burst("ember", 0xa6e04a, p.x, p.y, 3, { z: 0.3 });
+        }
+      }
+    }
+  }
+
+  private drawEnemyHazards(g: Phaser.GameObjects.Graphics): void {
+    const time = this.run?.time ?? 0;
+    for (const h of this.enemyHazards) {
+      if (!h.active) continue;
+      const c = toScreen(h.x, h.y, 0.02);
+      const rs = ringScale(h.radius);
+      const poison = h.kind === "poison";
+      if (h.delay > 0) {
+        const p = clamp(1 - h.delay / h.maxDelay, 0, 1);
+        const pulse = 0.4 + 0.6 * p;
+        if (poison) {
+          // 迫击炮落点：黄绿警示圈 + 收缩液滴，与缚网猎手的草绿准星区分
+          const col = 0xc8f04a;
+          g.fillStyle(0x6d8f1f, 0.12 + 0.12 * p);
+          g.fillEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
+          g.lineStyle(2, col, 0.5 + 0.4 * p);
+          g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+          g.lineStyle(2, col, 0.65);
+          g.strokeEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
+          g.fillStyle(0xdcff7a, 0.5 + 0.35 * p);
+          g.fillEllipse(c.x, c.y, rs.x * 0.42 * pulse, rs.y * 0.42 * pulse);
+        } else {
+          g.lineStyle(2, 0xb6f36b, 0.45 + 0.4 * p);
+          g.strokeEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
+        }
+        continue;
+      }
+      const fade = Math.min(1, h.life / 0.8);
+      if (poison) {
+        g.fillStyle(0x3d5a18, 0.34 * fade);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.fillStyle(0x86bf35, 0.2 * fade);
+        g.fillEllipse(c.x, c.y - rs.y * 0.06, rs.x * 1.35, rs.y * 1.25);
+        g.lineStyle(2, 0xaee64a, 0.7 * fade);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        // 毒泡：用时间与位置确定性漂移的小圆，不新建对象
+        g.fillStyle(0xd4ff7a, 0.55 * fade);
+        for (let i = 0; i < 3; i++) {
+          const ph = time * (1.3 + i * 0.35) + i * 2.1 + h.x * 0.7 + h.y * 0.4;
+          const bx = c.x + Math.cos(ph) * rs.x * (0.3 + i * 0.16);
+          const by =
+            c.y + Math.sin(ph * 1.4) * rs.y * (0.24 + i * 0.1) - rs.y * 0.1;
+          const br = (2.2 + i * 0.7) * (0.65 + 0.35 * Math.sin(ph * 2.1) ** 2);
+          g.fillEllipse(bx, by, br * 2, br * 1.2);
+        }
+      } else {
+        g.fillStyle(0x4d7a2a, 0.22 * fade);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, 0x9be36d, 0.65 * fade);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(1, 0xc4f59b, 0.35 * fade);
+        g.beginPath();
+        g.moveTo(c.x - rs.x * 0.8, c.y - rs.y * 0.4);
+        g.lineTo(c.x + rs.x * 0.8, c.y + rs.y * 0.4);
+        g.moveTo(c.x + rs.x * 0.8, c.y - rs.y * 0.4);
+        g.lineTo(c.x - rs.x * 0.8, c.y + rs.y * 0.4);
+        g.strokePath();
+      }
+    }
+  }
+
+  /** 主动近身自爆：回收自身不掉落奖励，高伤圆爆可被无敌帧规避 */
+  private detonateBomber(e: EnemyEntity): void {
+    const ab = e.def.ability;
+    if (!ab) return;
+    const x = e.x;
+    const y = e.y;
+    const radius = ab.effectRadius ?? 2.2;
+    const dmg = e.damage * (ab.damageMul ?? 1.75);
+    this.despawnEnemy(e);
+    this.audio.sfx.blast();
+    this.spawnRing(x, y, 0xff5a36, radius, 0.28, 0.85);
+    this.spawnBurst(x, y, 0xff9f43, 0.35, radius, 0.28, 0.85);
+    this.pf.burst("ember", 0xff8a4a, x, y, 14, { z: 0.35 });
+    this.cameras.main.shake(70, 0.005);
+    const p = this.player;
+    if (Math.hypot(p.x - x, p.y - y) <= radius + p.radius) {
+      this.handlePlayerHit(dmg, true);
+    }
+  }
+
+  /** 被玩家击杀时的较小殉爆：对敌造成百分比伤害（带封顶与链深限制），鼓励远程点杀 */
+  private triggerBomberDeathBlast(
+    x: number,
+    y: number,
+    maxHp: number,
+    damage: number,
+  ): void {
+    const ab = getEnemy("bomber").ability;
+    if (!ab) return;
+    const radius = (ab.effectRadius ?? 2.2) * 0.68;
+    const playerDmg = damage * (ab.deathDamageMul ?? 1);
+    const enemyDmg = Math.min(
+      maxHp * (ab.deathEnemyDamagePct ?? 0.2),
+      damage * (ab.deathEnemyDamageCapMul ?? 4),
+    );
+    this.audio.sfx.blast();
+    this.spawnRing(x, y, 0xff8a4a, radius, 0.24, 0.8);
+    this.pf.burst("ember", 0xff8a4a, x, y, 10, { z: 0.35 });
+    const p = this.player;
+    if (Math.hypot(p.x - x, p.y - y) <= radius + p.radius) {
+      this.handlePlayerHit(playerDmg, true);
+      if (this.mode !== "playing") return;
+    }
+    if (this.corpseChainDepth >= MAX_CORPSE_CHAIN_DEPTH) return;
+    this.corpseChainDepth += 1;
+    const fromBlast = { sourceX: x, sourceY: y };
+    try {
+      this.resolveEnemyTargets(
+        (o) => o.active && Math.hypot(o.x - x, o.y - y) <= radius + o.radius,
+        (o) => this.damageEnemy(o, enemyDmg, false, false, fromBlast),
+      );
+    } finally {
+      this.corpseChainDepth -= 1;
+    }
+  }
+
+  /** 收集并筛选血祭医师治疗目标，结果保存在复用数组 medicTargetsScratch 中 */
+  private collectMedicTargets(e: EnemyEntity): number {
+    const ab = e.def.ability;
+    if (!ab) return 0;
+    this.medicCandidatesActive.length = 0;
+    const radius = ab.effectRadius ?? 4.5;
+    const r2 = radius * radius;
+    for (const o of this.enemies) {
+      if (!o.active || o === e) continue;
+      const dx = o.x - e.x;
+      const dy = o.y - e.y;
+      if (dx * dx + dy * dy > r2) continue;
+      if (this.medicCandidatesActive.length >= MEDIC_CANDIDATE_CAP) break;
+      const slot = this.medicCandidatePool[this.medicCandidatesActive.length];
+      if (!slot) break;
+      slot.entity = o;
+      slot.x = o.x;
+      slot.y = o.y;
+      slot.hp = o.hp;
+      slot.maxHp = o.maxHp;
+      slot.role = o.def.role;
+      slot.miniBoss = o.miniBoss;
+      slot.treasure = o.treasure;
+      slot.summoned = o.summoned;
+      slot.healLock = o.healLock;
+      this.medicCandidatesActive.push(slot);
+    }
+    return selectMedicTargets(
+      e.x,
+      e.y,
+      this.medicCandidatesActive,
+      radius,
+      ab.count ?? 3,
+      this.medicTargetsScratch,
+    );
+  }
+
+  private availableSummonCount(e: EnemyEntity): number {
+    const ab = e.def.ability;
+    if (!ab) return 0;
+    let globalAlive = 0;
+    let ownAlive = 0;
+    for (const o of this.enemies) {
+      if (!o.active || !o.summoned) continue;
+      globalAlive++;
+      if (o.summonerId === e.activationId) ownAlive++;
+    }
+    const perLeft = (ab.perCasterCap ?? 5) - ownAlive;
+    const globalLeft = (ab.globalCap ?? 24) - globalAlive;
+    return Math.max(0, Math.min(ab.count ?? 3, perLeft, globalLeft));
+  }
+
+  private summonSkeletons(e: EnemyEntity): void {
+    const run = this.run;
+    const ab = e.def.ability;
+    if (!run || !ab) return;
+    const count = this.availableSummonCount(e);
+    if (count <= 0) return;
+    const n = pickSummonOffsets(
+      e.x,
+      e.y,
+      count,
+      ab.effectRadius ?? 3,
+      this.isSummonPointBlocked,
+      this.summonPointsScratch,
+    );
+    if (n <= 0) return;
+    const slime = getEnemy("slime");
+    const tuning = spawnTuning(run.time);
+    const timeSpeedMul = 1 + Math.min(0.3, run.time * 0.0004);
+    for (let i = 0; i < n; i++) {
+      const pt = this.summonPointsScratch[i];
+      const slot = this.enemies.find((s) => !s.active);
+      if (!pt || !slot) break;
+      this.activateEnemy(slot, slime, pt.x, pt.y, {
+        maxHp: slime.hp * tuning.hpMul * (ab.summonHpMul ?? 0.55),
+        damage: slime.damage * tuning.dmgMul * (ab.summonDamageMul ?? 0.7),
+        speed: slime.speed * timeSpeedMul,
+        radius: slime.radius,
+        xp: 0,
+        elite: false,
+        affix: null,
+        scale: 0.85,
+      });
+      slot.summoned = true;
+      slot.summonerId = e.activationId;
+      this.spawnRing(pt.x, pt.y, 0x5eead4, 0.9, 0.3, 0.65);
+    }
+    this.pf.burst("smoke", 0x5eead4, e.x, e.y, 8, { z: 0.35 });
   }
 
   private damageEnemy(
@@ -1742,32 +7566,216 @@ export class GameScene extends Phaser.Scene {
     amount: number,
     crit: boolean,
     showText: boolean,
+    opts?: {
+      sourceX?: number;
+      sourceY?: number;
+      isDot?: boolean;
+      sourceTag?: string;
+    },
   ): void {
-    if (!e.active) return;
-    e.hp -= amount;
+    if (!e.active || !Number.isFinite(amount) || amount <= 0) return;
+    let finalAmount = amount * (e.vulnTimer > 0 ? 1 + e.vulnAmp : 1);
+    if (e.def.role === "bulwark" && !opts?.isDot && e.def.ability) {
+      const sx = opts?.sourceX ?? this.player.x;
+      const sy = opts?.sourceY ?? this.player.y;
+      const mul = shieldFrontDamageMul(
+        e.aiDirX,
+        e.aiDirY,
+        sx - e.x,
+        sy - e.y,
+        e.def.ability.angleDeg ?? 55,
+        e.def.ability.frontReduction ?? 0.5,
+      );
+      finalAmount *= mul;
+      if (mul < 1) {
+        this.pf.burst("spark", 0xb8d4ff, e.x, e.y, 2, { z: 0.5 });
+      }
+    }
+    if (e.def.role === "gargoyle" && e.def.ability) {
+      const petrifyMul = gargoylePetrifyDamageMul(
+        e.phase,
+        e.def.ability.petrifyDamageTakenMul ?? 1.35,
+      );
+      if (petrifyMul > 1) {
+        finalAmount *= petrifyMul;
+        if (!opts?.isDot) {
+          this.pf.burst("shard", 0xffb347, e.x, e.y, 2, { z: 0.45 });
+        }
+      }
+    }
+    const hpBefore = e.hp;
+    e.hp -= finalAmount;
+    const run = this.run;
+    if (run && finalAmount > 0) {
+      const dealt = Math.min(Math.max(0, hpBefore), finalAmount);
+      const tag = opts?.isDot ? "dot" : (opts?.sourceTag ?? this.damageTag);
+      if (dealt > 0) recordDamage(run.damageStats, tag, dealt, run.time);
+    }
     if (e.hitFlash <= 0) e.hitFlash = 0.07;
     if (e.sprite) e.sprite.setTintFill(0xffffff);
-    if (showText) this.spawnFloatText(e.x, e.y, amount, crit);
+    if (showText && finalAmount > 0) {
+      this.spawnFloatText(e.x, e.y, finalAmount, crit);
+      this.audio.sfx.hit(crit);
+    }
     if (crit && showText) {
-      this.pf.burst("spark", FX_COLOR.gold, e.x, e.y, 3, { z: 0.45 });
+      this.hitStop = Math.max(this.hitStop, 0.028);
+      this.spawnBurst(e.x, e.y, FX_COLOR.gold, 0.15, 0.72, 0.14, 0.55);
+      this.pf.burst("spark", FX_COLOR.gold, e.x, e.y, 4, { z: 0.45 });
     }
     if (e.hp <= 0) this.killEnemy(e);
   }
 
   private killEnemy(e: EnemyEntity): void {
     if (!e.active) return;
+    const x = e.x;
+    const y = e.y;
+    const def = e.def;
+    const xp = e.xp;
+    const maxHp = e.maxHp;
+    const damage = e.damage;
+    const radius = e.radius;
+    const speed = e.speed;
+    const affix = e.affix;
+    const wasSummoned = e.summoned;
+    const wasTreasure = e.treasure;
+    const wasMiniBoss = e.miniBoss;
+    const bossKind = e.bossKind;
+    const wasBoss = Boolean(bossKind);
+    const landmarkId = e.landmarkId;
+    const wasElite = affix !== null && !wasMiniBoss && !wasBoss;
+    const hasSpreadDot = pickDotSpreadSource(e.dotSlots, this.dotSpreadScratch);
+    const corpseFlip = e.sprite ? e.sprite.flipX : false;
+    const corpseScale = e.sprite
+      ? e.sprite.scaleX
+      : unitDisplayScale(this.art, `enemy-${def.id}`);
     e.active = false;
     if (e.sprite) e.sprite.setVisible(false).setActive(false).clearTint();
+    this.fxSprites.spawnCorpse(
+      `enemy-${def.id}`,
+      x,
+      y,
+      corpseFlip,
+      corpseScale,
+    );
     const run = this.run;
     if (!run) return;
     run.kills += 1;
-    const col = colorNum(e.def.color);
-    const big = e.xp >= 3;
-    this.spawnBurst(e.x, e.y, col, 0.25, 1.0, 0.2, 0.55);
-    this.pf.burst("shard", col, e.x, e.y, big ? 8 : 4, { z: 0.3 });
-    this.pf.burst("spark", col, e.x, e.y, big ? 5 : 2, { z: 0.35 });
-    this.dropCoin(e.x, e.y, e.xp);
-    if (e.xp >= 3) this.dropCoin(e.x, e.y, 1);
+    const combo = wasSummoned ? run.combo : registerKill(run);
+    if (!wasSummoned) relicOnKill(run);
+    // 毒蛇钉刺：死亡时只传染带传染属性的来源槽自身 DoT，最多 2 个目标、最多 2 层
+    if (hasSpreadDot) this.spreadDeathDebuffs(x, y, this.dotSpreadScratch);
+    const col = colorNum(def.color);
+    const big = def.size === "large" || affix !== null;
+    this.spawnBurst(x, y, col, 0.25, big ? 1.3 : 1.0, 0.2, 0.55);
+    this.pf.burst("shard", col, x, y, big ? 8 : 4, { z: 0.3 });
+    this.pf.burst("spark", col, x, y, big ? 5 : 2, { z: 0.35 });
+    if (!wasSummoned) {
+      this.dropCoin(x, y, xp);
+      if (def.size === "large") this.dropCoin(x, y, 1);
+      if (affix) {
+        this.dropCoin(x, y, 1);
+        this.dropCoin(x, y, 1);
+        if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+      }
+      this.tryCorpseExplosion(x, y);
+    }
+    if (affix === "split") {
+      this.spawnSplitChildren(
+        x,
+        y,
+        def,
+        maxHp,
+        damage,
+        radius,
+        speed,
+        landmarkId,
+      );
+    } else if (affix === "volatile" && def.role !== "bomber") {
+      this.queueBlast(x, y, damage);
+    }
+    const healOrbDrops = rollHealOrbDrops(
+      {
+        large: def.size === "large",
+        elite: affix !== null,
+        treasure: wasTreasure,
+        miniBoss: wasMiniBoss,
+      },
+      () => run.rng.next(),
+    );
+    if (!wasSummoned) {
+      for (let i = 0; i < healOrbDrops; i++) this.dropHealOrb(x, y);
+      const chestDrop = rollChestDrop(
+        { elite: wasElite, miniBoss: wasMiniBoss, boss: wasBoss },
+        () => run.rng.next(),
+      );
+      if (chestDrop && !wasBoss) this.dropChest(x, y, chestDrop);
+      const bonusOrb = rollBonusOrbDrop(
+        { elite: wasElite, miniBoss: wasMiniBoss, boss: wasBoss },
+        () => run.rng.next(),
+      );
+      if (bonusOrb) this.dropBonusOrb(x, y, bonusOrb);
+    }
+    if (wasTreasure) {
+      for (let i = 0; i < 4; i++) this.dropCoin(x, y, 2);
+      if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+      this.spawnFloatLabel(x, y - 0.4, "宝箱斥候击破!", "#ffd75e");
+      this.audio.sfx.cardPick();
+    }
+    if (wasMiniBoss) {
+      for (let i = 0; i < 5; i++) this.dropCoin(x, y, 2);
+      const added = grantRerolls(run, MINI_BOSS_REROLL_REWARD);
+      this.ui.showBanner(
+        "巨型精英已击破！",
+        added > 0
+          ? `奖励 +${added} 次重抽（剩 ${run.rerollsLeft} 次）、白银宝箱、治疗宝珠与海量经验`
+          : "奖励白银宝箱、治疗宝珠与海量经验",
+        "#ffd75e",
+      );
+      this.bannerTimer = 3;
+      this.spawnRing(x, y, 0xffd75e, 4.5, 0.45, 0.85);
+      this.spawnBurst(x, y, 0xffd75e, 0.5, 3.6, 0.32, 0.85);
+      this.cameras.main.shake(140, 0.006);
+    }
+    if (def.role === "bomber" && this.mode === "playing") {
+      this.triggerBomberDeathBlast(x, y, maxHp, damage);
+      if (this.mode !== "playing") return;
+    }
+    if (wasBoss && !wasSummoned) {
+      run.bossKills += 1;
+      this.ui.updateBossBar(null);
+      // Boss 奖励：黄金宝箱直接入队（先开圣遗物再决定是否结算），经验金币全屏吸附，另掉治疗宝珠与概率磁吸宝珠
+      if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+      this.dropHealOrb(x - 0.7, y);
+      this.dropHealOrb(x + 0.7, y);
+      for (let i = 0; i < 6; i++) this.dropCoin(x, y, 4);
+      grantRerolls(run, 1);
+      magnetizeAllCoins(this.coins);
+      run.pendingChestTiers.push("gold");
+      if (shouldOfferRunEnd(run.bossKills, run.endlessMode)) {
+        run.bossClearPending = true;
+      }
+      this.ui.showBanner(
+        `${bossKind ? getBossDef(bossKind).name : "大关 Boss"} 已击破！`,
+        "黄金宝箱奖励开启中，附赠治疗宝珠与重抽",
+        "#ffd75e",
+      );
+      this.bannerTimer = 3.5;
+      this.spawnRing(x, y, 0xffd75e, 6.5, 0.55, 0.9);
+      this.spawnBurst(x, y, 0xffd75e, 0.5, 4.5, 0.4, 0.9);
+      this.cameras.main.shake(220, 0.008);
+      if (this.mode === "playing") this.openNextLevelUp();
+    }
+    const milestone = wasSummoned ? 0 : comboMilestone(combo);
+    if (milestone > 0) {
+      this.audio.sfx.combo();
+      this.spawnRing(this.player.x, this.player.y, 0xffd75e, 1.7, 0.28, 0.65);
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.35,
+        `${milestone} 连杀!`,
+        "#ffd75e",
+      );
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -1777,86 +7785,587 @@ export class GameScene extends Phaser.Scene {
   private updateBullets(dt: number): void {
     const run = this.run;
     if (!run) return;
-    const mods = run.modifiers;
     for (const b of this.bullets) {
       if (!b.active) continue;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+      const ox = b.x;
+      const oy = b.y;
+      const endX = ox + b.vx * dt;
+      const endY = oy + b.vy * dt;
       b.life -= dt;
       b.trailTimer -= dt;
       if (b.trailTimer <= 0) {
         b.trailTimer = 0.055;
-        this.pf.emit("trail", b.color, b.x, b.y, 0.55);
+        if (b.visual === "ice-lance") {
+          this.pf.emit("ice", 0x9fe8ff, b.x, b.y, 0.62);
+          this.pf.emit("trail", b.color, b.x, b.y, 0.6);
+        } else if (b.visual === "bomb") {
+          this.pf.emit("smoke", 0x6d4aa8, b.x, b.y, 0.4);
+          this.pf.emit("trail", b.color, b.x, b.y, 0.5);
+        } else if (
+          b.visual === "fireball" ||
+          (this.art.isV2 && run.classDef.id === "mage" && b.visual === "orb")
+        ) {
+          this.pf.emit("flame", FX_COLOR.fire, b.x, b.y, 0.55);
+        } else if (b.impactStyle === "hammer-bounce") {
+          this.pf.emit("spark", b.color, b.x, b.y, 0.5);
+          this.pf.emit("trail", b.color, b.x, b.y, 0.55);
+        } else if (b.visual === "gale-lance") {
+          this.pf.emit("trail", b.color, b.x, b.y, 0.95);
+          this.pf.emit("spark", b.color, b.x, b.y, 0.35);
+        } else {
+          this.pf.emit("trail", b.color, b.x, b.y, 0.55);
+        }
       }
       if (b.life <= 0) {
         this.deactivateBullet(b);
         continue;
       }
-      if (isBlockedPoint(this.map, b.x, b.y)) {
-        if (b.aoeRadius > 0) {
-          this.explode(
-            b.x,
-            b.y,
-            b.aoeRadius,
-            b.baseDamage,
-            b.color,
-            b.critBonus,
-            b.slow,
-            b.slowDur,
-            b.dotDps,
-            b.dotDur,
-          );
+
+      const wallT = firstProjectileBlockT(this.map, ox, oy, endX, endY);
+      const bestIndex = findSweptBulletTargetIndex(
+        ox,
+        oy,
+        endX,
+        endY,
+        wallT,
+        b.radius,
+        b.lastHitId,
+        b.hitIds,
+        b.hitCount,
+        this.enemies,
+      );
+      const bestEnemy = bestIndex >= 0 ? this.enemies[bestIndex] : undefined;
+
+      if (bestEnemy) {
+        const hitT = Math.max(
+          0,
+          segmentCircleFirstHit(
+            ox,
+            oy,
+            endX,
+            endY,
+            bestEnemy.x,
+            bestEnemy.y,
+            bestEnemy.radius + b.radius,
+          ),
+        );
+        const bx = ox + (endX - ox) * hitT;
+        const by = oy + (endY - oy) * hitT;
+        const vx = b.vx;
+        const vy = b.vy;
+        const speed = Math.hypot(vx, vy) || 10;
+        const baseDamage = b.baseDamage;
+        const bounceMul = b.bounceDamageMul;
+        const radius = b.radius;
+        const aoeRadius = b.aoeRadius;
+        const color = b.color;
+        const critBonus = b.critBonus;
+        const gainFocus = b.gainFocus && run.classDef.id === "hunter";
+        const slowPct = b.slowPct;
+        const slowDur = b.slowDur;
+        const dotDps = b.dotDps;
+        const dotDur = b.dotDur;
+        const dotSpread = b.dotSpreadRadius;
+        const visual = b.visual;
+        const motif = b.motif;
+        const impactStyle = b.impactStyle;
+        const spin = b.spin;
+        const splashMul = b.splashDamageMul;
+        const pierce = b.pierceLeft;
+        const nextBounces = b.bouncesLeft - 1;
+        const hitId = bestEnemy.activationId;
+        const sourceTag = b.sourceTag;
+
+        b.x = bx;
+        b.y = by;
+
+        if (pierce > 0 && aoeRadius <= 0) {
+          b.pierceLeft -= 1;
+          b.hitCount = recordBulletHit(b.hitIds, b.hitCount, hitId);
+          b.lastHitId = hitId;
+          const roll = this.rollPlayerDamage(baseDamage, critBonus);
+          const hitOpts = { sourceTag, sourceX: bx - vx, sourceY: by - vy };
+          this.damageEnemy(bestEnemy, roll.amount, roll.crit, true, hitOpts);
+          if (isSameActiveTarget(bestEnemy, hitId)) {
+            this.applySlow(bestEnemy, slowPct, slowDur);
+            this.applyDot(
+              bestEnemy,
+              dotDps,
+              dotDur,
+              dotSpread,
+              0,
+              0,
+              0,
+              sourceTag,
+            );
+          }
+          if (impactStyle === "wind") {
+            this.fxSprites.spawnSlash(
+              bx,
+              by,
+              this.screenAngle(-vy, vx),
+              color,
+              1.8,
+            );
+            this.skillFx.spawnSigil(bx, by, 1.05, "star", color, 0.3, {
+              alpha: 0.88,
+            });
+            this.pf.burst("shard", color, bx, by, 5, {
+              z: 0.5,
+              angle: this.screenAngle(vx, vy),
+              spread: 35,
+            });
+          } else if (impactStyle === "ice-lance") {
+            this.skillFx.spawnSigil(bx, by, 0.95, "snowflake", color, 0.5, {
+              alpha: 0.8,
+            });
+            this.pf.burst("ice", FX_COLOR.ice, bx, by, 5, { z: 0.45 });
+            this.pf.burst("shard", color, bx, by, 3, { z: 0.4 });
+          } else {
+            this.skillFx.spawnSigil(bx, by, 0.6, "halo", color, 0.25, {
+              alpha: 0.65,
+            });
+            this.pf.burst("spark", color, bx, by, 4, { z: 0.5 });
+          }
+          if (this.mode !== "playing") return;
+          this.syncBulletSprite(b, dt);
+          continue;
         }
+
+        // 先归还弹体槽位，再结算爆炸/连锁/弹射等衍生效果
         this.deactivateBullet(b);
+        if (aoeRadius > 0) {
+          this.explode(
+            bx,
+            by,
+            aoeRadius,
+            baseDamage,
+            color,
+            critBonus,
+            slowPct,
+            slowDur,
+            dotDps,
+            dotDur,
+            splashMul,
+            hitId,
+            impactStyle,
+            dotSpread,
+            sourceTag ?? "",
+          );
+        } else {
+          const roll = this.rollPlayerDamage(baseDamage, critBonus);
+          const hitOpts = { sourceTag, sourceX: bx - vx, sourceY: by - vy };
+          this.damageEnemy(bestEnemy, roll.amount, roll.crit, true, hitOpts);
+          if (isSameActiveTarget(bestEnemy, hitId)) {
+            this.applySlow(bestEnemy, slowPct, slowDur);
+            this.applyDot(
+              bestEnemy,
+              dotDps,
+              dotDur,
+              dotSpread,
+              0,
+              0,
+              0,
+              sourceTag,
+            );
+          }
+          this.spawnBurst(bx, by, color, 0.18, 0.7, 0.15, 0.5);
+          if (impactStyle === "arrow-fan") {
+            this.pf.burst("shard", color, bx, by, 3, {
+              z: 0.5,
+              angle: this.screenAngle(vx, vy),
+              spread: 80,
+            });
+          } else {
+            this.pf.burst("spark", color, bx, by, 3, { z: 0.55 });
+          }
+        }
+
+        if (this.mode !== "playing") return;
+        if (nextBounces >= 0) {
+          this.chainExclude.length = 0;
+          this.chainExclude.push(hitId);
+          const next = findNearestUnvisitedTarget(
+            bx,
+            by,
+            BOUNCE_RANGE,
+            this.enemies,
+            this.chainExclude,
+            (en) => en.activationId,
+          );
+          if (next) {
+            const ang = Math.atan2(next.y - by, next.x - bx);
+            this.spawnBullet(
+              bx,
+              by,
+              ang,
+              speed,
+              baseDamage * bounceMul,
+              radius,
+              aoeRadius,
+              color,
+              critBonus,
+              gainFocus,
+              BOUNCE_LIFE,
+              slowPct,
+              slowDur,
+              dotDps,
+              dotDur,
+              visual,
+              nextBounces,
+              hitId,
+              splashMul,
+              bounceMul,
+              0,
+              motif,
+              spin,
+              impactStyle,
+              dotSpread,
+              sourceTag,
+            );
+          }
+        }
+        if (gainFocus) this.gainClassResource(22);
+        if (this.mode !== "playing") return;
+        this.tryChainLightning(bx, by, baseDamage, hitId);
+        if (this.mode !== "playing") return;
         continue;
       }
 
-      let hit = false;
-      for (const e of this.enemies) {
-        if (!e.active) continue;
-        const rr = e.radius + b.radius;
-        if (Math.abs(e.x - b.x) > rr || Math.abs(e.y - b.y) > rr) continue;
-        if (Math.hypot(e.x - b.x, e.y - b.y) > rr) continue;
-        if (b.aoeRadius > 0) {
-          this.explode(
-            b.x,
-            b.y,
-            b.aoeRadius,
-            b.baseDamage,
-            b.color,
-            b.critBonus,
-            b.slow,
-            b.slowDur,
-            b.dotDps,
-            b.dotDur,
-          );
-        } else {
-          const roll = rollDamage(b.baseDamage, mods, run.rng, b.critBonus);
-          this.damageEnemy(e, roll.amount, roll.crit, true);
-          this.applySlow(e, b.slow, b.slowDur);
-          this.applyDot(e, b.dotDps, b.dotDur);
-          this.spawnBurst(b.x, b.y, b.color, 0.18, 0.7, 0.15, 0.5);
-          this.pf.burst("spark", b.color, b.x, b.y, 3, { z: 0.55 });
-          if (b.gainFocus && run.classDef.id === "hunter")
-            this.gainClassResource(22);
-        }
-        hit = true;
-        break;
-      }
-      if (hit) {
+      if (wallT >= 0) {
+        firstProjectileBlockPoint(
+          this.map,
+          ox,
+          oy,
+          endX,
+          endY,
+          this.bulletWallScratch,
+        );
+        const bx = this.bulletWallScratch.x;
+        const by = this.bulletWallScratch.y;
+        const aoeRadius = b.aoeRadius;
+        const baseDamage = b.baseDamage;
+        const color = b.color;
+        const critBonus = b.critBonus;
+        const slowPct = b.slowPct;
+        const slowDur = b.slowDur;
+        const dotDps = b.dotDps;
+        const dotDur = b.dotDur;
+        const splashMul = b.splashDamageMul;
+        const impactStyle = b.impactStyle;
+        const dotSpread = b.dotSpreadRadius;
+        const sourceTag = b.sourceTag ?? "";
         this.deactivateBullet(b);
+        if (aoeRadius > 0) {
+          this.explode(
+            bx,
+            by,
+            aoeRadius,
+            baseDamage,
+            color,
+            critBonus,
+            slowPct,
+            slowDur,
+            dotDps,
+            dotDur,
+            splashMul,
+            0,
+            impactStyle,
+            dotSpread,
+            sourceTag,
+          );
+          if (this.mode !== "playing") return;
+        }
         continue;
       }
-      if (b.sprite) {
-        const s = toScreen(b.x, b.y, 0.55);
-        b.sprite.setPosition(s.x, s.y).setDepth(depthOf(b.x, b.y) + 0.45);
-      }
+
+      b.x = endX;
+      b.y = endY;
+      this.syncBulletSprite(b, dt);
     }
+  }
+
+  private syncBulletSprite(b: BulletEntity, dt: number): void {
+    if (!b.sprite) return;
+    if (b.spin !== 0) b.sprite.rotation += b.spin * dt;
+    const s = toScreen(b.x, b.y, 0.55);
+    b.sprite.setPosition(s.x, s.y).setDepth(depthOf(b.x, b.y) + 0.45);
   }
 
   private deactivateBullet(b: BulletEntity): void {
     b.active = false;
     if (b.sprite) b.sprite.setVisible(false).setActive(false);
+  }
+
+  private spawnEnemyShot(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    damage: number,
+    color: number,
+    opts?: {
+      kind?: EnemyShotKind;
+      life?: number;
+      radius?: number;
+      burstDamage?: number;
+      slowPct?: number;
+      slowDuration?: number;
+      pullDistance?: number;
+    },
+  ): void {
+    const acq = acquireRecyclableSlot(this.enemyShots, (s) => s.life);
+    if (!acq) return;
+    const s = acq.slot;
+    s.active = true;
+    s.kind = opts?.kind ?? "orb";
+    s.x = x;
+    s.y = y;
+    s.vx = vx;
+    s.vy = vy;
+    s.life = opts?.life ?? SPITTER_SHOT_LIFE;
+    s.radius = opts?.radius ?? SPITTER_SHOT_RADIUS;
+    s.damage = damage;
+    s.color = color;
+    s.burstDamage = opts?.burstDamage ?? 0;
+    s.slowPct = opts?.slowPct ?? 0;
+    s.slowDuration = opts?.slowDuration ?? 0;
+    s.pullDistance = opts?.pullDistance ?? 0;
+    let spr = s.sprite;
+    if (!spr) {
+      spr = this.add.image(0, 0, "fx-bullet").setOrigin(0.5, 0.5);
+      s.sprite = spr;
+    }
+    const hook = s.kind === "hook";
+    spr
+      .setTexture(
+        hook
+          ? this.art.isV2
+            ? "fx-v2-hook"
+            : "fx-bullet"
+          : this.art.isV2
+            ? "fx-v2-orb"
+            : "fx-bullet",
+      )
+      .setBlendMode(
+        !hook && this.art.isV2
+          ? Phaser.BlendModes.ADD
+          : Phaser.BlendModes.NORMAL,
+      )
+      .setVisible(true)
+      .setActive(true)
+      .setTint(hook ? (this.art.isV2 ? 0xffffff : 0xffb4a0) : color)
+      .setAlpha(1)
+      .setRotation(hook ? Math.atan2(vy, vx) : 0)
+      .setScale(
+        hook
+          ? this.art.isV2
+            ? 0.46
+            : 1.25
+          : s.kind === "frost-mother"
+            ? this.art.isV2
+              ? 0.5
+              : 1.8
+            : s.kind === "frost-child"
+              ? this.art.isV2
+                ? 0.26
+                : 1.0
+              : this.art.isV2
+                ? 0.36
+                : 1.35,
+      );
+    const pos = toScreen(x, y, 0.55);
+    spr.setPosition(pos.x, pos.y).setDepth(depthOf(x, y) + 0.45);
+  }
+
+  private updateEnemyShots(dt: number): void {
+    const p = this.player;
+    const run = this.run;
+    this.frostBurstCount = 0;
+    for (const s of this.enemyShots) {
+      if (!s.active) continue;
+      const ox = s.x;
+      const oy = s.y;
+      const endX = ox + s.vx * dt;
+      const endY = oy + s.vy * dt;
+      s.life -= dt;
+      s.x = endX;
+      s.y = endY;
+
+      const wallT = firstProjectileBlockT(this.map, ox, oy, endX, endY);
+      let shieldT = Number.POSITIVE_INFINITY;
+      if (run) {
+        for (const o of this.orbitCasts) {
+          if (!o.active || o.orbitBody !== "holy-cross") continue;
+          const tHit = segmentCircleFirstHit(
+            ox,
+            oy,
+            endX,
+            endY,
+            p.x,
+            p.y,
+            o.radius + 0.4 + s.radius,
+          );
+          if (tHit >= 0 && tHit < shieldT) shieldT = tHit;
+        }
+      }
+      let decoyT = Number.POSITIVE_INFINITY;
+      if (run && run.decoyTimer > 0) {
+        const tHit = segmentCircleFirstHit(
+          ox,
+          oy,
+          endX,
+          endY,
+          run.decoyX,
+          run.decoyY,
+          s.radius + 0.45,
+        );
+        if (tHit >= 0) decoyT = tHit;
+      }
+      const playerT = segmentCircleFirstHit(
+        ox,
+        oy,
+        endX,
+        endY,
+        p.x,
+        p.y,
+        s.radius + p.radius,
+      );
+
+      const wallLimit = wallT >= 0 ? wallT + 1e-9 : Number.POSITIVE_INFINITY;
+      if (wallT >= 0 && wallT <= Math.min(shieldT, decoyT, playerT)) {
+        firstProjectileBlockPoint(
+          this.map,
+          ox,
+          oy,
+          endX,
+          endY,
+          this.shotWallScratch,
+        );
+        s.x = this.shotWallScratch.x;
+        s.y = this.shotWallScratch.y;
+        s.active = false;
+        if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.queueFrostBurst(s);
+        continue;
+      }
+      if (shieldT < wallLimit && shieldT <= decoyT && shieldT <= playerT) {
+        s.x = ox + (endX - ox) * shieldT;
+        s.y = oy + (endY - oy) * shieldT;
+        s.active = false;
+        if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.pf.burst("heal", FX_COLOR.holy, s.x, s.y, 4, { z: 0.35 });
+        if (run && run.hp < run.maxHp) heal(run, run.maxHp * 0.01);
+        continue;
+      }
+      if (decoyT < wallLimit && decoyT < playerT) {
+        s.x = ox + (endX - ox) * decoyT;
+        s.y = oy + (endY - oy) * decoyT;
+        s.active = false;
+        if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.pf.burst("smoke", 0x6b2a8f, s.x, s.y, 4, { z: 0.3 });
+        continue;
+      }
+      if (playerT >= 0 && playerT <= wallLimit) {
+        s.x = ox + (endX - ox) * playerT;
+        s.y = oy + (endY - oy) * playerT;
+        s.active = false;
+        if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        const dealt = this.handlePlayerHit(s.damage, true);
+        if (run && dealt && s.slowPct > 0) {
+          applyPlayerSlow(run, s.slowPct, s.slowDuration, "skill");
+        }
+        if (dealt && s.kind === "hook" && this.mode === "playing") {
+          // 铁链钩索命中：把玩家沿弹道反向拖回投掷者，途中受墙体阻挡
+          hookPullDisplacement(
+            s.vx,
+            s.vy,
+            s.pullDistance,
+            this.hookPullScratch,
+          );
+          moveWithCollision(
+            this.map,
+            p,
+            this.hookPullScratch.x,
+            this.hookPullScratch.y,
+          );
+          this.spawnRing(p.x, p.y, 0xff4b5c, 1.0, 0.24, 0.75);
+          this.pf.burst("shard", 0xff6b5a, p.x, p.y, 5, { z: 0.4 });
+          this.cameras.main.shake(45, 0.003);
+        }
+        if (this.mode !== "playing") {
+          this.frostBurstCount = 0;
+          return;
+        }
+        continue;
+      }
+      if (s.life <= 0) {
+        s.active = false;
+        if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.queueFrostBurst(s);
+        continue;
+      }
+      if (s.sprite) {
+        const pos = toScreen(s.x, s.y, 0.55);
+        s.sprite.setPosition(pos.x, pos.y).setDepth(depthOf(s.x, s.y) + 0.45);
+      }
+    }
+    this.flushFrostBursts();
+  }
+
+  private queueFrostBurst(s: EnemyShotEntity): void {
+    if (s.kind !== "frost-mother") return;
+    if (this.frostBurstCount >= FROST_BURST_QUEUE_MAX) return;
+    const q = this.frostBurstQueue[this.frostBurstCount];
+    if (!q) return;
+    q.x = s.x;
+    q.y = s.y;
+    q.baseVx = s.vx;
+    q.baseVy = s.vy;
+    q.damage = s.burstDamage;
+    q.slowPct = s.slowPct;
+    q.slowDuration = s.slowDuration;
+    this.frostBurstCount++;
+  }
+
+  /** 在遍历弹体池结束后统一发射子晶，避免槽位复用导致漏更新或二次回收 */
+  private flushFrostBursts(): void {
+    const ab = getEnemy("frostcaster").ability;
+    const count = ab?.count ?? 6;
+    const speed = ab?.childProjSpeed ?? 3.8;
+    const life = ab?.childProjLife ?? 2.0;
+    for (let i = 0; i < this.frostBurstCount; i++) {
+      const q = this.frostBurstQueue[i];
+      if (!q) continue;
+      this.pf.burst("shard", 0x9fe8ff, q.x, q.y, 8, { z: 0.5 });
+      for (let k = 0; k < count; k++) {
+        radialShotVelocity(
+          q.baseVx,
+          q.baseVy,
+          k,
+          count,
+          speed,
+          this.radialShotScratch,
+        );
+        this.spawnEnemyShot(
+          q.x,
+          q.y,
+          this.radialShotScratch.x,
+          this.radialShotScratch.y,
+          q.damage,
+          0x9fe4ff,
+          {
+            kind: "frost-child",
+            life,
+            radius: 0.16,
+            slowPct: q.slowPct,
+            slowDuration: q.slowDuration,
+          },
+        );
+      }
+    }
+    if (this.frostBurstCount > 0) this.audio.sfx.skill("ice");
+    this.frostBurstCount = 0;
   }
 
   private explode(
@@ -1866,29 +8375,278 @@ export class GameScene extends Phaser.Scene {
     baseDamage: number,
     color: number,
     critBonus: number,
-    slow = 0,
+    slowPct = 0,
     slowDur = 0,
     dotDps = 0,
     dotDur = 0,
+    splashMul = 1,
+    primaryId = 0,
+    impactStyle = "",
+    dotSpreadRadius = 0,
+    sourceKey = "",
   ): void {
     const run = this.run;
     if (!run) return;
-    const roll = rollDamage(baseDamage, run.modifiers, run.rng, critBonus);
-    for (const e of this.enemies) {
-      if (!e.active) continue;
-      if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
-        this.damageEnemy(e, roll.amount, roll.crit, true);
-        this.applySlow(e, slow, slowDur);
-        this.applyDot(e, dotDps, dotDur);
+    // 暗影爆破：坍缩前先把周围敌人向爆心吸拢，再结算爆炸伤害
+    if (impactStyle === "void") {
+      for (const e of this.enemies) {
+        if (!e.active) continue;
+        const dx = x - e.x;
+        const dy = y - e.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > radius + 0.8 || dist < 0.05) continue;
+        const pull = Math.min(0.75, Math.max(0, dist - 0.55));
+        if (pull > 0.01) {
+          moveWithCollision(
+            this.map,
+            e,
+            (dx / dist) * pull,
+            (dy / dist) * pull,
+          );
+        }
       }
     }
-    const big = radius > 2.2;
-    this.spawnRing(x, y, color, radius, 0.26, 0.75);
-    this.spawnBurst(x, y, color, 0.3, radius * 1.1, 0.32, 0.85);
-    this.pf.burst("ember", color, x, y, big ? 14 : 8, { z: 0.4 });
-    this.pf.burst("spark", FX_COLOR.fireHot, x, y, big ? 12 : 6, { z: 0.4 });
-    this.pf.burst("shard", color, x, y, big ? 6 : 3, { z: 0.35 });
-    if (big) this.cameras.main.shake(80, 0.006);
+    let roll: { amount: number; crit: boolean } | null = null;
+    const damageOpts = sourceKey
+      ? { sourceTag: sourceKey, sourceX: x, sourceY: y }
+      : { sourceX: x, sourceY: y };
+    this.resolveEnemyTargets(
+      (e) => Math.hypot(e.x - x, e.y - y) <= radius + e.radius,
+      (e) => {
+        const activationId = e.activationId;
+        const r = (roll ??= this.rollPlayerDamage(baseDamage, critBonus));
+        this.damageEnemy(
+          e,
+          r.amount *
+            (primaryId > 0
+              ? splashDamageRatio(e.activationId === primaryId, splashMul)
+              : 1),
+          r.crit,
+          true,
+          damageOpts,
+        );
+        if (!isSameActiveTarget(e, activationId)) return;
+        this.applySlow(e, slowPct, slowDur);
+        this.applyDot(e, dotDps, dotDur, dotSpreadRadius, 0, 0, 0, sourceKey);
+      },
+    );
+    this.impactVfx.playImpact(x, y, radius, color, slowPct, impactStyle);
+  }
+
+  private handleStrikeImpact(s: SkillStrikeSlot): void {
+    const run = this.run;
+    if (!run) return;
+    const def = getLearnableSkill(s.skillId);
+    const executeThreshold = def?.executeThreshold ?? 0;
+    const executeBonus = def?.executeBonusMul ?? 0;
+    const spread = def?.dotSpreadRadius ?? 0;
+    const vulnAmp = def?.vulnAmp ?? 0;
+    const vulnDur = def?.vulnDur ?? 0;
+    const damageOpts = { sourceTag: s.skillId };
+    let roll: { amount: number; crit: boolean } | null = null;
+    this.resolveEnemyTargets(
+      (e) => Math.hypot(e.x - s.x, e.y - s.y) <= s.radius + e.radius,
+      (e) => {
+        const ratio =
+          s.primaryId > 0
+            ? splashDamageRatio(e.activationId === s.primaryId, s.splashMul)
+            : 1;
+        const executeMul = executeDamageMultiplier(
+          e.hp,
+          e.maxHp,
+          executeThreshold,
+          executeBonus,
+        );
+        const activationId = e.activationId;
+        if (s.damage * ratio * executeMul > 0) {
+          roll ??= this.rollPlayerDamage(
+            s.damage,
+            s.critBonus + ultCritBonus(run),
+          );
+          this.damageEnemy(
+            e,
+            roll.amount * ratio * executeMul,
+            roll.crit,
+            true,
+            damageOpts,
+          );
+          if (!isSameActiveTarget(e, activationId)) return;
+        }
+        this.applySlow(e, s.slowPct, s.slowDur);
+        this.applyDot(
+          e,
+          s.dotDps,
+          s.dotDur,
+          spread,
+          vulnAmp,
+          vulnDur,
+          0,
+          s.skillId,
+        );
+        if (def?.moveBleedMul && def.moveBleedDur) {
+          e.moveBleedPerUnit = Math.max(
+            e.moveBleedPerUnit,
+            s.damage * def.moveBleedMul,
+          );
+          e.moveBleedTimer = Math.max(e.moveBleedTimer, def.moveBleedDur);
+        }
+      },
+    );
+    if (def?.groundDuration && def.groundDuration > 0) {
+      const gRadius = s.radius * (def.groundRadiusMul ?? 1);
+      if ((def.groundDamageMul ?? 0) > 0) {
+        this.spawnZone(
+          s.x,
+          s.y,
+          gRadius,
+          def.groundDuration,
+          0.5,
+          s.damage * (def.groundDamageMul ?? 0),
+          s.color,
+          0,
+          0.7,
+          skillSigilTextureKey("fissure"),
+          0,
+          s.skillId,
+        );
+      }
+      if ((def.groundHealPctPerSec ?? 0) > 0) {
+        this.spawnZone(
+          s.x,
+          s.y,
+          gRadius,
+          def.groundDuration,
+          0.25,
+          0,
+          s.color,
+          0,
+          0,
+          skillSigilTextureKey("holy-seal"),
+          def.groundHealPctPerSec ?? 0,
+          s.skillId,
+        );
+      }
+    }
+    this.impactVfx.playImpact(
+      s.x,
+      s.y,
+      s.radius,
+      s.color,
+      s.slowPct,
+      s.impact || s.motif,
+    );
+    if (this.mode !== "playing") return;
+    this.audio.sfx.hit(false);
+  }
+
+  /** 技能本体关联的命中/爆炸表现：不看图标也能从法印、坠落物、光柱、冰刺、毒爆等认出技能 */
+  /** 尸爆卡：概率触发范围爆炸，带递归深度上限防止超大规模连环递归爆栈 */
+  private tryCorpseExplosion(x: number, y: number): void {
+    const run = this.run;
+    if (!run) return;
+    const chance = clampProcChance(run.modifiers.corpseExplosionChance);
+    if (
+      chance <= 0 ||
+      this.corpseChainDepth >= MAX_CORPSE_CHAIN_DEPTH ||
+      run.rng.next() >= chance
+    )
+      return;
+    const damage =
+      CORPSE_EXPLOSION_DAMAGE_BASE *
+      run.modifiers.damageMul *
+      run.modifiers.skillDmgMul;
+    const radius = CORPSE_EXPLOSION_RADIUS * run.modifiers.areaMul;
+    this.corpseChainDepth += 1;
+    try {
+      this.explode(
+        x,
+        y,
+        radius,
+        damage,
+        FX_COLOR.fire,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        "",
+        0,
+        "corpse-blast",
+      );
+    } finally {
+      this.corpseChainDepth -= 1;
+    }
+  }
+
+  /** 连锁闪电卡：从命中点向外逐跳寻找最近未命中的敌人并折线连接 */
+  private tryChainLightning(
+    fromX: number,
+    fromY: number,
+    sourceDamage: number,
+    sourceEnemyId = 0,
+  ): void {
+    const run = this.run;
+    if (!run) return;
+    const chance = clampProcChance(run.modifiers.chainLightningChance);
+    if (chance <= 0 || run.rng.next() >= chance) return;
+
+    const baseDamage =
+      Math.max(
+        sourceDamage * 0.7,
+        CHAIN_LIGHTNING_BASE_DAMAGE * run.modifiers.damageMul,
+      ) *
+      run.modifiers.skillDmgMul *
+      ultDamageMul(run);
+    this.chainExclude.length = 0;
+    if (sourceEnemyId) this.chainExclude.push(sourceEnemyId);
+    let px = fromX;
+    let py = fromY;
+    let linked = 0;
+    const chainDamageOpts = { sourceTag: "chain-lightning" };
+    for (let hop = 0; hop < CHAIN_LIGHTNING_MAX_TARGETS; hop++) {
+      const target = findNearestUnvisitedTarget(
+        px,
+        py,
+        CHAIN_LIGHTNING_RANGE,
+        this.enemies,
+        this.chainExclude,
+        (en) => en.activationId,
+      );
+      if (!target) break;
+      this.chainExclude.push(target.activationId);
+      this.addChainBolt(px, py, target.x, target.y);
+      const tx = target.x;
+      const ty = target.y;
+      const roll = this.rollPlayerDamage(
+        chainHopDamage(baseDamage, hop),
+        ultCritBonus(run),
+        false,
+        false,
+      );
+      this.damageEnemy(target, roll.amount, roll.crit, false, chainDamageOpts);
+      this.spawnBurst(tx, ty, 0x8fe8ff, 0.15, 0.65, 0.15, 0.6);
+      this.pf.burst("spark", 0x9fe4ff, tx, ty, 4, { z: 0.5 });
+      px = tx;
+      py = ty;
+      linked += 1;
+    }
+    if (linked > 0) {
+      this.audio.sfx.skill("lightning");
+    }
+  }
+
+  private addChainBolt(x1: number, y1: number, x2: number, y2: number): void {
+    const slot = this.chainBolts[this.chainBoltCursor];
+    this.chainBoltCursor = (this.chainBoltCursor + 1) % this.chainBolts.length;
+    if (!slot) return;
+    slot.active = true;
+    slot.x1 = x1;
+    slot.y1 = y1;
+    slot.x2 = x2;
+    slot.y2 = y2;
+    slot.t = 0;
   }
 
   private spawnZone(
@@ -1899,22 +8657,29 @@ export class GameScene extends Phaser.Scene {
     tickInterval: number,
     damage: number,
     color: number,
-    slow: number,
-    slowMul: number,
-  ): void {
-    const slot = this.zones.find((z) => !z.active);
-    if (!slot) return;
+    slowPct = 0,
+    slowDuration = 0.7,
+    decalTexture = "",
+    healPctPerSec = 0,
+    sourceTag?: string,
+  ): boolean {
+    // 满载时回收最快结束的区域，避免玩家大招被池上限静默吞掉
+    const acq = acquireRecyclableSlot(this.zones, (z) => z.timeLeft);
+    if (!acq) return false;
+    const slot = acq.slot;
     slot.active = true;
     slot.x = x;
     slot.y = y;
     slot.radius = radius;
     slot.timeLeft = duration;
     slot.tickInterval = tickInterval;
-    slot.tickTimer = Math.min(0.15, tickInterval * 0.5);
+    slot.tickTimer = zoneFirstTickDelay(tickInterval);
     slot.damage = damage;
     slot.color = color;
-    slot.slow = slow;
-    slot.slowMul = slowMul;
+    slot.slowPct = slowPct;
+    slot.slowDuration = slowDuration;
+    slot.healPctPerSec = healPctPerSec;
+    slot.sourceTag = sourceTag ?? this.damageTag;
     if (!slot.ring)
       slot.ring = this.add
         .image(0, 0, "fx-ring")
@@ -1941,7 +8706,28 @@ export class GameScene extends Phaser.Scene {
       .setTint(color)
       .setAlpha(0.28)
       .setScale(rs.x * 0.96, rs.y * 0.96);
-    this.pf.burst(slow > 0 ? "ice" : "heal", color, x, y, 12, { z: 0.25 });
+    if (!slot.decal)
+      slot.decal = this.add
+        .image(0, 0, "fx-sig-halo")
+        .setOrigin(0.5, 0.5)
+        .setDepth(-452)
+        .setBlendMode(Phaser.BlendModes.ADD);
+    if (decalTexture) {
+      const drs = groundTextureScale(radius * 0.96, 256);
+      slot.decal
+        .setTexture(decalTexture)
+        .setPosition(s.x, s.y)
+        .setVisible(true)
+        .setActive(true)
+        .setTint(color)
+        .setAlpha(0.58)
+        .setRotation(0)
+        .setScale(drs.x, drs.y);
+    } else {
+      slot.decal.setVisible(false).setActive(false);
+    }
+    this.pf.burst(slowPct > 0 ? "ice" : "heal", color, x, y, 12, { z: 0.25 });
+    return true;
   }
 
   private updateZones(dt: number): void {
@@ -1950,15 +8736,28 @@ export class GameScene extends Phaser.Scene {
     for (const z of this.zones) {
       if (!z.active) continue;
       z.timeLeft -= dt;
+      // 圣光池：站在区域内的玩家按秒回复生命
+      if (
+        z.healPctPerSec > 0 &&
+        Math.hypot(this.player.x - z.x, this.player.y - z.y) <=
+          z.radius + this.player.radius
+      ) {
+        heal(run, run.maxHp * z.healPctPerSec * dt);
+      }
       z.tickTimer -= dt;
       if (z.tickTimer <= 0) {
         z.tickTimer += z.tickInterval;
-        const isIce = z.slow > 0;
+        const isIce = z.slowPct > 0;
+        const zonePreset = isIce
+          ? "ice"
+          : z.healPctPerSec > 0
+            ? "heal"
+            : "ember";
         for (let i = 0; i < 3; i++) {
-          const ang = run.rng.range(0, Math.PI * 2);
-          const rr = Math.sqrt(run.rng.next()) * z.radius;
+          const ang = run.fxRng.range(0, Math.PI * 2);
+          const rr = Math.sqrt(run.fxRng.next()) * z.radius;
           this.pf.burst(
-            isIce ? "ice" : "heal",
+            zonePreset,
             isIce ? FX_COLOR.ice : z.color,
             z.x + Math.cos(ang) * rr,
             z.y + Math.sin(ang) * rr,
@@ -1966,29 +8765,36 @@ export class GameScene extends Phaser.Scene {
             { z: 0.2 },
           );
         }
-        const roll = rollDamage(
-          z.damage,
-          run.modifiers,
-          run.rng,
-          ultCritBonus(run),
-        );
-        for (const e of this.enemies) {
-          if (!e.active) continue;
-          if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
-            this.damageEnemy(e, roll.amount, roll.crit, false);
-            if (z.slow > 0 && e.active) {
-              e.slowTimer = Math.max(e.slowTimer, 0.7);
-              e.slowMul = Math.min(e.slowMul, z.slowMul);
-            }
-          }
+        if (z.damage > 0) {
+          const roll = this.rollPlayerDamage(
+            z.damage,
+            ultCritBonus(run),
+            false,
+            false,
+          );
+          this.resolveEnemyTargets(
+            (e) => Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius,
+            (e) => {
+              const activationId = e.activationId;
+              this.damageEnemy(e, roll.amount, roll.crit, false, {
+                sourceTag: z.sourceTag ?? "skill",
+              });
+              if (!isSameActiveTarget(e, activationId)) return;
+              this.applySlow(e, z.slowPct, z.slowDuration);
+            },
+          );
         }
       }
       if (z.timeLeft <= 0) {
         z.active = false;
         if (z.ring) z.ring.setVisible(false).setActive(false);
         if (z.fill) z.fill.setVisible(false).setActive(false);
+        if (z.decal) z.decal.setVisible(false).setActive(false);
       } else if (z.fill) {
         z.fill.setAlpha(0.2 + 0.08 * Math.sin(run.time * 9 + z.x));
+        if (z.decal && z.decal.visible) {
+          z.decal.setAlpha(0.48 + 0.12 * Math.sin(run.time * 6 + z.x));
+        }
       }
     }
   }
@@ -1997,13 +8803,35 @@ export class GameScene extends Phaser.Scene {
   /* 金币 / 经验                                                          */
   /* ------------------------------------------------------------------ */
 
-  private dropCoin(x: number, y: number, value: number): void {
+  private dropCoin(
+    x: number,
+    y: number,
+    value: number,
+    orb = false,
+    healOrb = false,
+    extraOrb: "frenzy" | "storm" | "" = "",
+  ): void {
     const run = this.run;
     if (!run) return;
-    const slot = this.coins.find((c) => !c.active);
-    if (!slot) return;
+    const frenzyOrb = extraOrb === "frenzy";
+    const stormOrb = extraOrb === "storm";
+    let slot: CoinEntity | null = null;
+    if (orb || healOrb || frenzyOrb || stormOrb) {
+      slot = acquireSpecialOrbSlot(this.coins);
+      if (!slot) return;
+    } else {
+      const acq = acquireCoinSlot(this.coins, x, y, isNormalCoinSlot);
+      if (!acq) return;
+      if (acq.merged) {
+        // 池满时合并到最近普通金币：面值累加，经验与金币总额不因池上限丢失
+        acq.slot.value += value;
+        return;
+      }
+      slot = acq.slot;
+    }
+    const special = orb || healOrb || frenzyOrb || stormOrb;
     const ang = run.rng.range(0, Math.PI * 2);
-    const sp = run.rng.range(1.2, 2.8);
+    const sp = special ? 0.8 : run.rng.range(1.2, 2.8);
     slot.active = true;
     slot.x = x;
     slot.y = y;
@@ -2011,28 +8839,66 @@ export class GameScene extends Phaser.Scene {
     slot.vy = Math.sin(ang) * sp;
     slot.value = value;
     slot.age = 0;
-    slot.magnet = false;
+    slot.magnet = orb || frenzyOrb || stormOrb;
+    slot.orb = orb;
+    slot.healOrb = healOrb;
+    slot.frenzyOrb = frenzyOrb;
+    slot.stormOrb = stormOrb;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add.image(0, 0, "fx-coin").setOrigin(0.5, 0.5);
       slot.sprite = spr;
     }
-    spr.setVisible(true).setActive(true).setAlpha(1);
+    spr.setVisible(true).setActive(true).setAlpha(1).setFrame(0);
+    if (healOrb) spr.setTint(0xff5d73);
+    else if (orb) spr.setTint(0x7be0ff);
+    else if (frenzyOrb) spr.setTint(0xffa63d);
+    else if (stormOrb) spr.setTint(0xc77dff);
+    else spr.clearTint();
     this.syncCoinSprite(slot);
+  }
+
+  private dropMagnetOrb(x: number, y: number): void {
+    this.dropCoin(x, y, MAGNET_ORB_VALUE, true);
+    this.spawnRing(x, y, FX_COLOR.ice, 0.9, 0.3, 0.55);
+    this.pf.burst("spark", FX_COLOR.ice, x, y, 6, { z: 0.3 });
+  }
+
+  private dropHealOrb(x: number, y: number): void {
+    this.dropCoin(x, y, 0, false, true);
+    this.spawnRing(x, y, 0xff5d73, 0.9, 0.3, 0.55);
+    this.pf.burst("heal", 0xff9fb0, x, y, 6, { z: 0.3 });
+  }
+
+  private dropBonusOrb(x: number, y: number, kind: "frenzy" | "storm"): void {
+    const col = kind === "frenzy" ? 0xffa63d : 0xc77dff;
+    this.dropCoin(x, y, 0, false, false, kind);
+    this.spawnRing(x, y, col, 1.0, 0.32, 0.6);
+    this.pf.burst("spark", col, x, y, 8, { z: 0.3 });
   }
 
   private syncCoinSprite(c: CoinEntity): void {
     const spr = c.sprite;
     if (!spr) return;
-    const s = toScreen(c.x, c.y, 0.18);
-    spr.setPosition(s.x, s.y).setDepth(depthOf(c.x, c.y) + 0.2);
+    const special = Boolean(c.orb || c.healOrb || c.frenzyOrb || c.stormOrb);
+    const s = toScreen(c.x, c.y, special ? 0.3 : 0.18);
+    const scale = special
+      ? c.healOrb
+        ? 1.5
+        : 1.55
+      : clamp(1 + Math.max(0, c.value - 1) * 0.08, 1, 1.65);
+    spr
+      .setPosition(s.x, s.y)
+      .setDepth(depthOf(c.x, c.y) + 0.2)
+      .setScale(scale);
   }
 
   private updateCoins(dt: number): void {
     const run = this.run;
     if (!run) return;
     const p = this.player;
-    const pickupRadius = 2.4 * run.modifiers.pickupMul;
+    const pickupRadius =
+      BASE_PICKUP_RADIUS * run.modifiers.pickupMul * greedPickupMul(run);
     for (const c of this.coins) {
       if (!c.active) continue;
       const dx = p.x - c.x;
@@ -2043,10 +8909,11 @@ export class GameScene extends Phaser.Scene {
         if (this.mode !== "playing") return;
         continue;
       }
-      if (!c.magnet && d < pickupRadius) c.magnet = true;
+      if (shouldAttractCoin(c, d, pickupRadius)) c.magnet = true;
       if (c.magnet) {
+        const fast = Boolean(c.orb || c.healOrb || c.frenzyOrb || c.stormOrb);
         const cur = Math.hypot(c.vx, c.vy);
-        const speed = Math.min(13, cur + 30 * dt);
+        const speed = Math.min(fast ? 19 : 13, cur + (fast ? 42 : 30) * dt);
         c.vx = (dx / d) * speed;
         c.vy = (dy / d) * speed;
       } else {
@@ -2058,50 +8925,195 @@ export class GameScene extends Phaser.Scene {
       c.y += c.vy * dt;
       c.age += dt;
       this.syncCoinSprite(c);
+      // 0x72 金币 4 帧旋转动画；特殊宝珠微闪区分普通金币
+      const special = Boolean(c.orb || c.healOrb || c.frenzyOrb || c.stormOrb);
+      c.sprite?.setFrame(Math.floor(c.age * (special ? 12 : 8)) % 4);
+      if (special) c.sprite?.setAlpha(0.82 + 0.18 * Math.sin(c.age * 14));
     }
   }
 
   private collectCoin(c: CoinEntity): void {
     const run = this.run;
     if (!run) return;
+    const wasOrb = c.orb;
+    const wasHealOrb = c.healOrb;
+    const wasFrenzy = Boolean(c.frenzyOrb);
+    const wasStorm = Boolean(c.stormOrb);
     c.active = false;
     if (c.sprite) c.sprite.setVisible(false).setActive(false);
-    run.gold += c.value;
-    const gained = addXp(run, c.value);
+    if (wasFrenzy) {
+      run.frenzyTimer = Math.max(run.frenzyTimer, FRENZY_ORB_DURATION);
+      this.audio.sfx.cardPick();
+      this.spawnRing(this.player.x, this.player.y, 0xffa63d, 2.6, 0.4, 0.75);
+      this.pf.burst("ember", 0xffa63d, this.player.x, this.player.y, 14, {
+        z: 0.35,
+      });
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.5,
+        "狂热！",
+        "#ffb04d",
+      );
+      this.syncHud();
+      return;
+    }
+    if (wasStorm) {
+      this.triggerStormOrb();
+      if (this.mode !== "playing") return;
+      this.syncHud();
+      return;
+    }
+    if (wasHealOrb) {
+      const before = run.hp;
+      heal(run, run.maxHp * HEAL_ORB_HEAL_PCT);
+      const healed = Math.round(run.hp - before);
+      this.audio.sfx.pickup();
+      this.spawnBurst(c.x, c.y, 0xff5d73, 0.15, 0.7, 0.14, 0.5);
+      this.spawnRing(this.player.x, this.player.y, 0xff5d73, 1.5, 0.3, 0.5);
+      this.pf.burst("heal", 0xff9fb0, this.player.x, this.player.y, 8, {
+        z: 0.3,
+      });
+      if (healed > 0)
+        this.spawnFloatLabel(
+          this.player.x,
+          this.player.y - 0.4,
+          `+${healed}`,
+          "#7dffa8",
+        );
+      this.syncHud();
+      return;
+    }
+    const bonus = comboBonus(run);
+    const coinValue = c.value * bonus;
+    run.gold += coinValue;
+    const greedProc = relicOnCoinPicked(run, coinValue);
+    const gained = addXp(run, coinValue);
+    this.audio.sfx.pickup();
     this.spawnBurst(c.x, c.y, 0xf6cf5c, 0.15, 0.6, 0.14, 0.5);
     this.pf.burst("spark", FX_COLOR.gold, c.x, c.y, 3, { z: 0.25 });
-    if (gained > 0 && run.pendingLevelUps > 0) this.openNextLevelUp();
+    if (wasOrb) {
+      magnetizeAllCoins(this.coins);
+      this.spawnRing(this.player.x, this.player.y, FX_COLOR.ice, 5, 0.45, 0.55);
+      this.pf.burst("spark", FX_COLOR.ice, c.x, c.y, 12, { z: 0.35 });
+      if (hasRelic(run, "magnet-core")) this.triggerMagnetCore();
+    }
+    if (greedProc) {
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.4,
+        "魔像充能·必暴",
+        "#ffd75e",
+      );
+    }
+    if (this.mode !== "playing") return;
+    if (
+      (gained > 0 && run.pendingLevelUps > 0) ||
+      run.pendingChestTiers.length > 0
+    ) {
+      this.openNextLevelUp();
+    }
   }
 
   /* ------------------------------------------------------------------ */
-  /* 升级三选一                                                           */
+  /* 升级四选一与重抽                                                     */
   /* ------------------------------------------------------------------ */
 
   private openNextLevelUp(): void {
     const run = this.run;
     if (!run) return;
-    if (run.pendingLevelUps <= 0) {
+    const prompt = peekNextRewardPrompt(run);
+    if (prompt.type === "chest") {
+      const tier = run.pendingChestTiers.shift() ?? prompt.tier;
+      this.openChestChoice(tier);
+      return;
+    }
+    if (prompt.type === "bossClear") {
+      this.resetStick();
+      this.inChestChoice = false;
+      this.pendingChestOffers.clear();
+      this.chestChoiceLabels = {};
+      this.offeredCards = [];
+      this.mode = "levelup";
+      this.audio.setMode("levelup");
+      this.ui.hideLevelUp();
+      this.ui.showBossClear();
+      return;
+    }
+    if (prompt.type === "none") {
+      this.resetStick();
+      this.inChestChoice = false;
       this.mode = "playing";
-      run.invuln = Math.max(run.invuln, 0.35);
+      this.audio.setMode("playing");
+      run.invuln = Math.max(run.invuln, BALANCE.scene.rewardResumeInvuln);
+      this.ui.hideLevelUp();
       this.syncHud();
       return;
     }
     run.pendingLevelUps -= 1;
     this.resetStick();
     this.mode = "levelup";
+    this.audio.setMode("levelup");
+    this.audio.sfx.levelUp();
     this.pf.burst("ember", FX_COLOR.gold, this.player.x, this.player.y, 14, {
       z: 0.3,
     });
+    this.inChestChoice = false;
+    this.pendingChestOffers.clear();
+    this.chestChoiceLabels = {};
     this.offeredCards = rollCards(run, run.rng, MAX_LEVELUP_CHOICES);
-    this.ui.showLevelUp(this.offeredCards, run.level, run.cardStacks);
+    this.ui.showLevelUp(
+      this.offeredCards,
+      run.level,
+      run.cardStacks,
+      run.rerollsLeft,
+    );
     this.syncHud();
+  }
+
+  private onReroll(): void {
+    const run = this.run;
+    if (!run || this.mode !== "levelup" || this.inChestChoice) return;
+    if (!spendReroll(run)) {
+      // 防御性重绘：解锁 UI 内部 picked 标记避免卡在不可点击状态
+      this.ui.showLevelUp(
+        this.offeredCards,
+        run.level,
+        run.cardStacks,
+        run.rerollsLeft,
+      );
+      return;
+    }
+    this.offeredCards = rollCards(run, run.rng, MAX_LEVELUP_CHOICES);
+    this.audio.sfx.uiClick();
+    this.ui.showLevelUp(
+      this.offeredCards,
+      run.level,
+      run.cardStacks,
+      run.rerollsLeft,
+    );
   }
 
   private onPickCard(cardId: string): void {
     const run = this.run;
     if (!run || this.mode !== "levelup") return;
     if (!this.offeredCards.some((c) => c.id === cardId)) return;
+    if (this.inChestChoice) {
+      const offer = this.pendingChestOffers.get(cardId);
+      if (!offer) return;
+      this.inChestChoice = false;
+      this.pendingChestOffers.clear();
+      this.chestChoiceLabels = {};
+      if (offer.kind === "chest-card") this.applyChestCardOffer(offer.cardId);
+      else this.applyRelicOffer(offer);
+      this.audio.sfx.cardPick();
+      this.offeredCards = [];
+      this.ui.hideLevelUp();
+      this.syncHud();
+      this.openNextLevelUp();
+      return;
+    }
     pickCard(run, cardId);
+    this.audio.sfx.cardPick();
     this.offeredCards = [];
     this.ui.hideLevelUp();
     this.syncHud();
@@ -2112,14 +9124,76 @@ export class GameScene extends Phaser.Scene {
   /* 受伤与死亡                                                           */
   /* ------------------------------------------------------------------ */
 
-  private hurtPlayer(raw: number, refreshInvuln: boolean): void {
+  /**
+   * 玩家受到一次「可闪避」的攻击（敌人接触、爆炸等）：
+   * 无敌帧内先看是否处于冲刺完美闪避窗口，否则照常扣血。
+   */
+  private handlePlayerHit(raw: number, refreshInvuln: boolean): boolean {
     const run = this.run;
-    if (!run || this.mode !== "playing") return;
+    if (!run || this.mode !== "playing") return false;
+    if (run.invuln > 0) {
+      if (run.perfectDodgeArmed) this.triggerPerfectDodge();
+      return false;
+    }
+    // 烟幕刃爆闪避：按概率完全避开本次伤害
+    if (rollEvasion(run, run.rng)) {
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.35,
+        "闪避!",
+        "#c4b5fd",
+      );
+      this.pf.burst("smoke", 0x9d8cff, this.player.x, this.player.y, 4, {
+        z: 0.35,
+      });
+      return false;
+    }
+    return this.hurtPlayer(raw, refreshInvuln);
+  }
+
+  private triggerPerfectDodge(): void {
+    const run = this.run;
+    if (!run) return;
+    const res = resolvePerfectDodge(run);
+    if (!res) return;
+    this.gainClassResource(res.resourceGain);
+    if (this.mode !== "playing") return;
+    this.audio.sfx.perfectDodge();
+    this.spawnRing(this.player.x, this.player.y, 0x7be0ff, 1.5, 0.26, 0.8);
+    this.spawnBurst(
+      this.player.x,
+      this.player.y,
+      0x7be0ff,
+      0.3,
+      1.5,
+      0.22,
+      0.65,
+    );
+    this.pf.burst("spark", 0x7be0ff, this.player.x, this.player.y, 10, {
+      z: 0.4,
+    });
+    this.spawnFloatLabel(
+      this.player.x,
+      this.player.y - 0.35,
+      "完美闪避!",
+      "#7be0ff",
+    );
+    this.cameras.main.shake(50, 0.003);
+    this.syncHud();
+  }
+
+  private hurtPlayer(raw: number, refreshInvuln: boolean): boolean {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return false;
     const before = run.hp + run.shield;
-    applyDamage(run, raw);
-    if (refreshInvuln) run.invuln = Math.max(run.invuln, 0.35);
+    const boon = this.playerTerrainBoon();
+    applyDamage(run, raw * boon.damageTakenMul);
+    if (refreshInvuln) {
+      run.invuln = Math.max(run.invuln, BALANCE.scene.hitInvulnDuration);
+    }
     const after = run.hp + run.shield;
     if (after < before) {
+      this.audio.sfx.hurt();
       this.cameras.main.shake(70, 0.004, true);
       this.spawnBurst(
         this.player.x,
@@ -2135,24 +9209,97 @@ export class GameScene extends Phaser.Scene {
       });
       if (run.classDef.id === "warrior" && run.hp > 0)
         this.gainClassResource(8);
+      if (run.hp > 0) relicOnPlayerDamaged(run);
+    }
+    if (run.hp <= 0 && tryImmortalSigil(run)) {
+      this.spawnRing(this.player.x, this.player.y, 0xffe9a8, 4.2, 0.5, 0.85);
+      this.pf.burst("heal", 0xffe9a8, this.player.x, this.player.y, 18, {
+        z: 0.4,
+      });
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.6,
+        "不朽庇护！",
+        "#ffe9a8",
+      );
+      this.audio.sfx.levelUp();
+      this.syncHud();
+      return after < before;
     }
     if (run.hp <= 0) this.die();
+    return after < before;
+  }
+
+  private onBossClearChoice(continueEndless: boolean): void {
+    const run = this.run;
+    if (!run || !run.bossClearPending || this.mode !== "levelup") return;
+    run.bossClearPending = false;
+    this.ui.hideBossClear();
+    if (continueEndless) {
+      run.endlessMode = true;
+      run.victory = false;
+      run.invuln = Math.max(run.invuln, BALANCE.scene.bossClearResumeInvuln);
+      this.bossTimer = BOSS_ENDLESS_INTERVAL;
+      this.mode = "playing";
+      this.resetStick();
+      this.audio.setMode("playing");
+      this.syncHud();
+      return;
+    }
+    run.victory = true;
+    this.die();
   }
 
   private die(): void {
     const run = this.run;
     if (!run) return;
+    const victory = Boolean(run.victory);
     this.mode = "dead";
     run.ultTimer = 0;
+    run.ultPulseTimer = 0;
     this.dashTimer = 0;
     this.resetStick();
+    this.audio.setMode("dead");
+    this.audio.sfx.defeat();
     this.playerSprite.setAlpha(0.35);
+    const metaInput = {
+      classId: run.classDef.id,
+      goldEarned: run.gold,
+      time: run.time,
+      kills: run.kills,
+      bossKills: run.bossKills,
+      victory,
+    };
+    const walletGained = walletGoldForRun(metaInput);
+    this.meta = applyRunResultToMeta(this.meta, metaInput);
+    persistMetaSave(this.meta);
+    this.ui.updateMetaSummary(formatMetaSummary(this.meta));
+    const breakdown = damageBreakdown(
+      run.damageStats,
+      (tag) => this.damageSourceLabel(tag),
+      6,
+    ).map((item) => ({
+      label: item.label,
+      damage: Math.round(item.damage),
+      pct: item.pct,
+    }));
     this.ui.showGameOver({
       classDef: run.classDef,
       time: run.time,
       level: run.level,
       kills: run.kills,
       gold: run.gold,
+      comboBest: run.comboBest,
+      perfectDodges: run.perfectDodgeCount,
+      seed: run.seed,
+      mapName: this.map.name,
+      victory,
+      bossKills: run.bossKills,
+      walletGained,
+      walletTotal: this.meta.walletGold,
+      totalHealed: run.totalHealed,
+      peakDps: run.damageStats.peakDps,
+      damageBreakdown: breakdown,
     });
   }
 
@@ -2232,7 +9379,347 @@ export class GameScene extends Phaser.Scene {
       .setScale(rs.x, rs.y);
   }
 
+  /** 玩家所在格附近的特殊地形光晕：换格时才重建映射，避免每帧扫描全图 */
+  private refreshTerrainFx(): void {
+    const ptx = Math.floor(this.player.x);
+    const pty = Math.floor(this.player.y);
+    const key = `${ptx},${pty}`;
+    if (key === this.terrainGlowKey) return;
+    this.terrainGlowKey = key;
+    for (const g of this.terrainGlows) {
+      g.active = false;
+      if (g.sprite) g.sprite.setVisible(false).setActive(false);
+    }
+    let next = 0;
+    const inf = this.map.mode === "infinite";
+    const minTx = inf
+      ? ptx - TERRAIN_GLOW_RADIUS
+      : Math.max(0, ptx - TERRAIN_GLOW_RADIUS);
+    const maxTx = inf
+      ? ptx + TERRAIN_GLOW_RADIUS
+      : Math.min(this.map.w - 1, ptx + TERRAIN_GLOW_RADIUS);
+    const minTy = inf
+      ? pty - TERRAIN_GLOW_RADIUS
+      : Math.max(0, pty - TERRAIN_GLOW_RADIUS);
+    const maxTy = inf
+      ? pty + TERRAIN_GLOW_RADIUS
+      : Math.min(this.map.h - 1, pty + TERRAIN_GLOW_RADIUS);
+    for (let ty = minTy; ty <= maxTy && next < this.terrainGlows.length; ty++) {
+      for (
+        let tx = minTx;
+        tx <= maxTx && next < this.terrainGlows.length;
+        tx++
+      ) {
+        const kind = tileAt(this.map, tx, ty);
+        const cfg = TERRAIN_GLOW[kind];
+        if (!cfg) continue;
+        const g = this.terrainGlows[next++];
+        g.active = true;
+        g.kind = kind;
+        g.color = cfg.color;
+        g.speed = cfg.speed;
+        g.baseAlpha = cfg.alpha;
+        g.phase = (tileHash(tx, ty, this.map.mapSeed) % 628) / 100;
+        const s = toScreen(tx + 0.5, ty + 0.5, 0.02);
+        g.sx = s.x;
+        g.sy = s.y;
+        const rs = ringScale(cfg.radius);
+        g.scaleX = rs.x;
+        g.scaleY = rs.y;
+        let spr = g.sprite;
+        if (!spr) {
+          spr = this.add
+            .image(0, 0, "fx-burst")
+            .setOrigin(0.5, 0.5)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(-920);
+          g.sprite = spr;
+        }
+        spr
+          .setPosition(s.x, s.y)
+          .setVisible(true)
+          .setActive(true)
+          .setTint(cfg.color)
+          .setAlpha(cfg.alpha)
+          .setScale(rs.x, rs.y);
+      }
+    }
+  }
+
+  private updateTerrainFx(t: number): void {
+    const active = this.terrainEvent.active;
+    const activeTile = active ? TERRAIN_EVENT_DEFS[active].hazardTile : null;
+    for (const g of this.terrainGlows) {
+      if (!g.active || !g.sprite) continue;
+      const boosted = activeTile !== null && g.kind === activeTile;
+      const speed = boosted ? g.speed * 1.9 : g.speed;
+      const wave = Math.sin(t * speed + g.phase);
+      const alphaMul = boosted ? 1.55 : 1;
+      const scaleAmp = boosted ? 0.14 : 0.07;
+      g.sprite
+        .setAlpha(Math.min(0.95, g.baseAlpha * alphaMul * (0.65 + 0.35 * wave)))
+        .setScale(
+          g.scaleX * (0.93 + scaleAmp * wave),
+          g.scaleY * (0.93 + scaleAmp * wave),
+        );
+    }
+  }
+
+  /** 大型怪（size === "large"）与精英头顶血条：单个 Graphics 每帧重绘，避免为每只怪建对象 */
+  private updateEnemyBars(): void {
+    const g = this.enemyBars;
+    g.clear();
+    for (const e of this.enemies) {
+      if (!e.active) continue;
+      if (e.bossKind) continue;
+      const supportBar = e.def.role === "medic" || e.def.role === "necro";
+      if (e.def.size !== "large" && !e.elite && !supportBar) continue;
+      const s = toScreen(e.x, e.y, e.miniBoss ? 1.85 : 1.25);
+      const w = e.miniBoss ? 68 : 34;
+      const h = e.miniBoss ? 6 : 4;
+      const x = s.x - w / 2;
+      const y = s.y - h / 2;
+      g.fillStyle(0x000000, 0.7);
+      g.fillRect(x - 1, y - 1, w + 2, h + 2);
+      g.fillStyle(0x3a1618, 1);
+      g.fillRect(x, y, w, h);
+      const pct = clamp(e.hp / Math.max(1, e.maxHp), 0, 1);
+      g.fillStyle(e.elite ? 0xffd75e : 0xe0564f, 1);
+      g.fillRect(x, y, w * pct, h);
+    }
+    // 冲锋蛮兵蓄力时的地面方向预警线
+    for (const e of this.enemies) {
+      if (!e.active || e.def.role !== "charger" || e.phase !== "windup")
+        continue;
+      const from = toScreen(e.x, e.y, 0.06);
+      const to = toScreen(
+        e.x + e.aiDirX * CHARGER_TRIGGER_DIST,
+        e.y + e.aiDirY * CHARGER_TRIGGER_DIST,
+        0.06,
+      );
+      g.lineStyle(16, 0xff4b36, 0.2);
+      g.beginPath();
+      g.moveTo(from.x, from.y);
+      g.lineTo(to.x, to.y);
+      g.strokePath();
+      g.lineStyle(3, 0xffb36b, 0.6);
+      g.beginPath();
+      g.moveTo(from.x, from.y);
+      g.lineTo(to.x, to.y);
+      g.strokePath();
+    }
+    for (const e of this.enemies) {
+      if (!e.active || !e.bossKind) continue;
+      const def = getBossDef(e.bossKind);
+      const gs = toScreen(e.x, e.y, 0.04);
+      const rs = ringScale(e.radius * 1.5);
+      g.lineStyle(5, def.color, 0.35);
+      g.strokeEllipse(gs.x, gs.y, rs.x * 128, rs.y * 128);
+      g.lineStyle(2, 0xffe9a8, 0.75);
+      g.strokeEllipse(gs.x, gs.y, rs.x * 122, rs.y * 122);
+      const brain = e.bossBrain;
+      if (brain && brain.state === "windup") {
+        const from = toScreen(e.x, e.y, 0.08);
+        const to = toScreen(e.x + brain.dirX * 9, e.y + brain.dirY * 9, 0.08);
+        g.lineStyle(28, 0xff4b36, 0.22);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(to.x, to.y);
+        g.strokePath();
+        g.lineStyle(5, 0xffb36b, 0.85);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(to.x, to.y);
+        g.strokePath();
+      }
+    }
+    this.drawSpecialWarnings(g);
+    this.drawEnemyHazards(g);
+    this.drawChainBolts(g);
+    this.drawShadowWhips(g);
+  }
+
+  /** 爆桶膨胀预警圈、骨盾蓄力方向线、医师治疗范围与祭司召唤阵提示 */
+  private drawSpecialWarnings(g: Phaser.GameObjects.Graphics): void {
+    for (const e of this.enemies) {
+      if (!e.active || e.phase !== "windup" || !e.def.ability) continue;
+      const ab = e.def.ability;
+      const dur = Math.max(0.05, ab.windup ?? 0.6);
+      const p = clamp(1 - e.aiTimer / dur, 0, 1);
+      if (e.def.role === "bomber") {
+        const r = ab.effectRadius ?? 2.2;
+        const c = toScreen(e.x, e.y, 0.03);
+        const rs = ringScale(r);
+        g.fillStyle(0xff5a36, 0.14 + 0.2 * p);
+        g.fillEllipse(c.x, c.y, rs.x * 2 * p, rs.y * 2 * p);
+        g.lineStyle(2, 0xff7a45, 0.75);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+      } else if (e.def.role === "bulwark") {
+        const reach = ab.triggerRange ?? 2.2;
+        const from = toScreen(e.x, e.y, 0.05);
+        const to = toScreen(
+          e.x + e.aiDirX * reach,
+          e.y + e.aiDirY * reach,
+          0.05,
+        );
+        g.lineStyle(18, 0x8fb8ff, 0.18);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(to.x, to.y);
+        g.strokePath();
+        g.lineStyle(3, 0xdbeafe, 0.75);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(to.x, to.y);
+        g.strokePath();
+      } else if (e.def.role === "medic") {
+        const r = ab.effectRadius ?? 4.5;
+        const c = toScreen(e.x, e.y, 0.03);
+        const rs = ringScale(r);
+        g.fillStyle(0xe85d75, 0.1);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, 0xe85d75, 0.55);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+      } else if (e.def.role === "necro") {
+        const r = ab.effectRadius ?? 3;
+        const c = toScreen(e.x, e.y, 0.03);
+        const rs = ringScale(r);
+        g.lineStyle(2, 0x5eead4, 0.5 + 0.4 * p);
+        g.strokeEllipse(
+          c.x,
+          c.y,
+          rs.x * 2 * (0.5 + 0.5 * p),
+          rs.y * 2 * (0.5 + 0.5 * p),
+        );
+      } else if (e.def.role === "nightwing") {
+        // 夜翼蝠扑击：紫蓝俯冲虚线通道 + 洋红落点
+        const len = e.speed * (ab.diveSpeedMul ?? 3.3) * (ab.diveTime ?? 0.5);
+        const from = toScreen(e.x, e.y, 0.06);
+        const tip = toScreen(e.x + e.aiDirX * len, e.y + e.aiDirY * len, 0.06);
+        g.lineStyle(10, 0x7c5cff, 0.16 + 0.14 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        g.lineStyle(2, 0xc4b0ff, 0.5 + 0.35 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        g.fillStyle(0xff7ad9, 0.6 + 0.3 * p);
+        g.fillEllipse(tip.x, tip.y, 12 + 4 * p, 6 + 2 * p);
+      } else if (e.def.role === "gargoyle") {
+        // 石像鬼滑翔：地面宽幅暗影预警带 + 琥珀边线与落点圈
+        const len = e.speed * (ab.diveSpeedMul ?? 10) * (ab.diveTime ?? 0.65);
+        const from = toScreen(e.x, e.y, 0.06);
+        const tip = toScreen(e.x + e.aiDirX * len, e.y + e.aiDirY * len, 0.06);
+        g.lineStyle(28, 0x090b12, 0.34 + 0.22 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        g.lineStyle(3, 0xffb347, 0.5 + 0.4 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        const ts = ringScale(0.85);
+        g.fillStyle(0x090b12, 0.32 + 0.2 * p);
+        g.fillEllipse(tip.x, tip.y, ts.x * 2, ts.y * 2);
+        g.lineStyle(2, 0xffd28a, 0.55 + 0.35 * p);
+        g.strokeEllipse(tip.x, tip.y, ts.x * 2, ts.y * 2);
+      } else if (e.def.role === "hurler") {
+        // 腐尸投手扬手蓄力：脚下酸绿缩圈 + 头顶凝聚的毒囊
+        const c = toScreen(e.x, e.y, 0.04);
+        const rs = ringScale(0.9 + 0.5 * p);
+        g.lineStyle(2, 0xc8f04a, 0.4 + 0.4 * p);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        const h = toScreen(e.x, e.y, 1.25 + 0.25 * p);
+        g.fillStyle(0xb6ea4a, 0.55 + 0.35 * p);
+        g.fillCircle(h.x, h.y, 5 + 5 * p);
+        g.fillStyle(0xe6ff9a, 0.6);
+        g.fillCircle(h.x - 1.5, h.y - 1.5, 2 + 2 * p);
+      } else if (e.def.role === "butcher") {
+        // 钩魂屠夫：细红线锁定钩索方向 + 末端准星
+        const reach = ab.attackRange ?? 7.4;
+        const from = toScreen(e.x, e.y, 0.06);
+        const tip = toScreen(
+          e.x + e.aiDirX * reach,
+          e.y + e.aiDirY * reach,
+          0.06,
+        );
+        g.lineStyle(6, 0x7f1d1d, 0.16 + 0.1 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        g.lineStyle(2, 0xff4b5c, 0.5 + 0.4 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        const cs = ringScale(0.34);
+        g.lineStyle(2, 0xff7a86, 0.55 + 0.35 * p);
+        g.strokeEllipse(tip.x, tip.y, cs.x * 2, cs.y * 2);
+      }
+    }
+    // 石像鬼落地石化硬直：脚下琥珀破裂圈标示可集火的增伤窗口
+    const time = this.run?.time ?? 0;
+    for (const e of this.enemies) {
+      if (
+        !e.active ||
+        e.def.role !== "gargoyle" ||
+        e.phase !== "recover" ||
+        e.treasure
+      ) {
+        continue;
+      }
+      const c = toScreen(e.x, e.y, 0.03);
+      const rs = ringScale(e.radius * 2.0);
+      const pulse = 0.55 + 0.45 * Math.abs(Math.sin(time * 7));
+      g.fillStyle(0xffb347, 0.08 + 0.08 * pulse);
+      g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+      g.lineStyle(2, 0xffd28a, 0.45 + 0.35 * pulse);
+      g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+    }
+  }
+
+  /** 用共享 Graphics 绘制闪电折线（外圈青光 + 内芯亮白），每帧重绘不新建对象 */
+  private drawChainBolts(g: Phaser.GameObjects.Graphics): void {
+    for (let i = 0; i < this.chainBolts.length; i++) {
+      const b = this.chainBolts[i];
+      if (!b || !b.active || b.t >= CHAIN_BOLT_VISUAL_LIFE) continue;
+      const alpha = 1 - b.t / CHAIN_BOLT_VISUAL_LIFE;
+      const p1 = toScreen(b.x1, b.y1, 0.6);
+      const p2 = toScreen(b.x2, b.y2, 0.6);
+      const jitterSeed = (i * 37 + Math.floor(b.t * 120) * 17) % 13;
+      const mx1 = p1.x + (p2.x - p1.x) * 0.33 + (jitterSeed - 6) * 2.2;
+      const my1 = p1.y + (p2.y - p1.y) * 0.33 + ((jitterSeed % 5) - 2) * 5;
+      const mx2 = p1.x + (p2.x - p1.x) * 0.66 - (jitterSeed - 6) * 2.0;
+      const my2 = p1.y + (p2.y - p1.y) * 0.66 + (3 - (jitterSeed % 7)) * 3;
+      for (const pass of [0, 1] as const) {
+        g.lineStyle(
+          pass === 0 ? 5 : 2,
+          pass === 0 ? 0x4fc8ff : 0xe8fbff,
+          (pass === 0 ? 0.4 : 0.92) * alpha,
+        );
+        g.beginPath();
+        g.moveTo(p1.x, p1.y);
+        g.lineTo(mx1, my1);
+        g.lineTo(mx2, my2);
+        g.lineTo(p2.x, p2.y);
+        g.strokePath();
+      }
+    }
+  }
+
   private updateFx(dt: number): void {
+    const run = this.run;
+    for (const cb of this.chainBolts) {
+      if (!cb.active) continue;
+      cb.t += dt;
+      if (cb.t >= CHAIN_BOLT_VISUAL_LIFE) cb.active = false;
+    }
     for (const r of this.rings) {
       if (!r.active) continue;
       r.t += dt;
@@ -2276,6 +9763,10 @@ export class GameScene extends Phaser.Scene {
         if (t.obj) t.obj.setVisible(false).setActive(false);
       }
     }
+    if (run) {
+      this.updateTerrainFx(run.time);
+      this.updateEnemyBars();
+    }
   }
 
   private spawnFloatText(
@@ -2293,8 +9784,8 @@ export class GameScene extends Phaser.Scene {
     slot.dur = crit ? 0.62 : 0.5;
     slot.amount = amount;
     slot.crit = crit;
-    const ox = run.rng.range(-0.22, 0.22);
-    const oy = run.rng.range(-0.22, 0.22);
+    const ox = run.fxRng.range(-0.22, 0.22);
+    const oy = run.fxRng.range(-0.22, 0.22);
     const s = toScreen(x + ox, y + oy, 0.9);
     slot.sx = s.x;
     slot.sy = s.y;
@@ -2325,13 +9816,97 @@ export class GameScene extends Phaser.Scene {
       .setActive(true);
   }
 
+  /** 自定义文字飘字（连杀里程碑 / 完美闪避 / 精英登场），复用飘字池 */
+  private spawnFloatLabel(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+  ): void {
+    const run = this.run;
+    if (!run) return;
+    const slot = this.texts.find((t) => !t.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.t = 0;
+    slot.dur = 0.85;
+    slot.amount = 0;
+    slot.crit = false;
+    const s = toScreen(x, y, 1.05);
+    slot.sx = s.x;
+    slot.sy = s.y;
+    let obj = slot.obj;
+    if (!obj) {
+      obj = this.add
+        .text(0, 0, "", {
+          fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif',
+          fontSize: "14px",
+          color: "#ffffff",
+          stroke: "#0a0a0f",
+          strokeThickness: 3,
+          fontStyle: "bold",
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(3000);
+      obj.setResolution(2);
+      slot.obj = obj;
+    }
+    obj
+      .setText(text)
+      .setColor(color)
+      .setFontSize(14)
+      .setPosition(slot.sx, slot.sy - 6)
+      .setAlpha(1)
+      .setScale(1)
+      .setVisible(true)
+      .setActive(true);
+  }
+
   private syncPlayerSprite(): void {
     const p = this.player;
     const s = toScreen(p.x, p.y);
     const run = this.run;
     const flicker = run ? run.invuln > 0 : false;
-    this.playerSprite.setPosition(s.x, s.y).setDepth(depthOf(p.x, p.y));
-    this.playerSprite.setAlpha(flicker ? 0.72 : 1);
+    const depth = depthOf(p.x, p.y);
+    this.playerSprite.setPosition(s.x, s.y).setDepth(depth);
+    const stealthAlpha = run && run.stealthTimer > 0 ? 0.42 : 1;
+    this.playerSprite.setAlpha((flicker ? 0.72 : 1) * stealthAlpha);
+    const gs = toScreen(p.x, p.y, 0.02);
+    const rs = ringScale(1.75);
+    const pulse = run ? 0.03 * Math.sin(run.time * 4) : 0;
+    this.playerGlow
+      .setPosition(gs.x, gs.y)
+      .setDepth(depth - 0.35)
+      .setScale(rs.x, rs.y)
+      .setAlpha(run ? 0.17 + pulse : 0);
+  }
+
+  /** 暗影步残影：原地保留 2 秒吸引敌人，复用单个精灵不新建对象 */
+  private syncDecoySprite(): void {
+    const run = this.run;
+    if (!run || !run.classDef) return;
+    if (run.decoyTimer > 0) {
+      if (!this.decoySprite) {
+        this.decoySprite = this.add
+          .image(0, 0, `hero-${run.classDef.id}`)
+          .setOrigin(0.5, this.art.unitOriginY)
+          .setTint(0xf048b6)
+          .setBlendMode(Phaser.BlendModes.ADD);
+      }
+      const key = `hero-${run.classDef.id}`;
+      const s = toScreen(run.decoyX, run.decoyY);
+      this.decoySprite
+        .setTexture(unitTextureKey(key, false, this.art))
+        .setScale(unitDisplayScale(this.art, key))
+        .setPosition(s.x, s.y)
+        .setDepth(depthOf(run.decoyX, run.decoyY))
+        .setAlpha(Math.min(0.55, 0.2 + run.decoyTimer * 0.25))
+        .setFlipX(this.playerFacing.flip)
+        .setVisible(true)
+        .setActive(true);
+    } else if (this.decoySprite) {
+      this.decoySprite.setVisible(false).setActive(false);
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2341,13 +9916,69 @@ export class GameScene extends Phaser.Scene {
   private syncHud(): void {
     const run = this.run;
     if (!run) return;
-    const eff = terrainEffectAt(this.map, this.player.x, this.player.y);
+    const eff = this.effectiveTerrainAt(this.player.x, this.player.y);
     let terrainText = "";
-    if (eff.kind !== "floor" && !isBlockedKind(eff.kind)) {
+    let terrainKind = "";
+    if (eff.kind !== "floor" && !blocksProjectile(eff.kind)) {
+      terrainKind = eff.kind;
       terrainText = eff.label;
-      if (eff.speedMul !== 1) terrainText += ` 移速×${eff.speedMul}`;
-      if (eff.dot > 0) terrainText += ` · 每跳 -${eff.dot}`;
+      if (eff.speedMul !== 1)
+        terrainText += ` 移速×${Number(eff.speedMul.toFixed(2))}`;
+      if (eff.dot > 0) terrainText += ` · 每跳 -${Number(eff.dot.toFixed(1))}`;
     }
+    const activeEvent = this.terrainEvent.active;
+    if (activeEvent) {
+      const def = TERRAIN_EVENT_DEFS[activeEvent];
+      const remain = Math.max(1, Math.ceil(this.terrainEvent.remaining));
+      const prefix = `${def.title} ${remain}s`;
+      terrainText = terrainText ? `${prefix} · ${terrainText}` : prefix;
+      if (!terrainKind) terrainKind = def.hazardTile;
+    }
+    const boon = this.playerTerrainBoon();
+    if (boon.active) {
+      terrainText = terrainText ? `${terrainText} · ${boon.label}` : boon.label;
+      if (!terrainKind) terrainKind = eff.kind;
+    }
+    if (run.runeSpeedTimer > 0) {
+      const remain = Math.ceil(run.runeSpeedTimer);
+      const runeText =
+        eff.kind === "rune"
+          ? `符文加速 剩余 ${remain}s`
+          : `符文加速 移速×${Number(RUNE_SPEED_MUL.toFixed(2))} ${remain}s`;
+      terrainText = terrainText ? `${terrainText} · ${runeText}` : runeText;
+      if (!terrainKind) terrainKind = "rune";
+    }
+    const startId = masteryStartCardId(run.classDef.id);
+    const startEnergyCost = skillEnergyCostOf(run, run.classDef.startSkill);
+    const skillSlots: HudData["skillSlots"] = [
+      {
+        id: "start",
+        key: "自动",
+        name: run.classDef.startSkill.name,
+        remaining: run.startSkillCooldown,
+        total: startSkillCooldownOf(run),
+        mastery: masteryLevel(run, startId),
+        manaCost: skillManaCostOf(run, run.classDef.startSkill),
+        energyCost: startEnergyCost,
+        comboCost: 0,
+        isStart: true,
+      },
+    ];
+    run.learnedSkills.forEach((id, idx) => {
+      const d = getLearnableSkill(id);
+      skillSlots.push({
+        id,
+        key: String(idx + 1),
+        name: d?.name ?? id,
+        remaining: run.skillCooldowns[id] ?? 0,
+        total: d ? skillCooldownTotal(run, d) : 1,
+        mastery: masteryLevel(run, masterySkillCardId(id)),
+        manaCost: d ? skillManaCostOf(run, d) : 0,
+        energyCost: d ? skillEnergyCostOf(run, d) : 0,
+        comboCost: d?.comboConsume ? 1 : 0,
+        isStart: false,
+      });
+    });
     this.ui.updateHud({
       classDef: run.classDef,
       time: run.time,
@@ -2357,26 +9988,552 @@ export class GameScene extends Phaser.Scene {
       hp: run.hp,
       maxHp: run.maxHp,
       shield: run.shield,
+      relics: ownedRelicList(run).map((r) => ({
+        cardId: `relic-${r.id}`,
+        name: r.name,
+        stars: r.stars,
+      })),
+      frenzyRemaining: run.frenzyTimer,
       kills: run.kills,
       gold: run.gold,
       resource: run.resource,
+      energy: run.energy,
+      energyMax: run.classDef.energy?.max ?? 0,
       ultCooldown: run.ultCooldown,
       ultCooldownMax:
         run.classDef.ultimate.cooldown * run.modifiers.cooldownMul,
       ultActive: run.ultTimer > 0,
+      ultRemaining: run.ultTimer,
+      finisherFlash: finisherFlashRatio(run),
+      sliceTimer: run.sliceTimer,
+      sliceSpeedMul: run.sliceSpeedMul,
+      stealthTimer: run.stealthTimer,
+      evasionTimer: run.evasionTimer,
       dashCooldown: run.dashCooldown,
       dashCooldownMax: DASH_COOLDOWN * run.modifiers.cooldownMul,
       terrainText,
-      learnedSkills: run.learnedSkills.map((id) => {
-        const d = getLearnableSkill(id);
-        return {
-          id,
-          name: d?.name ?? id,
-          remaining: run.skillCooldowns[id] ?? 0,
-          total: d ? skillCooldownTotal(run, d) : 1,
-        };
-      }),
+      terrainKind,
+      combo: run.combo,
+      comboTimerPct:
+        Math.max(0, Math.min(1, run.comboTimer / COMBO_WINDOW)) * 100,
+      comboBonusPct: Math.round((comboBonus(run) - 1) * 100),
+      startMastery: masteryLevel(run, startId),
+      skillSlots,
     });
+    const boss = this.activeBossEntity();
+    if (boss && boss.bossKind) {
+      const def = getBossDef(boss.bossKind);
+      this.ui.updateBossBar({
+        name: def.name,
+        hp: boss.hp,
+        maxHp: boss.maxHp,
+        colorHex: def.colorHex,
+      });
+    } else {
+      this.ui.updateBossBar(null);
+    }
+  }
+
+  /* ---------------- 第一波：宝箱 / 圣遗物 / 新宝珠 / 大关 Boss ---------------- */
+
+  private damageSourceLabel(tag: string): string {
+    if (tag === "start") return "初始普攻";
+    if (tag === "ult") return this.run?.classDef.ultimate.name ?? "大招";
+    if (tag === "dot") return "持续伤害";
+    if (tag === "storm-orb") return "雷暴宝珠";
+    if (tag === "relic") return "圣遗物";
+    if (tag === "terrain") return "地形事件";
+    if (tag === "finisher") return "终结技";
+    if (tag === "corpse-blast") return "尸爆";
+    if (tag === "chain-lightning") return "连锁闪电";
+    return getLearnableSkill(tag)?.name ?? "技能伤害";
+  }
+
+  private triggerStormOrb(): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    const radius = STORM_ORB_RADIUS;
+    const base = stormOrbBaseDamage(run.level);
+    const prevTag = this.damageTag;
+    this.damageTag = "storm-orb";
+    try {
+      const roll = this.rollPlayerDamage(base, 0, false, false);
+      let bolts = 0;
+      this.resolveEnemyTargets(
+        (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+        (e) => {
+          const ex = e.x;
+          const ey = e.y;
+          this.damageEnemy(e, roll.amount, roll.crit, false);
+          if (bolts < 10) {
+            bolts += 1;
+            this.addChainBolt(p.x, p.y, ex, ey);
+          }
+        },
+      );
+    } finally {
+      this.damageTag = prevTag;
+    }
+    this.audio.sfx.blast();
+    this.audio.sfx.skill("lightning");
+    this.spawnRing(p.x, p.y, 0xc77dff, radius, 0.45, 0.75);
+    this.spawnBurst(p.x, p.y, 0xc77dff, 0.3, radius * 0.7, 0.3, 0.5);
+    this.pf.burst("spark", 0xc77dff, p.x, p.y, 24, { z: 0.4 });
+    this.cameras.main.shake(110, 0.005);
+  }
+
+  private triggerStormRing(): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    const target = this.nearestEnemy(p.x, p.y, 12);
+    const tx = target ? target.x : p.x;
+    const ty = target ? target.y : p.y;
+    const radius = 2.6;
+    const base = stormRingBaseDamage(run.level) * stormRingDamageMul(run);
+    const roll = this.rollPlayerDamage(base, 0, false, false);
+    const prevTag = this.damageTag;
+    this.damageTag = "relic";
+    try {
+      this.resolveEnemyTargets(
+        (e) => Math.hypot(e.x - tx, e.y - ty) <= radius + e.radius,
+        (e) => {
+          this.damageEnemy(e, roll.amount, roll.crit, true);
+        },
+      );
+    } finally {
+      this.damageTag = prevTag;
+    }
+    this.spawnRing(tx, ty, 0xffe066, radius, 0.32, 0.8);
+    this.spawnBurst(tx, ty, 0xffe066, 0.25, radius, 0.26, 0.75);
+    this.pf.burst("spark", 0xffe066, tx, ty, 12, { z: 0.5 });
+    this.audio.sfx.skill("lightning");
+  }
+
+  private triggerMagnetCore(): void {
+    const run = this.run;
+    if (!run) return;
+    const stars = relicStars(run, "magnet-core");
+    const relicOpts = { sourceTag: "relic" };
+    this.resolveEnemyTargets(
+      () => true,
+      (e) => {
+        const dmg = magnetCoreDamage(
+          e.hp,
+          Boolean(e.bossKind),
+          run.level,
+          stars,
+        );
+        this.damageEnemy(e, dmg, false, false, relicOpts);
+      },
+    );
+    this.audio.sfx.skill("lightning");
+    this.spawnRing(this.player.x, this.player.y, 0x7be0ff, 10, 0.5, 0.85);
+    this.spawnBurst(this.player.x, this.player.y, 0x7be0ff, 0.4, 7, 0.35, 0.6);
+    this.cameras.main.shake(90, 0.004);
+  }
+
+  private spawnShadowCloakTrail(): void {
+    const run = this.run;
+    if (!run) return;
+    const trail = relicShadowCloakTrail(run);
+    if (!trail) return;
+    const prevTag = this.damageTag;
+    this.damageTag = "relic";
+    try {
+      this.spawnZone(
+        this.player.x,
+        this.player.y,
+        trail.radius,
+        trail.duration,
+        0.5,
+        trail.tickDamage,
+        0x6b4fbb,
+        trail.slowPct,
+        0.9,
+      );
+    } finally {
+      this.damageTag = prevTag;
+    }
+  }
+
+  private initChestPool(): void {
+    this.ensureChestTextures();
+    for (let i = 0; i < MAX_CHESTS; i++) {
+      this.chests.push({
+        active: false,
+        tier: "silver",
+        x: 0,
+        y: 0,
+        age: 0,
+        sprite: null,
+        glow: null,
+      });
+    }
+  }
+
+  private ensureChestTextures(): void {
+    for (const tier of ["silver", "gold"] as const) {
+      const key = `fx-chest-${tier}`;
+      if (this.textures.exists(key)) continue;
+      const canvasTex = this.textures.createCanvas(key, 48, 48);
+      if (!canvasTex) continue;
+      const ctx = canvasTex.getContext();
+      const trim = tier === "gold" ? "#ffd166" : "#d7e0ee";
+      const trimDark = tier === "gold" ? "#a8741f" : "#7d8a9c";
+      ctx.clearRect(0, 0, 48, 48);
+      ctx.fillStyle = "rgba(0,0,0,0.38)";
+      ctx.beginPath();
+      ctx.ellipse(24, 41, 19, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1a1412";
+      ctx.fillRect(6, 12, 36, 30);
+      ctx.fillStyle = "#6b4226";
+      ctx.fillRect(8, 23, 32, 17);
+      ctx.fillStyle = "#8a5634";
+      ctx.fillRect(8, 13, 32, 10);
+      ctx.fillStyle = trimDark;
+      ctx.fillRect(7, 21, 34, 4);
+      ctx.fillStyle = trim;
+      ctx.fillRect(7, 21, 34, 2);
+      ctx.fillRect(12, 12, 3, 29);
+      ctx.fillRect(33, 12, 3, 29);
+      ctx.fillStyle = trim;
+      ctx.fillRect(19, 18, 10, 10);
+      ctx.fillStyle = "#2b1d12";
+      ctx.fillRect(22, 21, 4, 5);
+      canvasTex.refresh();
+    }
+  }
+
+  private dropChest(x: number, y: number, tier: ChestTier): void {
+    let slot = this.chests.find((c) => !c.active);
+    if (!slot) {
+      let oldest: ChestEntity | null = null;
+      for (const c of this.chests) {
+        if (c.tier !== "silver") continue;
+        if (!oldest || c.age > oldest.age) oldest = c;
+      }
+      slot = oldest ?? undefined;
+    }
+    if (!slot) return;
+    slot.active = true;
+    slot.tier = tier;
+    slot.x = x;
+    slot.y = y;
+    slot.age = 0;
+    if (!slot.sprite) {
+      slot.sprite = this.add
+        .image(0, 0, "fx-chest-silver")
+        .setOrigin(0.5, 0.86);
+    }
+    if (!slot.glow) {
+      slot.glow = this.add
+        .image(0, 0, "fx-ring")
+        .setOrigin(0.5, 0.5)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(-380);
+    }
+    const col = tier === "gold" ? 0xffd166 : 0xd7e0ee;
+    const rs = ringScale(1.2);
+    const gs = toScreen(x, y, 0.03);
+    slot.glow
+      .setPosition(gs.x, gs.y)
+      .setScale(rs.x, rs.y)
+      .setTint(col)
+      .setAlpha(0.55)
+      .setVisible(true)
+      .setActive(true);
+    const s = toScreen(x, y, 0.04);
+    slot.sprite
+      .setTexture(`fx-chest-${tier}`)
+      .setPosition(s.x, s.y)
+      .setScale(this.art.isV2 ? 1.1 : 0.95)
+      .setAlpha(1)
+      .setDepth(depthOf(x, y) + 0.15)
+      .setVisible(true)
+      .setActive(true);
+    this.spawnRing(x, y, col, 1.4, 0.35, 0.7);
+  }
+
+  private updateChests(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    for (const c of this.chests) {
+      if (!c.active) continue;
+      c.age += dt;
+      if (c.glow) c.glow.setAlpha(0.38 + 0.2 * Math.sin(c.age * 4));
+      if (c.sprite) {
+        const s = toScreen(c.x, c.y, 0.04);
+        c.sprite.setPosition(s.x, s.y - Math.sin(c.age * 3) * 2);
+      }
+      if (Math.hypot(c.x - p.x, c.y - p.y) <= CHEST_PICKUP_RADIUS) {
+        c.active = false;
+        if (c.sprite) c.sprite.setVisible(false).setActive(false);
+        if (c.glow) c.glow.setVisible(false).setActive(false);
+        run.pendingChestTiers.push(c.tier);
+        this.openNextLevelUp();
+        return;
+      }
+    }
+  }
+
+  private openChestChoice(tier: ChestTier): void {
+    const run = this.run;
+    if (!run) return;
+    const reward = chestRewardFor(tier);
+    this.inChestChoice = true;
+    this.resetStick();
+    this.mode = "levelup";
+    this.audio.setMode("levelup");
+    this.audio.sfx.levelUp();
+
+    // 开箱即时回血 + 掉落治疗宝珠与金币 + 重抽奖励
+    const before = run.hp;
+    heal(run, run.maxHp * reward.healPct);
+    const healed = Math.round(run.hp - before);
+    if (healed > 0) {
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.5,
+        `+${healed}`,
+        "#7dffa8",
+      );
+    }
+    for (let i = 0; i < reward.healOrbs; i++) {
+      this.dropHealOrb(
+        this.player.x + (i % 2 === 0 ? 0.8 : -0.8),
+        this.player.y + 0.8,
+      );
+    }
+    for (let i = 0; i < 4; i++) this.dropCoin(this.player.x, this.player.y, 3);
+    grantRerolls(run, reward.rerolls);
+    const ringCol = tier === "gold" ? 0xffd166 : 0xd7e0ee;
+    this.spawnRing(this.player.x, this.player.y, ringCol, 3.2, 0.45, 0.85);
+    this.pf.burst("heal", 0x7dffa8, this.player.x, this.player.y, 16, {
+      z: 0.4,
+    });
+    this.pf.burst("spark", ringCol, this.player.x, this.player.y, 18, {
+      z: 0.4,
+    });
+
+    const offers = rollChestOffers(run, run.rng, tier, reward.relicChoices);
+    this.pendingChestOffers.clear();
+    this.chestChoiceLabels = {};
+    const cards: CardDef[] = [];
+    for (const offer of offers) {
+      const title = chestOfferTitle(offer, run);
+      const id = chestOfferCardId(offer);
+      this.pendingChestOffers.set(id, offer);
+      this.chestChoiceLabels[id] = title.categoryLabel;
+      cards.push({
+        id,
+        name: title.name,
+        desc: title.desc,
+        weight: 1,
+        maxStacks: title.maxStacks,
+        rarity: title.rarity,
+        category: offer.kind === "chest-card" ? "attribute" : "mechanic",
+        inDefaultPool: false,
+        apply: () => {},
+      });
+    }
+    this.offeredCards = cards;
+    this.ui.showLevelUp(
+      this.offeredCards,
+      run.level,
+      run.cardStacks,
+      run.rerollsLeft,
+      {
+        title: tier === "gold" ? "黄金宝箱开启！" : "白银宝箱开启！",
+        sub: `已回复 ${Math.round(reward.healPct * 100)}% 最大生命${
+          reward.rerolls > 0 ? ` · 重抽 +${reward.rerolls}` : ""
+        } · 选择 1 项宝箱奖励`,
+      },
+      this.chestChoiceLabels,
+      false,
+    );
+    this.syncHud();
+  }
+
+  private applyChestCardOffer(cardId: string): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    const def = pickChestCard(run, cardId);
+    this.spawnFloatLabel(p.x, p.y - 0.4, def.name, "#ffd75e");
+    this.spawnRing(p.x, p.y, 0xffd75e, 2.6, 0.4, 0.85);
+    this.pf.burst("spark", 0xffd75e, p.x, p.y, 14, { z: 0.4 });
+  }
+
+  private applyRelicOffer(offer: RelicOffer): void {
+    const run = this.run;
+    if (!run) return;
+    const p = this.player;
+    if (offer.kind === "relic") {
+      const res = grantRelic(run, offer.relicId);
+      const def = RELIC_DEFS[offer.relicId];
+      if (res.outcome === "converted") {
+        heal(run, run.maxHp * 0.25);
+        for (let i = 0; i < 8; i++) this.dropCoin(p.x, p.y, 3);
+        this.spawnFloatLabel(p.x, p.y - 0.4, "圣遗物满溢·转化", "#ffd75e");
+      } else {
+        this.spawnFloatLabel(
+          p.x,
+          p.y - 0.4,
+          res.outcome === "upgraded" ? `${def.name} ★2` : def.name,
+          "#ffd75e",
+        );
+      }
+      this.spawnRing(p.x, p.y, 0xffd75e, 2.6, 0.4, 0.85);
+      this.pf.burst("spark", 0xffd75e, p.x, p.y, 14, { z: 0.4 });
+      return;
+    }
+    if (offer.supplyId === "supply-heal") {
+      const before = run.hp;
+      heal(run, run.maxHp * 0.4);
+      grantRerolls(run, 1);
+      const healed = Math.round(run.hp - before);
+      if (healed > 0) {
+        this.spawnFloatLabel(p.x, p.y - 0.4, `+${healed}`, "#7dffa8");
+      }
+      this.pf.burst("heal", 0x7dffa8, p.x, p.y, 14, { z: 0.4 });
+      this.spawnRing(p.x, p.y, 0x7dffa8, 2.4, 0.35, 0.8);
+      return;
+    }
+    heal(run, run.maxHp * 0.2);
+    for (let i = 0; i < 10; i++) this.dropCoin(p.x, p.y, 3);
+    this.spawnRing(p.x, p.y, 0xffd75e, 2.6, 0.4, 0.8);
+    this.pf.burst("spark", 0xffd75e, p.x, p.y, 16, { z: 0.4 });
+  }
+
+  private activeBossEntity(): EnemyEntity | null {
+    for (const e of this.enemies) {
+      if (e.active && e.bossKind) return e;
+    }
+    return null;
+  }
+
+  private updateBossSchedule(dt: number): void {
+    const run = this.run;
+    if (!run || run.bossClearPending) return;
+    if (!run.endlessMode && run.bossKills >= VICTORY_BOSS_KILLS) return;
+    this.bossTimer -= dt;
+    if (this.bossTimer > 0) return;
+    if (this.activeBossEntity()) {
+      this.bossTimer = 10;
+      return;
+    }
+    this.bossTimer = run.endlessMode ? BOSS_ENDLESS_INTERVAL : BOSS_INTERVAL;
+    this.spawnBoss();
+  }
+
+  private spawnBoss(): void {
+    const run = this.run;
+    if (!run) return;
+    const spawnIndex = this.bossSpawnIndex;
+    const kind = bossKindForIndex(spawnIndex);
+    const def = getBossDef(kind);
+    const pt = this.findSpawnPoint(0.95, 10, 13.5);
+    if (!pt) {
+      this.bossTimer = 5;
+      return;
+    }
+    const spec = bossSpecForSpawn(spawnIndex, run.time);
+    const ok = this.placeEnemy(pt.x, pt.y, def.modelKind, {
+      bossKind: kind,
+      bossSpec: spec,
+    });
+    if (!ok) {
+      this.bossTimer = 5;
+      return;
+    }
+    this.bossSpawnIndex += 1;
+    this.ui.showBanner(
+      `${def.name} 降临`,
+      `${def.subtitle} · 击破掉黄金宝箱`,
+      def.colorHex,
+    );
+    this.bannerTimer = 4;
+    this.audio.sfx.elite();
+    this.spawnRing(pt.x, pt.y, def.color, 4.5, 0.6, 0.85);
+    this.pf.burst("ember", def.color, pt.x, pt.y, 20, { z: 0.5 });
+    this.spawnFloatLabel(pt.x, pt.y - 1.5, def.name, def.colorHex);
+    // Boss 战续航补给：在玩家附近落一颗治疗宝珠
+    this.dropHealOrb(this.player.x + 1.2, this.player.y + 0.4);
+    this.cameras.main.shake(180, 0.006);
+  }
+
+  private executeBossAction(a: BossAction): void {
+    if (this.mode !== "playing") return;
+    switch (a.type) {
+      case "charge-start":
+        this.spawnRing(a.x, a.y, a.color, 2.8, 0.4, 0.8);
+        this.pf.burst("smoke", 0xb7a58c, a.x, a.y, 8, { z: 0.3 });
+        this.audio.sfx.dash();
+        break;
+      case "ring": {
+        const rot = this.run ? (this.run.time * 0.35) % (Math.PI * 2) : 0;
+        for (let i = 0; i < a.count; i++) {
+          const ang = rot + (Math.PI * 2 * i) / a.count;
+          const ux = Math.cos(ang);
+          const uy = Math.sin(ang);
+          this.spawnEnemyShot(
+            a.x + ux * 0.5,
+            a.y + uy * 0.5,
+            ux * a.speed,
+            uy * a.speed,
+            a.damage,
+            a.color,
+            BOSS_SHOT_OPTS,
+          );
+        }
+        this.spawnRing(a.x, a.y, a.color, 2.2, 0.3, 0.7);
+        this.audio.sfx.skill("shadow");
+        break;
+      }
+      case "fan": {
+        const baseAng = Math.atan2(a.dy, a.dx);
+        for (let i = 0; i < a.count; i++) {
+          const ang =
+            a.count === 1
+              ? baseAng
+              : baseAng - a.spread / 2 + (a.spread * i) / (a.count - 1);
+          const ux = Math.cos(ang);
+          const uy = Math.sin(ang);
+          this.spawnEnemyShot(
+            a.x + ux * 0.5,
+            a.y + uy * 0.5,
+            ux * a.speed,
+            uy * a.speed,
+            a.damage,
+            a.color,
+            BOSS_SHOT_OPTS,
+          );
+        }
+        this.audio.sfx.skill("fire");
+        break;
+      }
+      case "blast":
+        this.queueBlast(a.x, a.y, a.damage, a.radius, a.fuse, a.color, false);
+        break;
+      case "summon": {
+        for (let i = 0; i < a.count; i++) {
+          const ang = (Math.PI * 2 * i) / a.count;
+          const sx = a.x + Math.cos(ang) * 2.4;
+          const sy = a.y + Math.sin(ang) * 2.4;
+          if (!inPlayableBounds(this.map, sx, sy, 1.2)) continue;
+          if (isBlockedAt(this.map, sx, sy, 0.35)) continue;
+          const kind: EnemyKindId = i % 2 === 0 ? "runner" : "slime";
+          this.placeEnemy(sx, sy, kind, { forceNoElite: true });
+          this.spawnBurst(sx, sy, 0x7be0ff, 0.2, 0.9, 0.2, 0.5);
+        }
+        this.audio.sfx.skill("shadow");
+        break;
+      }
+    }
   }
 }
 

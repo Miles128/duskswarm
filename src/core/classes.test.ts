@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   CLASSES,
+  comboDamageMultiplier,
   consumeMageCharge,
   gainResource,
   getClass,
+  isManaClass,
   resetResource,
 } from "./classes";
 
@@ -29,6 +31,16 @@ describe("职业数据", () => {
     }
   });
 
+  it("所有职业大招基础冷却默认 30 秒且时长符合新档位", () => {
+    for (const c of CLASSES) expect(c.ultimate.cooldown).toBe(30);
+    expect(getClass("warrior").ultimate.duration).toBe(5);
+    expect(getClass("mage").ultimate.duration).toBe(5);
+    expect(getClass("hunter").ultimate.duration).toBe(6);
+    expect(getClass("rogue").ultimate.duration).toBe(5);
+    expect(getClass("priest").ultimate.duration).toBe(0);
+    expect(getClass("paladin").ultimate.duration).toBe(6);
+  });
+
   it("getClass 找不到时抛错", () => {
     expect(getClass("mage").name).toBe("法师");
     expect(() => getClass("unknown" as never)).toThrow();
@@ -36,9 +48,30 @@ describe("职业数据", () => {
 });
 
 describe("职业资源", () => {
-  it("法师：4 层充能后下一次施放强化并清零", () => {
+  it("资源体系：战士怒气、潜行者连击点，法猎牧骑为法力并配置回蓝", () => {
+    expect(getClass("warrior").resource.kind).toBe("rage");
+    expect(getClass("warrior").resource.finisherName).toBe("狂怒旋风");
+    expect(getClass("rogue").resource.kind).toBe("combo");
+    expect(getClass("rogue").resource.finisherName).toBe("终结技");
+    expect(getClass("rogue").resource.max).toBe(10);
+    expect(getClass("rogue").energy?.max).toBe(100);
+    expect(getClass("rogue").energy?.regen).toBe(20);
+    for (const id of ["mage", "hunter", "priest", "paladin"] as const) {
+      const def = getClass(id);
+      expect(isManaClass(id)).toBe(true);
+      expect(def.resource.kind).toBe("mana");
+      expect(def.resource.regen).toBeGreaterThan(0);
+      // 初始技能是自动连续普攻，不消耗法力
+      expect(def.startSkill.manaCost ?? 0).toBe(0);
+      expect(def.resource.finisherName).toBeUndefined();
+    }
+    expect(isManaClass("warrior")).toBe(false);
+    expect(isManaClass("rogue")).toBe(false);
+  });
+
+  it("旧版法师充能纯函数保留兼容：4 层充能后下一次强化并清零", () => {
     let res = 0;
-    const max = getClass("mage").resource.max;
+    const max = 4;
     for (let i = 1; i <= 4; i++) {
       const r = consumeMageCharge(res, max);
       expect(r.empowered).toBe(false);
@@ -62,5 +95,13 @@ describe("职业资源", () => {
 
   it("终结技释放后资源清零", () => {
     expect(resetResource()).toBe(0);
+  });
+
+  it("连击点消耗倍率：每点 +35%，5 点 2.75 倍，负数/小数向下取整保护", () => {
+    expect(comboDamageMultiplier(0, 0.35)).toBeCloseTo(1, 6);
+    expect(comboDamageMultiplier(1, 0.35)).toBeCloseTo(1.35, 6);
+    expect(comboDamageMultiplier(5, 0.35)).toBeCloseTo(2.75, 6);
+    expect(comboDamageMultiplier(5.9, 0.35)).toBeCloseTo(2.75, 6);
+    expect(comboDamageMultiplier(-3, 0.35)).toBeCloseTo(1, 6);
   });
 });

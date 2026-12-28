@@ -1,5 +1,12 @@
+import portraitWarriorUrl from "../assets/sprites/v2/portrait-warrior.webp";
+import portraitPaladinUrl from "../assets/sprites/v2/portrait-paladin.webp";
+import portraitMageUrl from "../assets/sprites/v2/portrait-mage.webp";
+import portraitPriestUrl from "../assets/sprites/v2/portrait-priest.webp";
+import portraitHunterUrl from "../assets/sprites/v2/portrait-hunter.webp";
+import portraitRogueUrl from "../assets/sprites/v2/portrait-rogue.webp";
+
 /**
- * 图标资源（来源与署名见仓库根目录 THIRD_PARTY_NOTICES.md）：
+ * 图标资源（来源与署名见 README.md「第三方素材与许可声明」附录）：
  * - 职业技能 / 终结技 / 大招 / 卡牌 / 摇杆图标：game-icons.net，CC BY 3.0，已去掉黑色背景并改为 currentColor
  * 这里只做 raw SVG 的导入与映射，不包含任何业务逻辑。
  */
@@ -30,7 +37,6 @@ import ultShieldWall from "../assets/icons/ult-shield-wall.svg?raw";
 import ultBlizzard from "../assets/icons/ult-blizzard.svg?raw";
 import ultWildFury from "../assets/icons/ult-wild-fury.svg?raw";
 import ultBladeFlurry from "../assets/icons/ult-blade-flurry.svg?raw";
-import ultHolyNova from "../assets/icons/ult-holy-nova.svg?raw";
 import ultAvengingWrath from "../assets/icons/ult-avenging-wrath.svg?raw";
 
 import cardBlade from "../assets/icons/card-blade.svg?raw";
@@ -46,10 +52,29 @@ import cardScholar from "../assets/icons/card-scholar.svg?raw";
 import cardWind from "../assets/icons/card-wind.svg?raw";
 import cardRegen from "../assets/icons/card-regen.svg?raw";
 import cardHeal from "../assets/icons/card-heal.svg?raw";
+import cardCorpseBlast from "../assets/icons/card-corpse-blast.svg?raw";
+import cardRicochet from "../assets/icons/card-ricochet.svg?raw";
+import cardChainLightning from "../assets/icons/card-chain-lightning.svg?raw";
 import uiDash from "../assets/icons/ui-dash.svg?raw";
 
+import skillMeteor from "../assets/icons/skill-meteor.svg?raw";
+import skillStormOrb from "../assets/icons/skill-storm-orb.svg?raw";
+import skillBladeRing from "../assets/icons/skill-blade-ring.svg?raw";
+import skillVenomNova from "../assets/icons/skill-venom-nova.svg?raw";
+import skillHolyFan from "../assets/icons/skill-holy-fan.svg?raw";
+import skillArcaneBarrier from "../assets/icons/skill-arcane-barrier.svg?raw";
+
+import terrainLava from "../assets/icons/terrain-lava.svg?raw";
+import terrainIce from "../assets/icons/terrain-ice.svg?raw";
+import terrainSwamp from "../assets/icons/terrain-swamp.svg?raw";
+import terrainGrass from "../assets/icons/terrain-grass.svg?raw";
+import terrainTree from "../assets/icons/terrain-tree.svg?raw";
+import terrainWater from "../assets/icons/terrain-water.svg?raw";
+import terrainRune from "../assets/icons/terrain-rune.svg?raw";
+import terrainPath from "../assets/icons/terrain-path.svg?raw";
+import terrainBridge from "../assets/icons/terrain-bridge.svg?raw";
+
 import skillCharge from "../assets/icons/skill-charge.svg?raw";
-import skillThunderclap from "../assets/icons/skill-thunderclap.svg?raw";
 import skillFrostbolt from "../assets/icons/skill-frostbolt.svg?raw";
 import skillFrostNova from "../assets/icons/skill-frost-nova.svg?raw";
 import skillSerpentSting from "../assets/icons/skill-serpent-sting.svg?raw";
@@ -57,6 +82,25 @@ import skillVolley from "../assets/icons/skill-volley.svg?raw";
 import skillFanOfKnives from "../assets/icons/skill-fan-of-knives.svg?raw";
 import skillShadowstep from "../assets/icons/skill-shadowstep.svg?raw";
 import skillShadowWordPain from "../assets/icons/skill-shadow-word-pain.svg?raw";
+import skillSeismicRend from "../assets/icons/skill-seismic-rend.svg?raw";
+import skillSwordFall from "../assets/icons/skill-sword-fall.svg?raw";
+import skillArcaneBeam from "../assets/icons/skill-arcane-beam.svg?raw";
+import skillWindPiercer from "../assets/icons/skill-wind-piercer.svg?raw";
+import skillHunterNet from "../assets/icons/skill-hunter-net.svg?raw";
+import skillHunterBacklash from "../assets/icons/skill-hunter-backlash.svg?raw";
+import skillRogueBacklash from "../assets/icons/skill-rogue-backlash.svg?raw";
+import skillShadowCross from "../assets/icons/skill-shadow-cross.svg?raw";
+import skillBladeDance from "../assets/icons/skill-blade-dance.svg?raw";
+import skillSacredHalo from "../assets/icons/skill-sacred-halo.svg?raw";
+import skillSeraphOrbit from "../assets/icons/skill-seraph-orbit.svg?raw";
+import skillHolyLance from "../assets/icons/skill-holy-lance.svg?raw";
+import skillShieldBash from "../assets/icons/skill-shield-bash.svg?raw";
+import skillHammerToss from "../assets/icons/skill-hammer-toss.svg?raw";
+import skillExplosiveShot from "../assets/icons/skill-explosive-shot.svg?raw";
+import skillVanish from "../assets/icons/skill-vanish.svg?raw";
+import skillShadowWhip from "../assets/icons/skill-shadow-whip.svg?raw";
+import skillHolySurge from "../assets/icons/skill-holy-surge.svg?raw";
+import skillDevouringPlague from "../assets/icons/skill-devouring-plague.svg?raw";
 import skillPowerWordShield from "../assets/icons/skill-power-word-shield.svg?raw";
 import skillJudgement from "../assets/icons/skill-judgement.svg?raw";
 import skillHolyShield from "../assets/icons/skill-holy-shield.svg?raw";
@@ -98,7 +142,7 @@ export const ULT_ICON: Record<ClassId, string> = {
   mage: ultBlizzard,
   hunter: ultWildFury,
   rogue: ultBladeFlurry,
-  priest: ultHolyNova,
+  priest: skillDevouringPlague,
   paladin: ultAvengingWrath,
 };
 
@@ -116,14 +160,45 @@ export const CARD_ICON: Record<string, string> = {
   wind: cardWind,
   regen: cardRegen,
   heal: cardHeal,
+  "corpse-blast": cardCorpseBlast,
+  ricochet: cardRicochet,
+  "chain-lightning": cardChainLightning,
+  "relic-storm-ring": skillStormOrb,
+  "relic-crimson-necklace": cardLethal,
+  "relic-shadow-cloak": skillShadowstep,
+  "relic-prism-shard": skillVolley,
+  "relic-alchemist-chalice": cardHeal,
+  "relic-greed-heart": cardMagnet,
+  "relic-magnet-core": cardChainLightning,
+  "relic-immortal-sigil": skillHolyShield,
+  "relic-supply-heal": cardHeal,
+  "relic-supply-gold": cardVitality,
+  "chest-hp": cardVitality,
+  "chest-speed": cardSwift,
+  "chest-attack-speed": cardHaste,
+  "chest-damage": cardBlade,
+  "chest-regen": cardRegen,
 };
 
 export const DASH_ICON: string = uiDash;
 
+/** 特殊地形图标（键为 TileKind，floor / wall 等不显示） */
+export const TERRAIN_ICON: Record<string, string> = {
+  lava: terrainLava,
+  ice: terrainIce,
+  swamp: terrainSwamp,
+  grass: terrainGrass,
+  rune: terrainRune,
+  tree: terrainTree,
+  water: terrainWater,
+  path: terrainPath,
+  bridge: terrainBridge,
+};
+
 /** 可学习技能图标（键为技能 id） */
 export const SKILL_ICON: Record<string, string> = {
   charge: skillCharge,
-  thunderclap: skillThunderclap,
+  thunderclap: finWhirlwind,
   frostbolt: skillFrostbolt,
   "frost-nova": skillFrostNova,
   "serpent-sting": skillSerpentSting,
@@ -134,13 +209,69 @@ export const SKILL_ICON: Record<string, string> = {
   "power-word-shield": skillPowerWordShield,
   judgement: skillJudgement,
   "holy-shield": skillHolyShield,
+  meteor: skillMeteor,
+  "storm-orb": skillStormOrb,
+  "blade-ring": skillBladeRing,
+  "venom-nova": skillVenomNova,
+  "holy-fan": skillHolyFan,
+  "arcane-barrier": skillArcaneBarrier,
+  "sword-wave": skillCleave,
+  "flame-volley": skillFireball,
+  "smoke-bomb": skillVenomNova,
+  "venom-spray": skillVenomNova,
+  "shadow-blast": skillStormOrb,
+  "consecration-wave": finConsecration,
+  "seismic-rend": skillSeismicRend,
+  "sword-fall": skillSwordFall,
+  "arcane-beam": skillArcaneBeam,
+  "wind-piercer": skillWindPiercer,
+  "hunter-net": skillHunterNet,
+  "hunter-backlash": skillHunterBacklash,
+  "rogue-backlash": skillRogueBacklash,
+  "shadow-cross": skillShadowCross,
+  "blade-dance": skillBladeDance,
+  "sacred-halo": skillSacredHalo,
+  "seraph-orbit": skillSeraphOrbit,
+  "holy-lance": skillHolyLance,
+  "shield-bash": skillShieldBash,
+  "avengers-shield": skillShieldBash,
+  "hammer-toss": skillHammerToss,
+  "explosive-shot": skillExplosiveShot,
+  "multi-shot": finMultishot,
+  eviscerate: finEviscerate,
+  "slice-and-dice": ultBladeFlurry,
+  "holy-surge": skillHolySurge,
+  "devouring-plague": skillDevouringPlague,
+  vanish: skillVanish,
+  "shadow-whip": skillShadowWhip,
 };
 
-/** 卡牌 id → SVG（静态卡用 CARD_ICON，新技能卡用 skill-<id>） */
+/**
+ * 卡牌 id → SVG
+ * - 静态卡：CARD_ICON
+ * - 新技能卡：skill-<技能 id>
+ * - 精研 / 觉醒卡：mastery-start-<职业 id>（用初始技能图标）/ mastery-<技能 id>
+ */
 export function cardIconSvg(cardId: string): string {
   const fixed = CARD_ICON[cardId];
   if (fixed) return fixed;
   if (cardId.startsWith("skill-"))
     return SKILL_ICON[cardId.slice("skill-".length)] ?? "";
+  if (cardId.startsWith("mastery-start-")) {
+    const cls = cardId.slice("mastery-start-".length) as ClassId;
+    return START_SKILL_ICON[cls] ?? "";
+  }
+  if (cardId.startsWith("mastery-"))
+    return SKILL_ICON[cardId.slice("mastery-".length)] ?? "";
   return "";
 }
+
+/** v2 职业 3D 预渲染胸像（KayKit CC0 模型离线渲染，src/assets/sprites/v2/） */
+export const CLASS_PORTRAIT: Readonly<Record<string, string>> = {
+  warrior: portraitWarriorUrl,
+  paladin: portraitPaladinUrl,
+  mage: portraitMageUrl,
+  priest: portraitPriestUrl,
+  hunter: portraitHunterUrl,
+  rogue: portraitRogueUrl,
+};

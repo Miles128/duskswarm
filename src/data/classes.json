@@ -2,60 +2,65 @@
   {
     "id": "warrior",
     "name": "战士",
-    "role": "近战肉盾 · 群体斩击",
-    "color": "#d1603d",
-    "colorDark": "#7d2f1d",
+    "role": "近战肉盾 · 怒气斩击",
+    "color": "#ff6b4a",
+    "colorDark": "#c23b22",
     "glyph": "战",
     "baseHp": 130,
     "moveSpeed": 3.7,
     "passive": {
       "name": "板甲",
-      "desc": "受到的伤害降低 15%。"
+      "desc": "受到的伤害降低 15%，近战站桩更稳。"
     },
     "startSkill": {
       "kind": "cone",
       "name": "顺劈斩",
-      "desc": "每 1.6 秒向前方扇形区域挥砍，命中敌人积攒怒气。",
+      "desc": "自动连续施放：向前方扇形挥出 3.6 格宽距剑斩，靠近敌人即可命中，命中积攒怒气。",
       "cooldown": 1.6,
       "damage": 48,
-      "range": 3.2,
+      "range": 3.6,
       "halfAngle": 0.95,
       "projSpeed": 0,
       "projRadius": 0,
       "aoeRadius": 0
     },
     "resource": {
+      "kind": "rage",
       "name": "怒气",
       "max": 100,
-      "finisherName": "旋风斩",
-      "finisherDesc": "怒气攒满后自动旋转斩击周围所有敌人。"
+      "finisherName": "狂怒旋风",
+      "finisherDesc": "怒气攒满后自动释放狂怒旋风斩，对周围敌人造成高额伤害。"
     },
     "ultimate": {
       "name": "盾墙",
-      "desc": "3 秒内受到的伤害降低 70%。",
-      "cooldown": 24,
-      "duration": 3
+      "desc": "5 秒内受到的伤害降低 70%，开启时获得 20% 最大生命护盾（持续 5 秒），并使周围 6 格敌人减速 50%（3 秒）。",
+      "cooldown": 30,
+      "duration": 5
+    },
+    "startAwaken": {
+      "name": "回旋剑气",
+      "desc": "顺劈斩后追加一圈环形冲击（80% 范围，45% 伤害）。"
     }
   },
   {
     "id": "mage",
     "name": "法师",
-    "role": "远程爆发 · 范围控场",
-    "color": "#5b8def",
-    "colorDark": "#27488f",
+    "role": "远程爆发 · 法力控场",
+    "color": "#3d8bff",
+    "colorDark": "#264fd0",
     "glyph": "法",
     "baseHp": 90,
     "moveSpeed": 3.5,
     "passive": {
       "name": "奥术亲和",
-      "desc": "所有技能范围提升 10%。"
+      "desc": "所有技能范围提升 10%，远程法术覆盖更广。"
     },
     "startSkill": {
       "kind": "projectile",
       "name": "火球术",
-      "desc": "每 2.2 秒向最近的敌人投掷火球，命中后爆炸。",
+      "desc": "自动连续施放：向最近敌人投掷火球，命中后爆炸。",
       "cooldown": 2.2,
-      "damage": 58,
+      "damage": 73,
       "range": 9,
       "halfAngle": 0,
       "projSpeed": 11,
@@ -63,76 +68,85 @@
       "aoeRadius": 1.55
     },
     "resource": {
-      "name": "奥术充能",
-      "max": 4,
-      "finisherName": "炎爆术",
-      "finisherDesc": "充能满 4 层后，下一发火球强化为大范围炎爆。"
+      "kind": "mana",
+      "name": "法力",
+      "max": 120,
+      "regen": 11
     },
     "ultimate": {
       "name": "暴风雪",
-      "desc": "在最近敌人处降下 3 秒暴风雪，持续造成伤害并减速。",
-      "cooldown": 26,
-      "duration": 3
+      "desc": "在最近敌人处降下 5 秒暴风雪，持续造成伤害（每秒基础伤害提升 50%）并减速 40%。",
+      "cooldown": 30,
+      "duration": 5
+    },
+    "startAwaken": {
+      "name": "双生火球",
+      "desc": "额外向两侧各发射 1 颗小火球（30% 伤害），主火球爆炸范围 +20%。"
     }
   },
   {
     "id": "hunter",
     "name": "猎人",
-    "role": "远程持续 · 集中齐射",
-    "color": "#5fae6b",
-    "colorDark": "#2c5c35",
+    "role": "远程持续 · 法力狙击",
+    "color": "#2ee6a6",
+    "colorDark": "#0f8f66",
     "glyph": "猎",
     "baseHp": 100,
     "moveSpeed": 3.7,
     "passive": {
       "name": "鹰眼",
-      "desc": "暴击率提升 8%。"
+      "desc": "暴击率提升 8%，远程射击更致命。"
     },
     "startSkill": {
       "kind": "projectile",
-      "name": "奥术射击",
-      "desc": "每 1.4 秒向最近的敌人射击一支高速箭矢。",
+      "name": "迅捷射击",
+      "desc": "自动连续施放：向 12 格内最近的敌人射出一支细长疾风快箭。",
       "cooldown": 1.4,
-      "damage": 44,
-      "range": 10,
+      "damage": 64,
+      "range": 12,
       "halfAngle": 0,
-      "projSpeed": 16,
-      "projRadius": 0.2,
-      "aoeRadius": 0
+      "projSpeed": 24,
+      "projRadius": 0.18,
+      "aoeRadius": 0,
+      "visual": "swift-arrow"
     },
     "resource": {
-      "name": "集中值",
+      "kind": "mana",
+      "name": "法力",
       "max": 100,
-      "finisherName": "多重射击",
-      "finisherDesc": "集中值攒满后，向正面扇形齐射 5 支箭矢。"
+      "regen": 12
     },
     "ultimate": {
       "name": "狂野怒火",
-      "desc": "5 秒内攻击速度提升 80%，暴击率提升 15%。",
-      "cooldown": 26,
-      "duration": 5
+      "desc": "6 秒内攻击速度提升 100%，暴击率提升 20%。",
+      "cooldown": 30,
+      "duration": 6
+    },
+    "startAwaken": {
+      "name": "三重箭",
+      "desc": "额外向两侧各射出 1 支箭矢（30% 伤害）。"
     }
   },
   {
     "id": "rogue",
     "name": "潜行者",
-    "role": "短程爆发 · 高暴击",
-    "color": "#d9b44a",
-    "colorDark": "#7a6320",
+    "role": "近战爆发 · 能量连击刺杀",
+    "color": "#ff4fa3",
+    "colorDark": "#b3246e",
     "glyph": "贼",
     "baseHp": 95,
     "moveSpeed": 3.9,
     "passive": {
       "name": "致命",
-      "desc": "暴击伤害提升 25%。"
+      "desc": "暴击伤害提升 25%，近身刺杀收益更高。"
     },
     "startSkill": {
       "kind": "strike",
       "name": "影袭",
-      "desc": "每 1.1 秒快速刺击最近的近身敌人，积攒连击点。",
+      "desc": "自动连续施放：快速刺击 3.2 格内最近的敌人，命中积攒 1 点连击点。",
       "cooldown": 1.1,
-      "damage": 30,
-      "range": 2.5,
+      "damage": 44,
+      "range": 3.2,
       "halfAngle": 0,
       "projSpeed": 0,
       "projRadius": 0,
@@ -140,37 +154,47 @@
       "critBonus": 0.2
     },
     "resource": {
+      "kind": "combo",
       "name": "连击点",
-      "max": 5,
-      "finisherName": "剔骨",
-      "finisherDesc": "连击点满 5 星后，对最近敌人释放必定暴击的剔骨。"
+      "max": 10,
+      "finisherName": "终结技",
+      "finisherDesc": "连击点由影袭与刀扇积攒（最高 10 点），由烟雾弹、切割、剔骨等终结技消耗；连击点越高终结技效果越强。回身甩刃不耗连击，专用于风筝；「消失」为独立冷却的脱战技能。"
     },
     "ultimate": {
       "name": "剑刃乱舞",
-      "desc": "5 秒内攻击速度提升 70%，暴击率提升 10%。",
-      "cooldown": 24,
+      "desc": "5 秒内持续化作旋风，每 0.5 秒对周围 6 格敌人造成一次斩击，期间普攻攻速提升 70%、暴击率提升 10%。",
+      "cooldown": 30,
       "duration": 5
+    },
+    "startAwaken": {
+      "name": "双影",
+      "desc": "暴击率额外 +20%，并对 3.5 格内另一名敌人追加一次影袭（75% 伤害）。"
+    },
+    "energy": {
+      "name": "能量",
+      "max": 100,
+      "regen": 20
     }
   },
   {
     "id": "priest",
     "name": "牧师",
-    "role": "远程惩击 · 续航护盾",
-    "color": "#d8d2c4",
-    "colorDark": "#7f7868",
+    "role": "远程惩击 · 法力佑护",
+    "color": "#a78bfa",
+    "colorDark": "#5b3fd6",
     "glyph": "牧",
     "baseHp": 100,
     "moveSpeed": 3.5,
     "passive": {
       "name": "韧性",
-      "desc": "每秒回复 0.6 点生命。"
+      "desc": "每秒回复 0.6 点生命，续航更稳。"
     },
     "startSkill": {
       "kind": "projectile",
       "name": "惩击",
-      "desc": "每 1.8 秒向最近的敌人射出一枚圣光弹。",
+      "desc": "自动连续施放：向最近敌人射出一枚圣光弹。",
       "cooldown": 1.8,
-      "damage": 42,
+      "damage": 86,
       "range": 9,
       "halfAngle": 0,
       "projSpeed": 10.5,
@@ -178,54 +202,62 @@
       "aoeRadius": 0
     },
     "resource": {
-      "name": "神圣能量",
-      "max": 5,
-      "finisherName": "治疗术",
-      "finisherDesc": "神圣能量满层后，回复 18% 最大生命并获得护盾。"
+      "kind": "mana",
+      "name": "法力",
+      "max": 110,
+      "regen": 11
     },
     "ultimate": {
-      "name": "神圣新星",
-      "desc": "立刻对周围敌人造成大量伤害，并回复 30% 最大生命。",
-      "cooldown": 28,
+      "name": "噬灵瘟疫",
+      "desc": "向周围释放半径 9 格的噬灵瘟疫，立即造成 150 点暗影冲击（可致死），并使范围内所有敌人获得持续 6 秒的暗影腐蚀（每秒 25 点基础伤害，腐蚀绝不会杀死敌人），并将腐蚀实际造成伤害的 5% 转化为自身生命。",
+      "cooldown": 30,
       "duration": 0
+    },
+    "startAwaken": {
+      "name": "圣光爆裂",
+      "desc": "惩击命中时引发 1.2 格范围爆炸。"
     }
   },
   {
     "id": "paladin",
     "name": "圣骑士",
-    "role": "近战区域 · 圣能奉献",
-    "color": "#e0b64a",
-    "colorDark": "#8a6a1f",
+    "role": "近战圣盾 · 法力圣印",
+    "color": "#ffd23f",
+    "colorDark": "#c99200",
     "glyph": "骑",
     "baseHp": 125,
     "moveSpeed": 3.5,
     "passive": {
       "name": "虔诚",
-      "desc": "受到的伤害降低 8%。"
+      "desc": "受到的伤害降低 8%，近战站桩更稳。"
     },
     "startSkill": {
       "kind": "cone",
       "name": "十字军打击",
-      "desc": "每 1.5 秒挥出圣光斩击，命中敌人积攒圣能。",
+      "desc": "自动连续施放：挥出 3.5 格宽距圣光斩击，靠近敌人即可命中。",
       "cooldown": 1.5,
-      "damage": 42,
-      "range": 2.9,
+      "damage": 45,
+      "range": 3.5,
       "halfAngle": 0.85,
       "projSpeed": 0,
       "projRadius": 0,
       "aoeRadius": 0
     },
     "resource": {
-      "name": "圣能",
-      "max": 5,
-      "finisherName": "奉献",
-      "finisherDesc": "圣能满 5 层后，在脚下生成持续 3.5 秒的神圣区域。"
+      "kind": "mana",
+      "name": "法力",
+      "max": 100,
+      "regen": 11
     },
     "ultimate": {
       "name": "复仇之怒",
       "desc": "6 秒内伤害提升 50%，并每秒回复 2% 最大生命。",
-      "cooldown": 28,
+      "cooldown": 30,
       "duration": 6
+    },
+    "startAwaken": {
+      "name": "圣光余震",
+      "desc": "命中后在目标脚下留下持续 2 秒的奉献区域（每 0.5 秒 30% 伤害）。"
     }
   }
 ]

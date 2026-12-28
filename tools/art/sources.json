@@ -1,0 +1,131 @@
+[
+  {
+    "key": "kaykit_dungeon",
+    "kind": "zip",
+    "url": "https://codeload.github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/zip/b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07",
+    "extract_subdir": "kaykit_dungeon",
+    "root_marker": "LICENSE.txt",
+    "author": "Kay Lousberg (KayKit)",
+    "license": "CC0-1.0",
+    "homepage": "https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0",
+    "pack_title": "KayKit Dungeon Remastered 1.0",
+    "sha256": "e96a65ce4040b6b630f04470a60fd523d621c124cfbad062809cf7b94ccf714b"
+  },
+  {
+    "key": "kaykit_adventurers",
+    "kind": "zip",
+    "url": "https://codeload.github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/zip/672074b73ba276876a19e8816ecdc5241817ab47",
+    "extract_subdir": "kaykit_adventurers",
+    "root_marker": "LICENSE.txt",
+    "author": "Kay Lousberg (KayKit)",
+    "license": "CC0-1.0",
+    "homepage": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+    "pack_title": "KayKit Adventurers Character Pack 1.0",
+    "sha256": "00777a7b9811a7c7f8dd3fda4e56604f6a93b33673d64557153f354d677b47af"
+  },
+  {
+    "key": "kaykit_skeletons",
+    "kind": "zip",
+    "url": "https://codeload.github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/zip/15b62b9bad122f72926c10fb14d622c73819fa54",
+    "extract_subdir": "kaykit_skeletons",
+    "root_marker": "LICENSE.txt",
+    "author": "Kay Lousberg (KayKit)",
+    "license": "CC0-1.0",
+    "homepage": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+    "pack_title": "KayKit Character Pack: Skeletons 1.0",
+    "sha256": "2e3e1107009fcb1ff4b2bccfe91c7e823264e267f20124438916f21a2d6b8e6f"
+  },
+  {
+    "key": "kenney_particle",
+    "kind": "zip",
+    "url": "https://codeload.github.com/Calinou/kenney-particle-pack/zip/ab7086639ee73be31abd87feb21bf1402d4e8144",
+    "extract_subdir": "kenney_particle",
+    "root_marker": "addons/kenney_particle_pack/LICENSE.txt",
+    "author": "Kenney Vleugels (kenney.nl)",
+    "license": "CC0-1.0",
+    "homepage": "https://kenney.nl/assets/particle-pack",
+    "mirror_url": "https://github.com/Calinou/kenney-particle-pack",
+    "pack_title": "Kenney Particle Pack 1.1",
+    "sha256": "1705d3ff757481cfc769dd07b960e5be4508371e7bdf194302db335b5bf6135a"
+  },
+  {
+    "key": "fox_glb",
+    "kind": "file",
+    "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/d7a3cc8e51d7c573771ae77a57f16b0662a905c6/2.0/Fox/glTF-Binary/Fox.glb",
+    "dest": "fox/Fox.glb",
+    "author": "PixelMannen（模型 CC0）；@tomkranis（绑定与动画 CC-BY 4.0）；AsoboStudio / scurest（glTF 转换）",
+    "license": "CC0-1.0 + CC-BY-4.0",
+    "homepage": "https://github.com/KhronosGroup/glTF-Sample-Models/tree/main/2.0/Fox",
+    "pack_title": "Khronos glTF Sample Models - Fox",
+    "sha256": "d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7"
+  },
+  {
+    "key": "unity_explosion00_png",
+    "kind": "file",
+    "url": "https://raw.githubusercontent.com/LukeTsengTW/threejs-multiplayer-fps/271dcd660ca9f2ce54697acb74007fed165866fa/client/public/textures/effects/Explosion00-flipbooks/Explosion00_5x5.png",
+    "dest": "flipbooks/Explosion00_5x5.png",
+    "author": "Unity Labs Paris / Thomas Iché（PNG 表镜像自 LukeTsengTW/threejs-multiplayer-fps）",
+    "license": "CC0-1.0",
+    "homepage": "https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks",
+    "mirror_url": "https://github.com/LukeTsengTW/threejs-multiplayer-fps",
+    "pack_title": "Unity Labs Free VFX Flipbooks - Explosion00 (CC0)",
+    "sha256": "657feae30a2d460743d58abcc273f420a7637df123c9f4ed4f740f73f252f283"
+  },
+  {
+    "key": "cinzel_ttf",
+    "kind": "file",
+    "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/cinzel/Cinzel%5Bwght%5D.ttf",
+    "dest": "fonts/Cinzel-Variable.ttf",
+    "author": "The Cinzel Project Authors (NDISCOVER/Cinzel)",
+    "license": "OFL-1.1",
+    "homepage": "https://github.com/google/fonts/tree/main/ofl/cinzel",
+    "pack_title": "Cinzel Variable Font",
+    "sha256": "f4d83d34d1f6c741193e4acf4b3dff9531e5a67b6aa65228d00a7db72a4e0f34"
+  },
+  {
+    "key": "cinzel_ofl",
+    "kind": "file",
+    "url": "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/cinzel/OFL.txt",
+    "dest": "fonts/Cinzel-OFL.txt",
+    "author": "The Cinzel Project Authors",
+    "license": "OFL-1.1",
+    "homepage": "https://github.com/google/fonts/tree/main/ofl/cinzel",
+    "pack_title": "Cinzel OFL-1.1 License Text",
+    "sha256": "f2b3029aba64c378bf0963b62945eee15e564fe4330b934c8f2eb058282b5e83"
+  },
+  {
+    "key": "kenney_nature",
+    "kind": "zip",
+    "url": "https://kenney.nl/download-link/6173736574732f6e61747572652d6b6974",
+    "resolve_api": true,
+    "extract_subdir": "kenney_nature",
+    "root_marker": "License.txt",
+    "author": "Kenney Vleugels (Kenney)",
+    "license": "CC0-1.0",
+    "homepage": "https://kenney.nl/assets/nature-kit",
+    "pack_title": "Kenney Nature Kit 2.1",
+    "sha256": "fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d"
+  },
+  {
+    "key": "drummyfish_grass_34",
+    "kind": "file",
+    "url": "https://opengameart.org/sites/default/files/grass_34.png",
+    "dest": "drummyfish_ground/grass_34.png",
+    "author": "Drummyfish",
+    "license": "CC0-1.0",
+    "homepage": "https://opengameart.org/content/4-hand-painted-ground-textures",
+    "pack_title": "4 hand-painted ground textures (grass_34.png)",
+    "sha256": "8ad5d6826e118af89fd6d262098fef3f6020e25d0db3bac065652571f660e473"
+  },
+  {
+    "key": "drummyfish_dirt_9",
+    "kind": "file",
+    "url": "https://opengameart.org/sites/default/files/dirt_9.png",
+    "dest": "drummyfish_ground/dirt_9.png",
+    "author": "Drummyfish",
+    "license": "CC0-1.0",
+    "homepage": "https://opengameart.org/content/4-hand-painted-ground-textures",
+    "pack_title": "4 hand-painted ground textures (dirt_9.png)",
+    "sha256": "356c83de281a5c51c710f50ea1321757bc60399b9695cd327b614d05e89f6bae"
+  }
+]

@@ -86,13 +86,19 @@ describe("真实数据校验", () => {
     }
   });
 
-  it("六个职业与三种敌人的数据完整", () => {
+  it("六个职业与十五种敌人的数据完整", () => {
     expect(CLASSES).toHaveLength(6);
-    expect(ENEMIES).toHaveLength(3);
+    expect(ENEMIES).toHaveLength(15);
     for (const c of CLASSES) {
       expect(getClass(c.id)).toBe(c);
       expect(c.startSkill.name.length).toBeGreaterThan(0);
-      expect(c.resource.finisherName.length).toBeGreaterThan(0);
+      expect(c.startAwaken.name.length).toBeGreaterThan(0);
+      expect(c.startAwaken.desc.length).toBeGreaterThan(0);
+      if (c.resource.kind === "mana") {
+        expect(c.resource.regen).toBeGreaterThan(0);
+      } else {
+        expect(c.resource.finisherName?.length).toBeGreaterThan(0);
+      }
       expect(c.ultimate.desc.length).toBeGreaterThan(0);
     }
     for (const e of ENEMIES) {
@@ -106,8 +112,8 @@ describe("真实数据校验", () => {
       const s = spawnTuning(t);
       expect(s.batch).toBeGreaterThanOrEqual(2);
       expect(s.batch).toBeLessThanOrEqual(5);
-      expect(s.interval).toBeGreaterThanOrEqual(0.32);
-      expect(s.interval).toBeLessThanOrEqual(1.25);
+      expect(s.interval).toBeGreaterThanOrEqual(0.64);
+      expect(s.interval).toBeLessThanOrEqual(2.5);
     }
     expect(spawnTuning(600).hpMul).toBeGreaterThan(spawnTuning(600).dmgMul);
   });

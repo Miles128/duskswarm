@@ -1,12 +1,15 @@
 /**
- * 流场寻路：以玩家所在格为源做 BFS，得到每格到玩家的距离；
- * 敌人查询自身格周围 8 邻格中距离最小的可走格，朝该格中心移动。
- * 500 只怪共享一张 32×32 的距离表。
+ * 固定窗口加权流场：以玩家所在格为源做桶式最短路（Dial 算法），只覆盖窗口内格子。
+ * 内存与单次计算量只取决于 windowSize，与地图是 128、256 还是无尽模式无关。
+ * 距离单位为整数代价刻度（普通格 4），供 isReachable 与梯度方向查询。
  */
-import { isBlockedKind, tileAt, type GameMap } from "./terrain";
+import { isBlockedKind, tileAt, type GameMap, type TileKind } from "./terrain";
 import type { Vec2 } from "./iso";
 
-const UNVISITED = 0x7fffffff;
+export const FLOW_UNVISITED = 0x7fffffff;
+export const FLOW_WINDOW_SIZE = 80;
+
+const BUCKET_COUNT = 64;
 
 const NEIGHBORS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -19,25 +22,46 @@ const NEIGHBORS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
 ];
 
+/** 进入目标格的整数步进代价（≥ 3 且 ≤ 28，桶环大小 64 必须大于最大单步代价） */
+export function terrainStepCost(kind: TileKind): number {
+  switch (kind) {
+    case "water":
+      return 6;
+    case "swamp":
+      return 8;
+    case "lava":
+      return 28;
+    case "rune":
+    case "path":
+    case "bridge":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
 export class FlowField {
-  readonly w: number;
-  readonly h: number;
+  readonly size: number;
   private readonly dist: Int32Array;
-  private readonly queue: Int32Array;
+  private readonly finalized: Uint8Array;
+  private readonly buckets: number[][];
+  private originTx = 0;
+  private originTy = 0;
   private targetTx = -1;
   private targetTy = -1;
   /** 最近一次 update 计算出的目标世界坐标（用于同格内直线靠近） */
   private targetX = 0;
   private targetY = 0;
 
-  constructor(map: GameMap) {
-    this.w = map.w;
-    this.h = map.h;
-    this.dist = new Int32Array(map.w * map.h).fill(UNVISITED);
-    this.queue = new Int32Array(map.w * map.h);
+  constructor(windowSize: number = FLOW_WINDOW_SIZE) {
+    this.size = Math.max(8, Math.floor(windowSize));
+    const n = this.size * this.size;
+    this.dist = new Int32Array(n).fill(FLOW_UNVISITED);
+    this.finalized = new Uint8Array(n);
+    this.buckets = Array.from({ length: BUCKET_COUNT }, () => []);
   }
 
-  /** 以 (tx, ty) 为源重算；返回 false 表示目标格不可走且保持旧流场 */
+  /** 以 (tx, ty) 为窗口中心重算；返回 false 表示目标格不可走且保持旧流场 */
   update(
     map: GameMap,
     tx: number,
@@ -50,27 +74,48 @@ export class FlowField {
     this.targetTy = ty;
     this.targetX = targetX;
     this.targetY = targetY;
-    this.dist.fill(UNVISITED);
-    let head = 0;
-    let tail = 0;
-    const start = ty * map.w + tx;
+    const half = Math.floor(this.size / 2);
+    this.originTx = tx - half;
+    this.originTy = ty - half;
+    this.dist.fill(FLOW_UNVISITED);
+    this.finalized.fill(0);
+    for (const b of this.buckets) b.length = 0;
+
+    const size = this.size;
+    const start = half * size + half;
     this.dist[start] = 0;
-    this.queue[tail++] = start;
-    while (head < tail) {
-      const cur = this.queue[head++] as number;
-      const cx = cur % map.w;
-      const cy = (cur / map.w) | 0;
-      const nd = (this.dist[cur] as number) + 1;
+    this.buckets[0]?.push(start);
+    let pending = 1;
+    let curDist = 0;
+
+    while (pending > 0) {
+      const bucket = this.buckets[curDist & (BUCKET_COUNT - 1)] as number[];
+      if (bucket.length === 0) {
+        curDist++;
+        continue;
+      }
+      const cur = bucket.pop() as number;
+      pending--;
+      if (this.dist[cur] !== curDist || this.finalized[cur]) continue;
+      this.finalized[cur] = 1;
+
+      const lx = cur % size;
+      const ly = (cur / size) | 0;
       for (let i = 0; i < 4; i++) {
         const [ox, oy] = NEIGHBORS[i] as readonly [number, number];
-        const nx = cx + ox;
-        const ny = cy + oy;
-        if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
-        const ni = ny * map.w + nx;
-        if ((this.dist[ni] as number) !== UNVISITED) continue;
-        if (isBlockedKind(tileAt(map, nx, ny))) continue;
-        this.dist[ni] = nd;
-        this.queue[tail++] = ni;
+        const nlx = lx + ox;
+        const nly = ly + oy;
+        if (nlx < 0 || nly < 0 || nlx >= size || nly >= size) continue;
+        const ni = nly * size + nlx;
+        if (this.finalized[ni]) continue;
+        const kind = tileAt(map, this.originTx + nlx, this.originTy + nly);
+        if (isBlockedKind(kind)) continue;
+        const nd = curDist + terrainStepCost(kind);
+        if (nd < (this.dist[ni] as number)) {
+          this.dist[ni] = nd;
+          this.buckets[nd & (BUCKET_COUNT - 1)]?.push(ni);
+          pending++;
+        }
       }
     }
     return true;
@@ -84,9 +129,17 @@ export class FlowField {
     return this.targetTy;
   }
 
+  /** 查询世界格 (tx, ty) 的代价距离；窗口外或不可达返回 FLOW_UNVISITED */
   distanceAt(tx: number, ty: number): number {
-    if (tx < 0 || ty < 0 || tx >= this.w || ty >= this.h) return UNVISITED;
-    return this.dist[ty * this.w + tx] as number;
+    const lx = Math.floor(tx) - this.originTx;
+    const ly = Math.floor(ty) - this.originTy;
+    if (lx < 0 || ly < 0 || lx >= this.size || ly >= this.size)
+      return FLOW_UNVISITED;
+    return this.dist[ly * this.size + lx] as number;
+  }
+
+  isReachable(tx: number, ty: number): boolean {
+    return this.distanceAt(tx, ty) !== FLOW_UNVISITED;
   }
 
   /** 写入 (x, y) 处敌人应移动的归一化方向；无路可走时返回 false 并由调用方退化处理 */
@@ -105,8 +158,8 @@ export class FlowField {
       // 斜向不允许穿墙角
       if (ox !== 0 && oy !== 0) {
         if (
-          this.distanceAt(cx + ox, cy) === UNVISITED ||
-          this.distanceAt(cx, cy + oy) === UNVISITED
+          this.distanceAt(cx + ox, cy) === FLOW_UNVISITED ||
+          this.distanceAt(cx, cy + oy) === FLOW_UNVISITED
         )
           continue;
       }
@@ -126,7 +179,7 @@ export class FlowField {
         return true;
       }
     }
-    // 同格 / 当前格不可达 / 贴到格中心：直接朝目标坐标靠近
+    // 同格 / 当前格在窗口外或不可达 / 贴到格中心：直接朝目标坐标靠近
     const dx = this.targetX - x;
     const dy = this.targetY - y;
     const len = Math.hypot(dx, dy);

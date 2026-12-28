@@ -1,13 +1,13 @@
 /**
  * 技能粒子特效（基于 Phaser 内置粒子系统，零额外依赖）。
- * - 每种预设（spark / ember / shard / smoke / ice / heal / trail）复用一个 ParticleEmitter
- * - 发射前通过 setParticleTint 改颜色、直接改 ops.angle 的区间端点改方向；已发射的粒子各自保留颜色与速度
- * - 世界坐标经 project 投影到与场景精灵一致的屏幕坐标；粒子统一深度 2500（单位之上、飘字之下）
+ * - 每种预设复用一个 ParticleEmitter，通过 setParticleTint 改颜色
+ * - v2 使用 Kenney Particle Pack（CC0）的白色剪影贴图染色 + 柔和烟雾/刀星/火舌；legacy 沿用旧程序化贴图
  */
+
 import Phaser from "phaser";
 
 export type ParticlePreset =
-  "spark" | "ember" | "shard" | "smoke" | "ice" | "heal" | "trail";
+  "spark" | "ember" | "shard" | "smoke" | "ice" | "heal" | "trail" | "flame";
 
 export interface ParticleProjector {
   (x: number, y: number, z?: number): { x: number; y: number };
@@ -29,8 +29,10 @@ interface PresetConfig {
   rotate?: { min: number; max: number };
 }
 
-const PRESETS: Record<ParticlePreset, PresetConfig> = {
-  // 快速飞溅的亮火星
+const NORMAL_BLEND = Phaser.BlendModes.NORMAL;
+const ADD_BLEND = Phaser.BlendModes.ADD;
+
+const PRESETS_LEGACY: Record<ParticlePreset, PresetConfig> = {
   spark: {
     texture: "fx-particle",
     speedMin: 80,
@@ -42,10 +44,9 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 0.95,
     alphaEnd: 0,
     gravityY: 140,
-    blend: Phaser.BlendModes.ADD,
+    blend: ADD_BLEND,
     maxParticles: 160,
   },
-  // 缓慢上升的光点 / 余烬
   ember: {
     texture: "fx-particle",
     speedMin: 16,
@@ -57,10 +58,9 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 0.85,
     alphaEnd: 0,
     gravityY: -60,
-    blend: Phaser.BlendModes.ADD,
+    blend: ADD_BLEND,
     maxParticles: 110,
   },
-  // 带旋转的碎片 / 火花块
   shard: {
     texture: "fx-shard",
     speedMin: 90,
@@ -72,11 +72,10 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 1,
     alphaEnd: 0,
     gravityY: 420,
-    blend: Phaser.BlendModes.NORMAL,
+    blend: NORMAL_BLEND,
     maxParticles: 90,
     rotate: { min: 140, max: 420 },
   },
-  // 尘土 / 旋风 / 冲刺残烟
   smoke: {
     texture: "fx-particle",
     speedMin: 22,
@@ -88,10 +87,9 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 0.42,
     alphaEnd: 0,
     gravityY: -12,
-    blend: Phaser.BlendModes.NORMAL,
+    blend: NORMAL_BLEND,
     maxParticles: 60,
   },
-  // 冰晶碎片（下落较慢）
   ice: {
     texture: "fx-shard",
     speedMin: 30,
@@ -103,11 +101,10 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 0.95,
     alphaEnd: 0,
     gravityY: 70,
-    blend: Phaser.BlendModes.ADD,
+    blend: ADD_BLEND,
     maxParticles: 110,
     rotate: { min: 30, max: 130 },
   },
-  // 治疗 / 圣光上升粒子
   heal: {
     texture: "fx-particle",
     speedMin: 14,
@@ -119,10 +116,9 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 0.9,
     alphaEnd: 0,
     gravityY: -95,
-    blend: Phaser.BlendModes.ADD,
+    blend: ADD_BLEND,
     maxParticles: 80,
   },
-  // 弹道拖尾（短命小光点）
   trail: {
     texture: "fx-particle",
     speedMin: 3,
@@ -134,8 +130,141 @@ const PRESETS: Record<ParticlePreset, PresetConfig> = {
     alphaStart: 0.8,
     alphaEnd: 0,
     gravityY: 0,
-    blend: Phaser.BlendModes.ADD,
+    blend: ADD_BLEND,
     maxParticles: 160,
+  },
+  flame: {
+    texture: "fx-particle",
+    speedMin: 20,
+    speedMax: 60,
+    lifeMin: 220,
+    lifeMax: 400,
+    scaleStart: 0.6,
+    scaleEnd: 0,
+    alphaStart: 0.9,
+    alphaEnd: 0,
+    gravityY: -40,
+    blend: ADD_BLEND,
+    maxParticles: 80,
+  },
+};
+
+const PRESETS_V2: Record<ParticlePreset, PresetConfig> = {
+  spark: {
+    texture: "fx-vfx-spark",
+    speedMin: 90,
+    speedMax: 260,
+    lifeMin: 180,
+    lifeMax: 340,
+    scaleStart: 0.16,
+    scaleEnd: 0.02,
+    alphaStart: 0.95,
+    alphaEnd: 0,
+    gravityY: 140,
+    blend: ADD_BLEND,
+    maxParticles: 160,
+  },
+  ember: {
+    texture: "fx-vfx-glow",
+    speedMin: 16,
+    speedMax: 70,
+    lifeMin: 420,
+    lifeMax: 820,
+    scaleStart: 0.14,
+    scaleEnd: 0.01,
+    alphaStart: 0.85,
+    alphaEnd: 0,
+    gravityY: -60,
+    blend: ADD_BLEND,
+    maxParticles: 110,
+  },
+  shard: {
+    texture: "fx-vfx-shard",
+    speedMin: 90,
+    speedMax: 270,
+    lifeMin: 260,
+    lifeMax: 480,
+    scaleStart: 0.15,
+    scaleEnd: 0.03,
+    alphaStart: 1,
+    alphaEnd: 0,
+    gravityY: 380,
+    blend: ADD_BLEND,
+    maxParticles: 90,
+    rotate: { min: 140, max: 420 },
+  },
+  smoke: {
+    texture: "fx-vfx-smoke",
+    speedMin: 20,
+    speedMax: 75,
+    lifeMin: 420,
+    lifeMax: 760,
+    scaleStart: 0.28,
+    scaleEnd: 0.68,
+    alphaStart: 0.36,
+    alphaEnd: 0,
+    gravityY: -14,
+    blend: NORMAL_BLEND,
+    maxParticles: 64,
+    rotate: { min: -40, max: 40 },
+  },
+  ice: {
+    texture: "fx-vfx-shard",
+    speedMin: 30,
+    speedMax: 120,
+    lifeMin: 520,
+    lifeMax: 900,
+    scaleStart: 0.16,
+    scaleEnd: 0.03,
+    alphaStart: 0.95,
+    alphaEnd: 0,
+    gravityY: 70,
+    blend: ADD_BLEND,
+    maxParticles: 110,
+    rotate: { min: 30, max: 130 },
+  },
+  heal: {
+    texture: "fx-vfx-star",
+    speedMin: 14,
+    speedMax: 46,
+    lifeMin: 520,
+    lifeMax: 900,
+    scaleStart: 0.22,
+    scaleEnd: 0.03,
+    alphaStart: 0.92,
+    alphaEnd: 0,
+    gravityY: -95,
+    blend: ADD_BLEND,
+    maxParticles: 80,
+  },
+  trail: {
+    texture: "fx-vfx-glow",
+    speedMin: 3,
+    speedMax: 18,
+    lifeMin: 150,
+    lifeMax: 280,
+    scaleStart: 0.11,
+    scaleEnd: 0,
+    alphaStart: 0.8,
+    alphaEnd: 0,
+    gravityY: 0,
+    blend: ADD_BLEND,
+    maxParticles: 160,
+  },
+  flame: {
+    texture: "fx-vfx-flame",
+    speedMin: 25,
+    speedMax: 85,
+    lifeMin: 220,
+    lifeMax: 420,
+    scaleStart: 0.3,
+    scaleEnd: 0.05,
+    alphaStart: 0.9,
+    alphaEnd: 0,
+    gravityY: -40,
+    blend: ADD_BLEND,
+    maxParticles: 110,
+    rotate: { min: -25, max: 25 },
   },
 };
 
@@ -153,18 +282,25 @@ export class ParticleFx {
     ParticlePreset,
     Phaser.GameObjects.Particles.ParticleEmitter
   >();
+  private readonly presets: Record<ParticlePreset, PresetConfig>;
 
   constructor(
-    private readonly scene: Phaser.Scene,
+    scene: Phaser.Scene,
     private readonly project: ParticleProjector,
-  ) {}
+    useV2Textures = true,
+  ) {
+    this.scene = scene;
+    this.presets = useV2Textures ? PRESETS_V2 : PRESETS_LEGACY;
+  }
+
+  private readonly scene: Phaser.Scene;
 
   private get(
     preset: ParticlePreset,
   ): Phaser.GameObjects.Particles.ParticleEmitter {
     let emitter = this.emitters.get(preset);
     if (!emitter) {
-      const cfg = PRESETS[preset];
+      const cfg = this.presets[preset];
       emitter = this.scene.add.particles(0, 0, cfg.texture, {
         emitting: false,
         quantity: 1,
@@ -198,7 +334,6 @@ export class ParticleFx {
     const emitter = this.get(preset);
     emitter.setParticleTint(color);
     // angle 以 { min, max } 初始化（EmitterOp 随机区间方法）：直接改端点。
-    // setEmitterAngle 只更新 current，对 { min, max } 区间无效。
     const angleOp = emitter.ops.angle;
     if (opts.angle !== undefined) {
       const spread = opts.spread ?? 45;

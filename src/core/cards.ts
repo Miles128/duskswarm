@@ -1,12 +1,43 @@
 /**
- * 升级三选一卡池（纯逻辑）。
+ * 升级四选一卡池（纯逻辑）。
  */
+import { BALANCE } from "./balance";
+import cardsJson from "../data/cards.json";
 import type { RunState } from "./run";
 import { heal, recalcMaxHp } from "./run";
 import type { Rng } from "./rng";
-import { learnSkill, learnableSkillsOf, skillCardId } from "./skills";
+import {
+  getLearnableSkill,
+  learnSkill,
+  learnableSkillCandidates,
+  skillCardId,
+} from "./skills";
+import {
+  MASTERY_DPS_GROWTH,
+  MASTERY_MAX_LEVEL,
+  awakenDescForKind,
+  masteryLevel,
+  masterySkillCardId,
+  masteryStartCardId,
+} from "./mastery";
 
 export type CardRarity = "common" | "rare" | "heal" | "skill";
+/** 卡牌类别决定角标文案；rarity 只负责颜色与稀有度边框，两者不再混用 */
+export type CardCategory =
+  "attribute" | "skill" | "mastery" | "awaken" | "heal" | "mechanic";
+
+const CARD_CATEGORY_LABEL: Record<CardCategory, string> = {
+  attribute: "属性",
+  skill: "新技能",
+  mastery: "精研",
+  awaken: "觉醒",
+  heal: "恢复",
+  mechanic: "特效",
+};
+
+export function cardCategoryLabel(category: CardCategory): string {
+  return CARD_CATEGORY_LABEL[category] ?? "属性";
+}
 
 export interface CardDef {
   id: string;
@@ -15,198 +46,456 @@ export interface CardDef {
   weight: number;
   maxStacks: number;
   rarity: CardRarity;
+  category: CardCategory;
+  /** 是否进入默认升级卡池；false 为保留的旧卡实现，不参与默认抽取 */
+  inDefaultPool: boolean;
   apply(run: RunState): void;
 }
 
-export const CARDS: readonly CardDef[] = [
-  {
-    id: "blade",
-    name: "锋刃",
-    desc: "所有伤害 +12%",
-    weight: 10,
-    maxStacks: 6,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.damageMul += 0.12;
-    },
-  },
-  {
-    id: "haste",
-    name: "急速",
-    desc: "攻击速度 +10%",
-    weight: 10,
-    maxStacks: 6,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.attackSpeedMul += 0.1;
-    },
-  },
-  {
-    id: "focus",
-    name: "技能精进",
-    desc: "初始技能伤害 +20%，范围 +8%",
-    weight: 10,
-    maxStacks: 6,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.skillDmgMul += 0.2;
-      run.modifiers.areaMul += 0.08;
-    },
-  },
-  {
-    id: "vitality",
-    name: "体质",
-    desc: "最大生命 +15%，立刻回复 10% 生命",
-    weight: 9,
-    maxStacks: 6,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.maxHpMul += 0.15;
-      recalcMaxHp(run);
-      heal(run, run.maxHp * 0.1);
-    },
-  },
-  {
-    id: "swift",
-    name: "疾行",
-    desc: "移动速度 +8%",
-    weight: 8,
-    maxStacks: 5,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.moveSpeedMul += 0.08;
-    },
-  },
-  {
-    id: "precise",
-    name: "精准",
-    desc: "暴击率 +6%",
-    weight: 8,
-    maxStacks: 5,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.critChance += 0.06;
-    },
-  },
-  {
-    id: "lethal",
-    name: "致命",
-    desc: "暴击伤害 +25%",
-    weight: 8,
-    maxStacks: 5,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.critDmgMul += 0.25;
-    },
-  },
-  {
-    id: "expanse",
-    name: "扩张",
-    desc: "技能范围 +10%",
-    weight: 8,
-    maxStacks: 5,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.areaMul += 0.1;
-    },
-  },
-  {
-    id: "magnet",
-    name: "磁力",
-    desc: "拾取范围 +30%",
-    weight: 7,
-    maxStacks: 4,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.pickupMul += 0.3;
-    },
-  },
-  {
-    id: "scholar",
-    name: "学识",
-    desc: "经验获取 +15%",
-    weight: 7,
-    maxStacks: 4,
-    rarity: "rare",
-    apply: (run) => {
-      run.modifiers.xpMul += 0.15;
-    },
-  },
-  {
-    id: "wind",
-    name: "疾风",
-    desc: "冲刺、大招与新技能冷却 -12%",
-    weight: 6,
-    maxStacks: 4,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.cooldownMul *= 0.88;
-    },
-  },
-  {
-    id: "regen",
-    name: "再生",
-    desc: "每秒回复 0.5 生命",
-    weight: 6,
-    maxStacks: 4,
-    rarity: "common",
-    apply: (run) => {
-      run.modifiers.regen += 0.5;
-    },
-  },
-  {
-    id: "heal",
-    name: "疗伤",
-    desc: "立刻回复 35% 生命",
-    weight: 5,
-    maxStacks: 99,
-    rarity: "heal",
-    apply: (run) => {
-      heal(run, run.maxHp * 0.35);
-    },
-  },
+/** 整体升级卡牌每层等效 DPS 目标增幅（约 +8%） */
+export const CARD_EQ_DPS_TARGET = BALANCE.cards.cardEqDpsTarget;
+/** 血量升级卡牌每层最大生命增幅（+10%） */
+export const CARD_HP_GROWTH = BALANCE.cards.cardHpGrowth;
+/** 体质卡额外立即回复最大生命比例 */
+export const CARD_VITALITY_HEAL_PCT = BALANCE.cards.cardVitalityHealPct;
+
+/** 宝箱专属属性卡 id（不是圣遗物，不进升级四选一池，每张最多叠加 10 层） */
+export const CHEST_CARD_IDS = [
+  "chest-hp",
+  "chest-speed",
+  "chest-attack-speed",
+  "chest-damage",
+  "chest-regen",
+] as const;
+export type ChestCardId = (typeof CHEST_CARD_IDS)[number];
+export const CHEST_CARD_MAX_STACKS = BALANCE.cards.chestCardMaxStacks;
+
+interface RawCardData {
+  id: string;
+  name: string;
+  desc: string;
+  weight: number;
+  maxStacks: number;
+  rarity: CardRarity;
+  category: CardCategory;
+  inDefaultPool: boolean;
+  params: Record<string, number>;
+}
+
+const CARD_RARITIES: readonly CardRarity[] = [
+  "common",
+  "rare",
+  "heal",
+  "skill",
 ];
+const CARD_CATEGORIES: readonly CardCategory[] = [
+  "attribute",
+  "skill",
+  "mastery",
+  "awaken",
+  "heal",
+  "mechanic",
+];
+const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
+  "blade",
+  "haste",
+  "focus",
+  "precise",
+  "vitality",
+  "heal",
+  "chest-hp",
+  "chest-speed",
+  "chest-attack-speed",
+  "chest-damage",
+  "chest-regen",
+  "lethal",
+  "expanse",
+  "swift",
+  "magnet",
+  "scholar",
+  "wind",
+  "regen",
+  "corpse-blast",
+  "ricochet",
+  "chain-lightning",
+]);
+
+const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
+  blade: ["bonus"],
+  haste: ["bonus"],
+  focus: ["bonus"],
+  precise: ["critChance", "critDmgMul"],
+  vitality: ["maxHpGrowth", "healPct"],
+  heal: ["healPct"],
+  "chest-hp": ["maxHpAdd"],
+  "chest-speed": ["speedBonus"],
+  "chest-attack-speed": ["speedBonus"],
+  "chest-damage": ["damageMul"],
+  "chest-regen": ["regen"],
+  lethal: ["critDmgAdd"],
+  expanse: ["areaAdd"],
+  swift: ["speedAdd"],
+  magnet: ["pickupAdd"],
+  scholar: ["xpAdd"],
+  wind: ["cooldownMul"],
+  regen: ["regen"],
+  "corpse-blast": ["cap", "add"],
+  ricochet: ["bounces"],
+  "chain-lightning": ["cap", "add"],
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function parseCardsJson(raw: unknown): RawCardData[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("cards.json 必须是非空数组");
+  }
+  const seen = new Set<string>();
+  const out: RawCardData[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.id !== "string") {
+      throw new Error("卡牌定义必须是带 id 的对象");
+    }
+    const id = item.id;
+    if (!KNOWN_CARD_IDS.has(id) || seen.has(id)) {
+      throw new Error(`未知或重复的静态卡牌 id：${id}`);
+    }
+    seen.add(id);
+    const { name, desc, weight, maxStacks, rarity, category, inDefaultPool } =
+      item;
+    if (
+      typeof name !== "string" ||
+      !name ||
+      typeof desc !== "string" ||
+      !desc ||
+      typeof weight !== "number" ||
+      !Number.isFinite(weight) ||
+      weight <= 0 ||
+      typeof maxStacks !== "number" ||
+      !Number.isInteger(maxStacks) ||
+      maxStacks <= 0 ||
+      typeof rarity !== "string" ||
+      !CARD_RARITIES.includes(rarity as CardRarity) ||
+      typeof category !== "string" ||
+      !CARD_CATEGORIES.includes(category as CardCategory) ||
+      typeof inDefaultPool !== "boolean"
+    ) {
+      throw new Error(`卡牌 ${id} 基础字段非法`);
+    }
+    const rawParams = item.params;
+    if (!isRecord(rawParams)) {
+      throw new Error(`卡牌 ${id} 缺少 params 数值表`);
+    }
+    const params: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawParams)) {
+      if (typeof v !== "number" || !Number.isFinite(v)) {
+        throw new Error(`卡牌 ${id} 参数 ${k} 非法`);
+      }
+      params[k] = v;
+    }
+    for (const key of REQUIRED_CARD_PARAMS[id] ?? []) {
+      if (!(key in params)) {
+        throw new Error(`卡牌 ${id} 缺少必填参数 ${key}`);
+      }
+    }
+    out.push({
+      id,
+      name,
+      desc,
+      weight,
+      maxStacks,
+      rarity: rarity as CardRarity,
+      category: category as CardCategory,
+      inDefaultPool,
+      params,
+    });
+  }
+  return out;
+}
+
+function applyCardEffect(
+  run: RunState,
+  id: string,
+  p: Record<string, number>,
+): void {
+  switch (id) {
+    case "blade":
+      run.modifiers.damageMul *= 1 + p.bonus!;
+      break;
+    case "haste":
+      run.modifiers.attackSpeedMul *= 1 + p.bonus!;
+      run.modifiers.cooldownMul /= 1 + p.bonus!;
+      break;
+    case "focus":
+      run.modifiers.damageMul *= 1 + p.bonus!;
+      run.modifiers.attackSpeedMul *= 1 + p.bonus!;
+      run.modifiers.cooldownMul /= 1 + p.bonus!;
+      break;
+    case "precise":
+      run.modifiers.critChance += p.critChance!;
+      run.modifiers.critDmgMul += p.critDmgMul!;
+      break;
+    case "vitality":
+      run.modifiers.maxHpMul *= 1 + p.maxHpGrowth!;
+      recalcMaxHp(run);
+      heal(run, run.maxHp * p.healPct!);
+      break;
+    case "heal":
+      heal(run, run.maxHp * p.healPct!);
+      break;
+    case "chest-hp":
+      run.modifiers.maxHpMul += p.maxHpAdd!;
+      recalcMaxHp(run);
+      break;
+    case "chest-speed":
+      run.modifiers.moveSpeedMul *= 1 + p.speedBonus!;
+      break;
+    case "chest-attack-speed":
+      run.modifiers.attackSpeedMul *= 1 + p.speedBonus!;
+      break;
+    case "chest-damage":
+      run.modifiers.damageMul *= p.damageMul!;
+      break;
+    case "chest-regen":
+    case "regen":
+      run.modifiers.regen += p.regen!;
+      break;
+    case "lethal":
+      run.modifiers.critDmgMul += p.critDmgAdd!;
+      break;
+    case "expanse":
+      run.modifiers.areaMul += p.areaAdd!;
+      break;
+    case "swift":
+      run.modifiers.moveSpeedMul += p.speedAdd!;
+      break;
+    case "magnet":
+      run.modifiers.pickupMul += p.pickupAdd!;
+      break;
+    case "scholar":
+      run.modifiers.xpMul += p.xpAdd!;
+      break;
+    case "wind":
+      run.modifiers.cooldownMul *= p.cooldownMul!;
+      break;
+    case "corpse-blast":
+      run.modifiers.corpseExplosionChance = Math.min(
+        p.cap!,
+        run.modifiers.corpseExplosionChance + p.add!,
+      );
+      break;
+    case "ricochet":
+      run.modifiers.bounceCount += p.bounces!;
+      break;
+    case "chain-lightning":
+      run.modifiers.chainLightningChance = Math.min(
+        p.cap!,
+        run.modifiers.chainLightningChance + p.add!,
+      );
+      break;
+    default:
+      throw new Error(`卡牌缺少效果实现：${id}`);
+  }
+}
+
+const CARD_DATA = parseCardsJson(cardsJson);
+
+export const CARDS: readonly CardDef[] = CARD_DATA.map((c) => ({
+  id: c.id,
+  name: c.name,
+  desc: c.desc,
+  weight: c.weight,
+  maxStacks: c.maxStacks,
+  rarity: c.rarity,
+  category: c.category,
+  inDefaultPool: c.inDefaultPool,
+  apply: (run) => applyCardEffect(run, c.id, c.params),
+}));
+
+for (const c of CARDS) {
+  if (c.id.startsWith("chest-") && c.maxStacks !== CHEST_CARD_MAX_STACKS) {
+    throw new Error(`宝箱属性卡 ${c.id} 层数上限应为 ${CHEST_CARD_MAX_STACKS}`);
+  }
+}
 
 const BY_ID = new Map<string, CardDef>(CARDS.map((c) => [c.id, c]));
 
-/** 当前职业尚未学习的可学习技能卡（每学会一个就从池中移除） */
+/** 按 id 查找静态卡牌定义（含宝箱属性卡与旧版保留卡）；动态技能/精研卡不在其中 */
+export function getCardDef(id: string): CardDef | null {
+  return BY_ID.get(id) ?? null;
+}
+
+/** 是否为宝箱专属属性卡 id */
+export function isChestCardId(id: string): id is ChestCardId {
+  return (CHEST_CARD_IDS as readonly string[]).includes(id);
+}
+
+/** 可继续叠加的宝箱属性卡（未满 10 层） */
+export function chestCardCandidates(run: RunState): CardDef[] {
+  const out: CardDef[] = [];
+  for (const id of CHEST_CARD_IDS) {
+    const def = BY_ID.get(id);
+    if (!def) continue;
+    if ((run.cardStacks[id] ?? 0) < def.maxStacks) out.push(def);
+  }
+  return out;
+}
+
+/** 前 N 次选卡保底出现至少 1 张新技能卡 */
+export const EARLY_SKILL_GUARANTEE_PICKS =
+  BALANCE.cards.earlySkillGuaranteePicks;
+
+/** 当前可学习的新技能卡（默认候选全部为本职业专属：单伤权重 18 / 片伤权重 12；学会或槽满后移出） */
 export function skillCardsFor(run: RunState): CardDef[] {
-  return learnableSkillsOf(run.classDef.id)
-    .filter((s) => !run.learnedSkills.includes(s.id))
-    .map((s) => ({
-      id: skillCardId(s.id),
-      name: s.name,
-      desc: s.desc,
-      weight: 11,
-      maxStacks: 1,
-      rarity: "skill" as const,
-      apply: (r: RunState) => learnSkill(r, s.id),
-    }));
+  return learnableSkillCandidates(run).map((s) => ({
+    id: skillCardId(s.id),
+    name: s.name,
+    desc: s.desc,
+    weight:
+      s.role === "burst"
+        ? BALANCE.cards.skillBurstWeight
+        : BALANCE.cards.skillAoeWeight,
+    maxStacks: 1,
+    rarity: "skill" as const,
+    category: "skill",
+    inDefaultPool: true,
+    apply: (r: RunState) => learnSkill(r, s.id),
+  }));
+}
+
+function masteryDesc(nextLevel: number, awakenText: string): string {
+  const pctDmg = Math.round((MASTERY_DPS_GROWTH - 1) * 100);
+  if (nextLevel >= MASTERY_MAX_LEVEL) {
+    return `基础伤害成长 +${pctDmg}%，觉醒新形态并重新平衡单轮伤害：${awakenText}`;
+  }
+  return `该技能伤害与效果 +${pctDmg}%（精研 ${nextLevel}/${MASTERY_MAX_LEVEL}）`;
+}
+
+/**
+ * 技能精研 / 觉醒卡：
+ * - 初始技能始终有一张（最多 3 层）
+ * - 每个已学习的可学习技能各有一张（最多 3 层）
+ */
+export function masteryCardsFor(run: RunState): CardDef[] {
+  const cards: CardDef[] = [];
+  const def = run.classDef;
+
+  const startId = masteryStartCardId(def.id);
+  const startLvl = masteryLevel(run, startId);
+  if (startLvl < MASTERY_MAX_LEVEL) {
+    const next = startLvl + 1;
+    const awakened = next >= MASTERY_MAX_LEVEL;
+    cards.push({
+      id: startId,
+      name: awakened
+        ? `觉醒·${def.startSkill.name}`
+        : `${def.startSkill.name}·精研`,
+      desc: masteryDesc(
+        next,
+        `${def.startAwaken.name} — ${def.startAwaken.desc}`,
+      ),
+      weight: BALANCE.cards.masteryStartWeight,
+      maxStacks: MASTERY_MAX_LEVEL,
+      rarity: awakened ? "rare" : "skill",
+      category: awakened ? "awaken" : "mastery",
+      inDefaultPool: true,
+      apply: () => {},
+    });
+  }
+
+  for (const skillId of run.learnedSkills) {
+    const skill = getLearnableSkill(skillId);
+    if (!skill) continue;
+    const cardId = masterySkillCardId(skillId);
+    const lvl = masteryLevel(run, cardId);
+    if (lvl >= MASTERY_MAX_LEVEL) continue;
+    const next = lvl + 1;
+    const awakened = next >= MASTERY_MAX_LEVEL;
+    cards.push({
+      id: cardId,
+      name: awakened
+        ? `觉醒·${skill.awaken?.name ?? skill.name}`
+        : `${skill.name}·精研`,
+      desc: masteryDesc(
+        next,
+        skill.awaken
+          ? `${skill.awaken.name} — ${skill.awaken.desc}`
+          : awakenDescForKind(skill.kind),
+      ),
+      weight: BALANCE.cards.masterySkillWeight,
+      maxStacks: MASTERY_MAX_LEVEL,
+      rarity: awakened ? "rare" : "skill",
+      category: awakened ? "awaken" : "mastery",
+      inDefaultPool: true,
+      apply: () => {},
+    });
+  }
+  return cards;
 }
 
 export function eligibleCards(run: RunState): CardDef[] {
   return [
-    ...CARDS.filter((c) => (run.cardStacks[c.id] ?? 0) < c.maxStacks),
+    ...CARDS.filter(
+      (c) =>
+        c.inDefaultPool &&
+        (run.cardStacks[c.id] ?? 0) < c.maxStacks &&
+        (c.id !== "heal" ||
+          run.hp < run.maxHp * BALANCE.cards.healEligibleHpThreshold),
+    ),
     ...skillCardsFor(run),
+    ...masteryCardsFor(run),
   ];
 }
 
-/** 按权重不放回抽取 count 张卡 */
-export function rollCards(run: RunState, rng: Rng, count = 3): CardDef[] {
+function drawWeightedIndex(pool: readonly CardDef[], rng: Rng): number {
+  let total = 0;
+  for (const c of pool) total += c.weight;
+  let r = rng.next() * total;
+  for (let i = 0; i < pool.length; i++) {
+    r -= (pool[i] as CardDef).weight;
+    if (r < 0) return i;
+  }
+  return pool.length - 1;
+}
+
+/** 按权重不放回抽取 count 张卡；首次选卡保底本职业单伤新技能，前 2 次保底新技能 */
+export function rollCards(run: RunState, rng: Rng, count = 4): CardDef[] {
   const pool = eligibleCards(run);
   const picked: CardDef[] = [];
-  while (picked.length < count && pool.length > 0) {
-    let total = 0;
-    for (const c of pool) total += c.weight;
-    let r = rng.next() * total;
-    let idx = pool.length - 1;
-    for (let i = 0; i < pool.length; i++) {
-      r -= (pool[i] as CardDef).weight;
-      if (r < 0) {
-        idx = i;
-        break;
-      }
+  if (count > 0 && run.cardPicks === 0) {
+    const burstIndices = pool
+      .map((c, i) =>
+        c.category === "skill" &&
+        getLearnableSkill(c.id.slice(6))?.role === "burst"
+          ? i
+          : -1,
+      )
+      .filter((i) => i >= 0);
+    if (burstIndices.length > 0) {
+      const chosenSlot = rng.int(0, burstIndices.length - 1);
+      const idx = burstIndices[chosenSlot] ?? 0;
+      picked.push(pool[idx] as CardDef);
+      pool.splice(idx, 1);
     }
+  }
+  if (
+    count > 0 &&
+    run.cardPicks < EARLY_SKILL_GUARANTEE_PICKS &&
+    !picked.some((c) => c.category === "skill") &&
+    pool.some((c) => c.category === "skill")
+  ) {
+    const skillIndices = pool
+      .map((c, i) => (c.category === "skill" ? i : -1))
+      .filter((i) => i >= 0);
+    const chosenSlot = rng.int(0, skillIndices.length - 1);
+    const idx = skillIndices[chosenSlot] ?? 0;
+    picked.push(pool[idx] as CardDef);
+    pool.splice(idx, 1);
+  }
+  while (picked.length < count && pool.length > 0) {
+    const idx = drawWeightedIndex(pool, rng);
     picked.push(pool[idx] as CardDef);
     pool.splice(idx, 1);
   }
@@ -216,8 +505,23 @@ export function rollCards(run: RunState, rng: Rng, count = 3): CardDef[] {
 /** 选取一张卡并应用；非法 / 已满层时抛错 */
 export function pickCard(run: RunState, cardId: string): CardDef {
   const def =
-    BY_ID.get(cardId) ?? skillCardsFor(run).find((c) => c.id === cardId);
+    BY_ID.get(cardId) ??
+    skillCardsFor(run).find((c) => c.id === cardId) ??
+    masteryCardsFor(run).find((c) => c.id === cardId);
   if (!def) throw new Error(`未知卡牌：${cardId}`);
+  const stacks = run.cardStacks[cardId] ?? 0;
+  if (stacks >= def.maxStacks) throw new Error(`卡牌已达上限：${cardId}`);
+  def.apply(run);
+  run.cardStacks[cardId] = stacks + 1;
+  if (!isChestCardId(cardId)) run.cardPicks += 1;
+  return def;
+}
+
+/** 选取宝箱属性卡：只累加该卡层数，不占用升级选卡次数 */
+export function pickChestCard(run: RunState, cardId: string): CardDef {
+  if (!isChestCardId(cardId)) throw new Error(`不是宝箱属性卡：${cardId}`);
+  const def = BY_ID.get(cardId);
+  if (!def) throw new Error(`未知宝箱属性卡：${cardId}`);
   const stacks = run.cardStacks[cardId] ?? 0;
   if (stacks >= def.maxStacks) throw new Error(`卡牌已达上限：${cardId}`);
   def.apply(run);

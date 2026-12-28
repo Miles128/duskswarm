@@ -2,3 +2,9 @@ node_modules
 dist
 .DS_Store
 *.log
+
+# 离线美术原始包缓存（不入库，由 tools/art/fetch_assets.py 拉取）
+assets_src/
+
+# Python 工具缓存
+__pycache__/
