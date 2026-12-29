@@ -4,8 +4,11 @@ import {
   HEAL_ORB_ELITE_DROP_CHANCE,
   HEAL_ORB_HEAL_PCT,
   HEAL_ORB_LARGE_DROP_CHANCE,
+  HEAL_ORB_LEVEL_DECAY_MUL,
+  HEAL_ORB_SMALL_DROP_CHANCE,
   MAGNET_ORB_VALUE,
   acquireSpecialOrbSlot,
+  healOrbDropChanceAtLevel,
   magnetizeAllCoins,
   rollHealOrbDrops,
   shouldAttractCoin,
@@ -35,7 +38,7 @@ describe("掉落磁吸规则", () => {
 });
 
 describe("治疗宝珠掉落规则", () => {
-  it("巨型精英掉 2 颗、宝箱斥候掉 1 颗，且不消耗随机数", () => {
+  it("巨型精英掉 1 颗、宝箱斥候掉 1 颗，且不消耗随机数", () => {
     let calls = 0;
     const next = () => {
       calls += 1;
@@ -46,7 +49,7 @@ describe("治疗宝珠掉落规则", () => {
         { large: true, elite: true, treasure: true, miniBoss: true },
         next,
       ),
-    ).toBe(2);
+    ).toBe(1);
     expect(
       rollHealOrbDrops(
         { large: false, elite: false, treasure: true, miniBoss: false },
@@ -56,25 +59,24 @@ describe("治疗宝珠掉落规则", () => {
     expect(calls).toBe(0);
   });
 
-  it("普通小体型非精英怪不掉宝珠且不消耗随机数", () => {
-    let calls = 0;
-    const drops = rollHealOrbDrops(
-      { large: false, elite: false, treasure: false, miniBoss: false },
-      () => {
-        calls += 1;
-        return 0;
-      },
-    );
-    expect(drops).toBe(0);
-    expect(calls).toBe(0);
-  });
-
-  it("精英与大型怪各按概率掉落且只消费 1 次随机数", () => {
+  it("普通小怪、精英与大型怪各按概率掉落且只消费 1 次随机数", () => {
     let calls = 0;
     const counting = (value: number) => () => {
       calls += 1;
       return value;
     };
+    expect(
+      rollHealOrbDrops(
+        { large: false, elite: false, treasure: false, miniBoss: false },
+        counting(HEAL_ORB_SMALL_DROP_CHANCE - 0.0001),
+      ),
+    ).toBe(1);
+    expect(
+      rollHealOrbDrops(
+        { large: false, elite: false, treasure: false, miniBoss: false },
+        counting(HEAL_ORB_SMALL_DROP_CHANCE),
+      ),
+    ).toBe(0);
     expect(
       rollHealOrbDrops(
         { large: false, elite: true, treasure: false, miniBoss: false },
@@ -99,9 +101,106 @@ describe("治疗宝珠掉落规则", () => {
         counting(HEAL_ORB_LARGE_DROP_CHANCE),
       ),
     ).toBe(0);
-    expect(calls).toBe(4);
+    expect(calls).toBe(6);
     expect(HEAL_ORB_HEAL_PCT).toBeGreaterThan(0);
     expect(HEAL_ORB_HEAL_PCT).toBeLessThanOrEqual(0.3);
+  });
+
+  it("治疗宝珠掉率每升 1 级乘 90%", () => {
+    expect(HEAL_ORB_SMALL_DROP_CHANCE).toBeCloseTo(0.004);
+    expect(HEAL_ORB_LARGE_DROP_CHANCE).toBeCloseTo(0.05);
+    expect(HEAL_ORB_ELITE_DROP_CHANCE).toBeCloseTo(0.3);
+    expect(HEAL_ORB_LEVEL_DECAY_MUL).toBeCloseTo(0.9);
+    expect(healOrbDropChanceAtLevel(HEAL_ORB_ELITE_DROP_CHANCE, 1)).toBeCloseTo(
+      HEAL_ORB_ELITE_DROP_CHANCE,
+    );
+    expect(healOrbDropChanceAtLevel(HEAL_ORB_ELITE_DROP_CHANCE, 0)).toBeCloseTo(
+      HEAL_ORB_ELITE_DROP_CHANCE,
+    );
+    const lv11 = healOrbDropChanceAtLevel(HEAL_ORB_ELITE_DROP_CHANCE, 11);
+    expect(lv11).toBeCloseTo(
+      HEAL_ORB_ELITE_DROP_CHANCE * Math.pow(HEAL_ORB_LEVEL_DECAY_MUL, 10),
+    );
+    expect(
+      healOrbDropChanceAtLevel(HEAL_ORB_ELITE_DROP_CHANCE, 21),
+    ).toBeLessThan(lv11);
+    expect(
+      healOrbDropChanceAtLevel(HEAL_ORB_LARGE_DROP_CHANCE, 21),
+    ).toBeLessThan(healOrbDropChanceAtLevel(HEAL_ORB_LARGE_DROP_CHANCE, 11));
+    expect(
+      healOrbDropChanceAtLevel(HEAL_ORB_SMALL_DROP_CHANCE, 11),
+    ).toBeCloseTo(
+      HEAL_ORB_SMALL_DROP_CHANCE * Math.pow(HEAL_ORB_LEVEL_DECAY_MUL, 10),
+    );
+  });
+
+  it("高等级时按衰减后概率判定，固定掉落不受等级影响", () => {
+    const base = { treasure: false, miniBoss: false };
+    // Lv.11 精英概率 = 0.3 * 0.9^10
+    const eliteAt11 = healOrbDropChanceAtLevel(HEAL_ORB_ELITE_DROP_CHANCE, 11);
+    expect(
+      rollHealOrbDrops(
+        { ...base, large: false, elite: true, level: 11 },
+        () => eliteAt11 - 0.001,
+      ),
+    ).toBe(1);
+    expect(
+      rollHealOrbDrops(
+        { ...base, large: false, elite: true, level: 11 },
+        () => eliteAt11,
+      ),
+    ).toBe(0);
+    // 同随机数在 1 级可掉、11 级不掉（0.2 介于衰减前后阈值之间）
+    expect(
+      rollHealOrbDrops(
+        { ...base, large: false, elite: true, level: 1 },
+        () => 0.2,
+      ),
+    ).toBe(1);
+    expect(
+      rollHealOrbDrops(
+        { ...base, large: false, elite: true, level: 11 },
+        () => 0.2,
+      ),
+    ).toBe(0);
+    const largeAt11 = healOrbDropChanceAtLevel(HEAL_ORB_LARGE_DROP_CHANCE, 11);
+    expect(
+      rollHealOrbDrops(
+        { ...base, large: true, elite: false, level: 1 },
+        () => 0.04,
+      ),
+    ).toBe(1);
+    expect(
+      rollHealOrbDrops(
+        { ...base, large: true, elite: false, level: 11 },
+        () => largeAt11 + 0.001,
+      ),
+    ).toBe(0);
+    // 巨型精英与宝箱斥候为固定掉落，满级不衰减且不消耗随机数
+    let calls = 0;
+    const counting = () => {
+      calls += 1;
+      return 0.99;
+    };
+    expect(
+      rollHealOrbDrops(
+        { large: true, elite: true, treasure: true, miniBoss: true, level: 99 },
+        counting,
+      ),
+    ).toBe(1);
+    expect(
+      rollHealOrbDrops(
+        {
+          large: false,
+          elite: false,
+          treasure: true,
+          miniBoss: false,
+          level: 99,
+        },
+        counting,
+      ),
+    ).toBe(1);
+    expect(calls).toBe(0);
   });
 
   it("特殊宝珠槽位优先用空槽，满池只回收普通金币、不顶掉其它宝珠", () => {
@@ -137,10 +236,12 @@ import {
   CHEST_ELITE_DROP_CHANCE,
   FRENZY_ORB_DURATION,
   MAGNET_ORB_DROP_CHANCE,
+  MAGNET_ORB_LEVEL_DECAY_MUL,
   STORM_ORB_RADIUS,
   frenzyAttackSpeedMul,
   frenzyCooldownRecoveryMul,
   frenzyMoveMul,
+  magnetOrbDropChanceAtLevel,
   rollBonusOrbDrop,
   rollChestDrop,
   rollMagnetOrbDrop,
@@ -220,10 +321,32 @@ describe("新特殊宝珠与宝箱掉落规则", () => {
     ).toBeNull();
   });
 
-  it("磁吸宝珠掉率砍为原有 100% 的 10%，边界判定正确", () => {
+  it("磁吸宝珠掉率砍为原有 100% 的 10%，每升 1 级乘 90% 且无保底", () => {
     expect(MAGNET_ORB_DROP_CHANCE).toBeCloseTo(0.1);
     expect(rollMagnetOrbDrop(() => 0.099)).toBe(true);
     expect(rollMagnetOrbDrop(() => 0.1)).toBe(false);
+    expect(MAGNET_ORB_LEVEL_DECAY_MUL).toBeCloseTo(0.9);
+    expect(magnetOrbDropChanceAtLevel(MAGNET_ORB_DROP_CHANCE, 1)).toBeCloseTo(
+      MAGNET_ORB_DROP_CHANCE,
+    );
+    expect(magnetOrbDropChanceAtLevel(MAGNET_ORB_DROP_CHANCE, 0)).toBeCloseTo(
+      MAGNET_ORB_DROP_CHANCE,
+    );
+    const lv11 = magnetOrbDropChanceAtLevel(MAGNET_ORB_DROP_CHANCE, 11);
+    expect(lv11).toBeCloseTo(
+      MAGNET_ORB_DROP_CHANCE * Math.pow(MAGNET_ORB_LEVEL_DECAY_MUL, 10),
+    );
+    expect(lv11).toBeLessThan(MAGNET_ORB_DROP_CHANCE);
+    expect(magnetOrbDropChanceAtLevel(MAGNET_ORB_DROP_CHANCE, 21)).toBeLessThan(
+      lv11,
+    );
+    expect(magnetOrbDropChanceAtLevel(MAGNET_ORB_DROP_CHANCE, 999)).toBeCloseTo(
+      MAGNET_ORB_DROP_CHANCE * Math.pow(MAGNET_ORB_LEVEL_DECAY_MUL, 998),
+      12,
+    );
+    // 同随机数 1 级可掉、11 级不掉（阈值介于衰减前后之间）
+    expect(rollMagnetOrbDrop(() => 0.08, 1)).toBe(true);
+    expect(rollMagnetOrbDrop(() => 0.08, 11)).toBe(false);
   });
 
   it("特殊宝珠槽位不会把狂热/雷暴宝珠当普通金币回收", () => {

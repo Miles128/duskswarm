@@ -91,6 +91,10 @@ export interface SkillDef {
   manaCost?: number;
   /** 施放消耗的能量（仅潜行者能量使用；如刀扇 50 能量） */
   energyCost?: number;
+  /** 施放消耗的怒气（仅怒气职业使用） */
+  rageCost?: number;
+  /** 施放成功固定获得的怒气（仅怒气职业使用；如冲锋 10 怒气） */
+  rageGain?: number;
   /** 施放成功积攒的连击点 */
   comboGain?: number;
   /** 是否消耗全部连击点强化本次伤害 */
@@ -240,6 +244,8 @@ export const CLASSES: readonly ClassDef[] = (
   }
   if ((c.startSkill.manaCost ?? 0) !== 0)
     throw new Error(`职业 ${c.id}: 初始技能为自动连续攻击，不应消耗法力`);
+  if ((c.startSkill.rageCost ?? 0) !== 0)
+    throw new Error(`职业 ${c.id}: 初始技能为自动连续攻击，不应消耗怒气`);
   return true;
 });
 

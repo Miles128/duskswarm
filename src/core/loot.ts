@@ -12,42 +12,74 @@ export const COIN_AUTO_MAGNET_AGE = BALANCE.loot.coinAutoMagnetAge;
 export const MAGNET_ORB_VALUE = BALANCE.loot.magnetOrbValue;
 /** 磁吸宝珠掉落概率（原各来源 100% 必掉，砍到现有概率的 10%） */
 export const MAGNET_ORB_DROP_CHANCE = BALANCE.loot.magnetOrbDropChance;
+/** 每升一级，磁吸宝珠掉率变为上一级倍率的比例（每级 ×0.9，等级 1 为满额） */
+export const MAGNET_ORB_LEVEL_DECAY_MUL = BALANCE.loot.magnetOrbLevelDecayMul;
+/** 按角色等级计算磁吸宝珠实际掉落概率：每级乘 DECAY_MUL（无保底） */
+export function magnetOrbDropChanceAtLevel(
+  baseChance: number,
+  level: number,
+): number {
+  const lv = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+  return baseChance * Math.pow(MAGNET_ORB_LEVEL_DECAY_MUL, lv - 1);
+}
 
-/** 判定一次磁吸宝珠掉落（消费 1 次随机数） */
-export function rollMagnetOrbDrop(nextRandom: () => number): boolean {
-  return nextRandom() < MAGNET_ORB_DROP_CHANCE;
+/** 判定一次磁吸宝珠掉落（消费 1 次随机数；缺省等级按 1 级计算） */
+export function rollMagnetOrbDrop(
+  nextRandom: () => number,
+  level = 1,
+): boolean {
+  return (
+    nextRandom() < magnetOrbDropChanceAtLevel(MAGNET_ORB_DROP_CHANCE, level)
+  );
 }
 
 /** 治疗宝珠拾取回复的最大生命比例 */
 export const HEAL_ORB_HEAL_PCT = BALANCE.loot.healOrbHealPct;
+/** 普通小怪击杀掉落治疗宝珠概率 */
+export const HEAL_ORB_SMALL_DROP_CHANCE = BALANCE.loot.healOrbSmallDropChance;
 /** 大型普通怪（蛮兵 / 冲锋怪）击杀掉落治疗宝珠概率 */
 export const HEAL_ORB_LARGE_DROP_CHANCE = BALANCE.loot.healOrbLargeDropChance;
 /** 精英击杀额外掉落治疗宝珠概率 */
 export const HEAL_ORB_ELITE_DROP_CHANCE = BALANCE.loot.healOrbEliteDropChance;
+/** 每升一级，治疗宝珠掉率变为上一级倍率的比例（每级 ×0.9） */
+export const HEAL_ORB_LEVEL_DECAY_MUL = BALANCE.loot.healOrbLevelDecayMul;
+
+/** 按角色等级计算治疗宝珠实际掉落概率：每级乘 DECAY_MUL（等级 1 为满额） */
+export function healOrbDropChanceAtLevel(
+  baseChance: number,
+  level: number,
+): number {
+  const lv = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+  return baseChance * Math.pow(HEAL_ORB_LEVEL_DECAY_MUL, lv - 1);
+}
 
 export interface HealOrbDropContext {
   large: boolean;
   elite: boolean;
   treasure: boolean;
   miniBoss: boolean;
+  /** 角色当前等级（缺省按 1 级计算） */
+  level?: number;
 }
 
 /**
  * 结算一次击杀掉落的治疗宝珠数量：
- * - 巨型精英固定掉 2 颗、宝箱斥候固定掉 1 颗（均不消耗随机数）
- * - 精英按 35% 概率掉 1 颗、非精英大型怪按 8% 概率掉 1 颗（各消耗 1 次随机数）
- * - 其余普通小怪不掉、不消耗随机数
+ * - 巨型精英固定掉 1 颗、宝箱斥候固定掉 1 颗（不受等级衰减、不消耗随机数）
+ * - 精英 30%、大型怪 5%、普通小怪 0.4% 基础概率掉 1 颗，实际概率每升 1 级 ×0.9
+ *   （各消耗 1 次随机数）
  */
 export function rollHealOrbDrops(
   ctx: HealOrbDropContext,
   nextRandom: () => number,
 ): number {
-  if (ctx.miniBoss) return 2;
+  if (ctx.miniBoss) return 1;
   if (ctx.treasure) return 1;
-  if (!ctx.elite && !ctx.large) return 0;
-  const chance = ctx.elite
+  const baseChance = ctx.elite
     ? HEAL_ORB_ELITE_DROP_CHANCE
-    : HEAL_ORB_LARGE_DROP_CHANCE;
+    : ctx.large
+      ? HEAL_ORB_LARGE_DROP_CHANCE
+      : HEAL_ORB_SMALL_DROP_CHANCE;
+  const chance = healOrbDropChanceAtLevel(baseChance, ctx.level ?? 1);
   return nextRandom() < chance ? 1 : 0;
 }
 

@@ -336,15 +336,7 @@ describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移�
     }
   });
 
-  it("尸爆/弹射/连锁闪电已回归默认卡池，其余旧功能卡保留数据但移出默认卡池", () => {
-    for (const id of ["corpse-blast", "ricochet", "chain-lightning"]) {
-      const def = CARDS.find((c) => c.id === id);
-      expect(def).toBeDefined();
-      expect(def!.inDefaultPool).toBe(true);
-      expect(eligibleCards(createRun("warrior")).some((c) => c.id === id)).toBe(
-        true,
-      );
-    }
+  it("尸爆/弹射/连锁闪电等旧功能卡保留数据但移出默认卡池", () => {
     const excludedIds = [
       "magnet",
       "swift",
@@ -353,6 +345,9 @@ describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移�
       "wind",
       "expanse",
       "lethal",
+      "corpse-blast",
+      "ricochet",
+      "chain-lightning",
     ];
     for (const id of excludedIds) {
       const def = CARDS.find((c) => c.id === id);
@@ -373,6 +368,12 @@ describe("整体升级卡牌：约 +8% 等效 DPS，生命 +10%，机制卡移�
     const legacyRun = createRun("warrior");
     pickCard(legacyRun, "magnet");
     expect(legacyRun.modifiers.pickupMul).toBeCloseTo(1.3);
+    pickCard(legacyRun, "corpse-blast");
+    expect(legacyRun.modifiers.corpseExplosionChance).toBeCloseTo(0.25);
+    pickCard(legacyRun, "ricochet");
+    expect(legacyRun.modifiers.bounceCount).toBe(1);
+    pickCard(legacyRun, "chain-lightning");
+    expect(legacyRun.modifiers.chainLightningChance).toBeCloseTo(0.22);
   });
 
   it("疗伤卡仅在非满血时进入卡池", () => {

@@ -47,7 +47,7 @@ describe("刷怪节奏", () => {
       spawnTuning(180).hpMul * 1.5,
     );
     expect(spawnTuning(300).dmgMul).toBeCloseTo(1.9);
-    expect(spawnTuning(600).hpMul).toBeCloseTo(16.6);
+    expect(spawnTuning(600).hpMul).toBeCloseTo(18.4);
   });
 
   it("40 秒前不会出现重型怪，之后权重上升", () => {

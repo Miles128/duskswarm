@@ -12,6 +12,13 @@ import {
   type Vec2,
 } from "../core/iso";
 import {
+  JOYSTICK_DEADZONE_PX,
+  JOYSTICK_MAX_RADIUS_PX,
+  cameraZoomForViewport,
+  writeJoystickInput,
+  type JoystickInput,
+} from "../core/viewport";
+import {
   RUNE_SPEED_MUL,
   blocksProjectile,
   clampMapX,
@@ -95,13 +102,16 @@ import {
 import { getEnemy, type EnemyDef, type EnemyKindId } from "../core/enemies";
 import {
   RELIC_DEFS,
+  applyHourglassCooldown,
   chestRewardFor,
   grantRelic,
   greedPickupMul,
   hasRelic,
   magnetCoreDamage,
   ownedRelicList,
+  relicCritHealAmount,
   relicDamageMul,
+  relicHourglassOnDashHit,
   relicOnCoinPicked,
   relicOnKill,
   relicOnPlayerDamaged,
@@ -294,6 +304,8 @@ import {
   parseRunSeedParam,
   payEnergy,
   payMana,
+  payRage,
+  rageFromDamageTaken,
   randomRunSeed,
   refreshRuneSpeedBuff,
   moveSpeedOf,
@@ -305,6 +317,8 @@ import {
   skillBaseDamage,
   skillEnergyCostOf,
   skillManaCostOf,
+  skillRageCostOf,
+  skillRageGainOf,
   spendReroll,
   startSkillCooldownOf,
   tickCombatBuffs,
@@ -316,6 +330,36 @@ import {
   updateCombo,
   type RunState,
 } from "../core/run";
+import {
+  afterTalentDamageRoll,
+  applySurgeOfLight,
+  armLoneWolf,
+  armNightstalker,
+  beginTalentDamageRoll,
+  bloodCrazeHealAmount,
+  consumeClearcasting,
+  consumeLockAndLoad,
+  consumeLoneWolf,
+  consumeSniperTraining,
+  consumeVengeanceShock,
+  lockAndLoadReady,
+  refreshLockAndLoad,
+  refreshSpiritTap,
+  sealOfCommandProc,
+  secondWindHealAmount,
+  spiritTapManaGain,
+  stackFlurry,
+  stackVengeance,
+  surgeOfLightProc,
+  tryArdentDefender,
+  tryProcClearcasting,
+  tryReckoningProc,
+  trySecondWind,
+  tryShatterCooldown,
+  trySpiritOfRedemption,
+  updateStandStill,
+  vengeanceReady,
+} from "../core/talents";
 import {
   HEAL_ORB_HEAL_PCT,
   MAGNET_ORB_VALUE,
@@ -864,6 +908,8 @@ interface BulletEntity {
   aoeRadius: number;
   color: number;
   critBonus: number;
+  /** 狙击训练等：本弹体命中必定暴击 */
+  forceCrit: boolean;
   gainFocus: boolean;
   trailTimer: number;
   slowPct: number;
@@ -1120,6 +1166,8 @@ export class GameScene extends Phaser.Scene {
   private facing: Vec2 = { x: 0.7, y: 0.7 };
   private dashDir: Vec2 = { x: 0.7, y: 0.7 };
   private dashTimer = 0;
+  /** 本次冲刺是否已触发过追猎沙漏命中判定 */
+  private dashHourglassHit = false;
   private spawnTimer = 0;
   private terrainTimer = 0;
   private flowTimer = 0;
@@ -1132,6 +1180,15 @@ export class GameScene extends Phaser.Scene {
   private stickId: number | null = null;
   private readonly stickOrigin: Vec2 = { x: 0, y: 0 };
   private readonly stickVec: Vec2 = { x: 0, y: 0 };
+  private readonly stickInput: JoystickInput = {
+    x: 0,
+    y: 0,
+    knobX: 0,
+    knobY: 0,
+    active: false,
+  };
+  /** 画布 backing store 与 CSS 像素的比值（高分屏清晰度缩放） */
+  private viewDpr = 1;
 
   private enemies: EnemyEntity[] = [];
   private bullets: BulletEntity[] = [];
@@ -1396,6 +1453,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerup", this.onPointerUp, this);
     this.input.on("pointerupoutside", this.onPointerUp, this);
     this.input.on("gameout", this.resetStick, this);
+    window.addEventListener("blur", () => this.resetStick());
 
     const spawnScreen = toScreen(this.map.spawn.x, this.map.spawn.y);
     this.cameras.main.centerOn(spawnScreen.x, spawnScreen.y);
@@ -1408,10 +1466,12 @@ export class GameScene extends Phaser.Scene {
   /* ------------------------------------------------------------------ */
 
   private updateZoom(): void {
-    const w = this.scale.width || window.innerWidth;
-    const h = this.scale.height || window.innerHeight;
-    const zoom = clamp(Math.min(w / 1150, h / 700), 0.58, 1.08);
-    this.cameras.main.setZoom(zoom);
+    const cssW = this.scale.displaySize.width || window.innerWidth;
+    const cssH = this.scale.displaySize.height || window.innerHeight;
+    const backingW = this.scale.width || cssW;
+    const dpr = cssW > 0 ? backingW / cssW : 1;
+    this.viewDpr = dpr > 0 ? dpr : 1;
+    this.cameras.main.setZoom(cameraZoomForViewport(cssW, cssH, this.viewDpr));
   }
 
   private buildPools(): void {
@@ -1481,6 +1541,7 @@ export class GameScene extends Phaser.Scene {
         aoeRadius: 0,
         color: 0xffffff,
         critBonus: 0,
+        forceCrit: false,
         gainFocus: false,
         trailTimer: 0,
         slowPct: 0,
@@ -1791,6 +1852,7 @@ export class GameScene extends Phaser.Scene {
     this.facing = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     this.dashDir = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     this.dashTimer = 0;
+    this.dashHourglassHit = false;
     this.spawnTimer = 0; // 首次立即刷怪
     this.terrainTimer = 0;
     this.hudTimer = 0;
@@ -2180,34 +2242,40 @@ export class GameScene extends Phaser.Scene {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     if (this.mode !== "playing" || this.stickId !== null) return;
+    const cssX = pointer.x / this.viewDpr;
+    const cssY = pointer.y / this.viewDpr;
     this.stickId = pointer.id;
-    this.stickOrigin.x = pointer.x;
-    this.stickOrigin.y = pointer.y;
+    this.stickOrigin.x = cssX;
+    this.stickOrigin.y = cssY;
     this.stickVec.x = 0;
     this.stickVec.y = 0;
-    this.ui.showJoystick(pointer.x, pointer.y, 0, 0);
+    this.ui.showJoystick(cssX, cssY, 0, 0);
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
     if (this.stickId !== pointer.id) return;
-    const max = 46;
-    const dx = pointer.x - this.stickOrigin.x;
-    const dy = pointer.y - this.stickOrigin.y;
-    const len = Math.hypot(dx, dy);
-    const k = len > max ? max / len : 1;
-    const mx = dx * k;
-    const my = dy * k;
-    this.stickVec.x = mx / max;
-    this.stickVec.y = my / max;
-    this.ui.showJoystick(this.stickOrigin.x, this.stickOrigin.y, mx, my);
+    const dx = pointer.x / this.viewDpr - this.stickOrigin.x;
+    const dy = pointer.y / this.viewDpr - this.stickOrigin.y;
+    writeJoystickInput(
+      dx,
+      dy,
+      JOYSTICK_MAX_RADIUS_PX,
+      JOYSTICK_DEADZONE_PX,
+      this.stickInput,
+    );
+    this.stickVec.x = this.stickInput.x;
+    this.stickVec.y = this.stickInput.y;
+    this.ui.showJoystick(
+      this.stickOrigin.x,
+      this.stickOrigin.y,
+      this.stickInput.knobX,
+      this.stickInput.knobY,
+    );
   }
 
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
     if (this.stickId !== pointer.id) return;
-    this.stickId = null;
-    this.stickVec.x = 0;
-    this.stickVec.y = 0;
-    this.ui.hideJoystick();
+    this.resetStick();
   }
 
   private resetStick(): void {
@@ -2245,6 +2313,7 @@ export class GameScene extends Phaser.Scene {
     this.dashDir = { x: dx / len, y: dy / len };
     this.facing = { ...this.dashDir };
     this.dashTimer = DASH_TIME;
+    this.dashHourglassHit = false;
     run.dashCooldown = DASH_COOLDOWN * run.modifiers.cooldownMul;
     run.invuln = Math.max(run.invuln, DASH_INVULN_DURATION);
     armPerfectDodge(run);
@@ -2262,6 +2331,36 @@ export class GameScene extends Phaser.Scene {
       0.3,
     );
     this.syncHud();
+  }
+
+  /** 追猎沙漏：冲刺期间碰到敌人计数，每第 3 次命中随机缩短一个冷却中已学技能的冷却 */
+  private tryHourglassDashHit(run: RunState): boolean {
+    const p = this.player;
+    let touched = false;
+    for (const e of this.enemies) {
+      if (!e.active) continue;
+      if (Math.hypot(e.x - p.x, e.y - p.y) >= e.radius + p.radius) continue;
+      touched = true;
+      break;
+    }
+    if (!touched) return false;
+    const seconds = relicHourglassOnDashHit(run);
+    if (seconds > 0) {
+      const skillId = applyHourglassCooldown(run, seconds, () =>
+        run.rng.next(),
+      );
+      if (skillId) {
+        this.spawnFloatLabel(
+          p.x,
+          p.y - 0.7,
+          `追猎沙漏 -${seconds} 秒`,
+          "#9be8ff",
+        );
+        this.spawnRing(p.x, p.y, 0x9be8ff, 1.6, 0.28, 0.7);
+        this.pf.burst("spark", 0x9be8ff, p.x, p.y, 8, { z: 0.35 });
+      }
+    }
+    return true;
   }
 
   private tryUlt(): void {
@@ -2936,7 +3035,8 @@ export class GameScene extends Phaser.Scene {
     const run = this.run;
     if (!run) return;
     const added = grantRerolls(run, CACHE_REROLL_REWARD);
-    if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+    if (rollMagnetOrbDrop(() => run.rng.next(), run.level))
+      this.dropMagnetOrb(x, y);
     this.dropHealOrb(x, y);
     for (let i = 0; i < CACHE_COIN_COUNT; i++) {
       const ang = (i / CACHE_COIN_COUNT) * Math.PI * 2;
@@ -3013,6 +3113,13 @@ export class GameScene extends Phaser.Scene {
         this.dashDir.x * step,
         this.dashDir.y * step,
       );
+      if (
+        !this.dashHourglassHit &&
+        hasRelic(run, "hunter-hourglass") &&
+        this.tryHourglassDashHit(run)
+      ) {
+        this.dashHourglassHit = true;
+      }
       moving = true;
       moveX = this.dashDir.x;
       moveY = this.dashDir.y;
@@ -3051,9 +3158,21 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.updatePlayerAnim(dt, moving);
+    updateStandStill(run, moving, dt);
 
     const regen = run.modifiers.regen + ultRegenPerSec(run);
     if (regen > 0) heal(run, regen * dt);
+    const bloodCrazeHeal = bloodCrazeHealAmount(run, dt);
+    if (bloodCrazeHeal > 0) heal(run, bloodCrazeHeal);
+    const secondWindHeal = secondWindHealAmount(run, dt);
+    if (secondWindHeal > 0) heal(run, secondWindHeal);
+    const spiritTapMana = spiritTapManaGain(run, dt);
+    if (spiritTapMana > 0) {
+      run.resource = Math.min(
+        run.classDef.resource.max,
+        run.resource + spiritTapMana,
+      );
+    }
     const boon = this.playerTerrainBoon();
     if (boon.regenPctPerSec > 0) {
       heal(run, run.maxHp * boon.regenPctPerSec * dt);
@@ -3724,7 +3843,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnRing(x, y, 0x8ce0d0, 2.2, 0.4, 0.85);
     this.spawnBurst(x, y, 0x8ce0d0, 0.35, 1.8, 0.28, 0.8);
     this.pf.burst("spark", 0x8ce0d0, x, y, 14, { z: 0.35 });
-    const reward = rollSupplyReward(run.rng);
+    const reward = rollSupplyReward(run.rng, run.level);
     let rerollGained = 0;
     if (reward.reroll) rerollGained = grantRerolls(run, 1);
     const count = Math.max(1, reward.coinCount);
@@ -3993,6 +4112,8 @@ export class GameScene extends Phaser.Scene {
     if (run.startSkillCooldown > 0) return false;
     const cost = skillManaCostOf(run, run.classDef.startSkill);
     if (!canPayMana(run, cost)) return false;
+    const paladinCanShock =
+      run.classDef.id === "paladin" && vengeanceReady(run);
     const prevTag = this.damageTag;
     this.damageTag = "start";
     let ok = false;
@@ -4005,6 +4126,28 @@ export class GameScene extends Phaser.Scene {
     payMana(run, cost);
     run.startSkillCooldown = startSkillCooldownOf(run);
     if (run.stealthTimer > 0) run.stealthTimer = 0;
+    if (this.mode === "playing" && run.classDef.id === "paladin") {
+      if (paladinCanShock && consumeVengeanceShock(run)) {
+        this.triggerPaladinNova(
+          run.modifiers.vengeanceShockRadius,
+          run.modifiers.vengeanceShockDamagePct,
+          "talent-paladin-vengeance",
+          0xffc857,
+        );
+      }
+      if (
+        this.mode === "playing" &&
+        run.modifiers.sealOfCommandChance > 0 &&
+        sealOfCommandProc(run, run.rng.next())
+      ) {
+        this.triggerPaladinNova(
+          run.modifiers.sealOfCommandRadius,
+          run.modifiers.sealOfCommandDamagePct,
+          "talent-paladin-seal-of-command",
+          0xffe9a8,
+        );
+      }
+    }
     this.syncHud();
     return true;
   }
@@ -4015,12 +4158,25 @@ export class GameScene extends Phaser.Scene {
     const def = getLearnableSkill(skillId);
     if (!def) return false;
     if ((run.skillCooldowns[skillId] ?? 0) > 0) return false;
-    const cost = skillManaCostOf(run, def);
+    const freeByClearcasting = run.clearcastingReady;
+    const freeByLockAndLoad = lockAndLoadReady(run);
+    const cost =
+      freeByClearcasting || freeByLockAndLoad ? 0 : skillManaCostOf(run, def);
     if (!canPayMana(run, cost)) return false;
     const energyCost = skillEnergyCostOf(run, def);
     if (!canPayEnergy(run, energyCost)) return false;
+    const rageCost = skillRageCostOf(run, def);
+    if (rageCost > 0 && !payRage(run, rageCost)) return false;
     const comboPoints = def.comboConsume ? Math.floor(run.resource) : 0;
-    if (def.comboConsume && comboPoints <= 0) return false;
+    if (def.comboConsume && comboPoints <= 0) {
+      if (rageCost > 0) {
+        run.resource = Math.min(
+          run.classDef.resource.max,
+          run.resource + rageCost,
+        );
+      }
+      return false;
+    }
     const prevTag = this.damageTag;
     this.damageTag = skillId;
     let castOk = false;
@@ -4029,9 +4185,19 @@ export class GameScene extends Phaser.Scene {
     } finally {
       this.damageTag = prevTag;
     }
-    if (!castOk) return false;
+    if (!castOk) {
+      if (rageCost > 0) {
+        run.resource = Math.min(
+          run.classDef.resource.max,
+          run.resource + rageCost,
+        );
+      }
+      return false;
+    }
     payMana(run, cost);
     payEnergy(run, energyCost);
+    const rageGain = skillRageGainOf(run, def);
+    if (rageGain > 0) this.gainClassResource(rageGain);
     if (def.comboConsume) {
       run.resource = 0;
       run.lastFinisherTime = run.time;
@@ -4056,7 +4222,59 @@ export class GameScene extends Phaser.Scene {
       run.evasionBonus = Math.max(run.evasionBonus, def.evasionBonus);
     }
     if (def.nextCrit) run.guaranteedCrit = true;
-    run.skillCooldowns[skillId] = skillCooldownTotal(run, def);
+    if (freeByClearcasting) {
+      const cut = consumeClearcasting(run);
+      run.skillCooldowns[skillId] = Math.max(
+        0,
+        skillCooldownTotal(run, def) - Math.max(0, cut),
+      );
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.35,
+        "清晰预兆!",
+        "#8ec5ff",
+      );
+      this.pf.burst("spark", 0x8ec5ff, this.player.x, this.player.y, 8, {
+        z: 0.35,
+      });
+    } else if (freeByLockAndLoad) {
+      consumeLockAndLoad(run);
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.35,
+        "荷枪实弹!",
+        "#ffd58a",
+      );
+      this.pf.burst("spark", 0xffd58a, this.player.x, this.player.y, 8, {
+        z: 0.35,
+      });
+    } else {
+      run.skillCooldowns[skillId] = skillCooldownTotal(run, def);
+    }
+    if (
+      !freeByClearcasting &&
+      run.modifiers.clearcastingChance > 0 &&
+      tryProcClearcasting(run, run.rng.next())
+    ) {
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.35,
+        "清晰预兆!",
+        "#8ec5ff",
+      );
+      this.pf.burst("spark", 0x8ec5ff, this.player.x, this.player.y, 6, {
+        z: 0.35,
+      });
+    }
+    if (skillId === "vanish" && run.modifiers.nightstalkerComboBonus > 0) {
+      armNightstalker(run);
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.35,
+        "夜行者!",
+        "#c084fc",
+      );
+    }
     if (relicSkillCastProc(run)) this.triggerStormRing();
     if (def.decoyDuration && def.kind !== "dash") {
       run.decoyX = this.player.x;
@@ -4425,7 +4643,7 @@ export class GameScene extends Phaser.Scene {
           shielded,
         );
         if (run.classDef.id === "warrior" && hits > 0) {
-          this.gainClassResource(6 * Math.min(hits, 3));
+          this.gainClassResource(3 * Math.min(hits, 3));
         }
         this.cameras.main.shake(65, 0.004);
         return true;
@@ -4504,7 +4722,7 @@ export class GameScene extends Phaser.Scene {
           shielded,
         );
         if (run.classDef.id === "warrior" && hits > 0) {
-          this.gainClassResource(6 * Math.min(hits, 3));
+          this.gainClassResource(3 * Math.min(hits, 3));
         }
         if (spec.ringBullets > 0) {
           for (let i = 0; i < spec.ringBullets; i++) {
@@ -4645,8 +4863,8 @@ export class GameScene extends Phaser.Scene {
               );
             },
           );
-          if (run.classDef.id === "warrior" && dashHits > 0) {
-            this.gainClassResource(6 * Math.min(dashHits, 3));
+          if (run.classDef.id === "warrior" && dashHits > 0 && !def.rageGain) {
+            this.gainClassResource(3 * Math.min(dashHits, 3));
           }
           this.spawnRing(p.x, p.y, col, radius, 0.28, 0.8);
           this.spawnBurst(p.x, p.y, col, 0.4, radius, 0.2, 0.75);
@@ -5173,7 +5391,7 @@ export class GameScene extends Phaser.Scene {
     this.audio.sfx.skill(sfxKind);
     this.triggerPlayerAttackAnim(target.x, target.y, 0.36);
     if (run.classDef.id === "warrior" && hits > 0) {
-      this.gainClassResource(6 * Math.min(hits, 3));
+      this.gainClassResource(3 * Math.min(hits, 3));
     }
     const renderStyle: BeamRenderStyle = cross
       ? "slash"
@@ -5752,13 +5970,21 @@ export class GameScene extends Phaser.Scene {
     const run = this.run;
     if (!run) return { amount: base, crit: false };
     const force = forceCrit || (consumeGuarantee && consumeGuaranteedCrit(run));
-    return rollDamage(
-      base * relicDamageMul(run),
+    const talent = beginTalentDamageRoll(run, critBonus, consumeGuarantee);
+    const result = rollDamage(
+      base * relicDamageMul(run) * talent.bonusMul,
       run.modifiers,
       run.rng,
-      critBonus,
-      force,
+      talent.critBonus,
+      force || talent.forceCrit,
     );
+    afterTalentDamageRoll(
+      run,
+      result.crit,
+      talent.hotStreakConsumed,
+      consumeGuarantee,
+    );
+    return result;
   }
 
   private updateSpawning(dt: number): void {
@@ -5950,6 +6176,7 @@ export class GameScene extends Phaser.Scene {
     const p = this.player;
     const tx = target.x;
     const ty = target.y;
+    const targetActivationId = target.activationId;
     const fx = tx - p.x;
     const fy = ty - p.y;
     const flen = Math.hypot(fx, fy) || 1;
@@ -6035,7 +6262,42 @@ export class GameScene extends Phaser.Scene {
       spread: 60,
     });
     if (hits > 0 && def.id === "warrior") {
-      this.gainClassResource(10 * Math.min(hits, 3));
+      this.gainClassResource(5 * Math.min(hits, 3));
+      if (
+        run.modifiers.titanGripRadius > 0 &&
+        run.modifiers.titanGripDamagePct > 0 &&
+        run.modifiers.titanGripMaxTargets > 0
+      ) {
+        const exclude = this.chainExclude;
+        exclude.length = 0;
+        exclude.push(targetActivationId);
+        const maxTargets = Math.floor(run.modifiers.titanGripMaxTargets);
+        const splashRadius =
+          run.modifiers.titanGripRadius * run.modifiers.areaMul;
+        for (let i = 0; i < maxTargets; i++) {
+          const extra = findNearestUnvisitedTarget(
+            tx,
+            ty,
+            splashRadius,
+            this.enemies,
+            exclude,
+            (en) => en.activationId,
+          );
+          if (!extra) break;
+          exclude.push(extra.activationId);
+          const ex = extra.x;
+          const ey = extra.y;
+          const extraRoll = this.rollPlayerDamage(
+            dmgBase * run.modifiers.titanGripDamagePct,
+            critBonus,
+          );
+          this.damageEnemy(extra, extraRoll.amount, extraRoll.crit, true, {
+            sourceTag: "talent-titans-grip",
+          });
+          this.spawnBurst(ex, ey, col, 0.3, 0.95, 0.16, 0.55);
+          this.pf.burst("spark", col, ex, ey, 5, { z: 0.35 });
+        }
+      }
     }
     if (!awakened) return;
     if (def.id === "paladin") {
@@ -6109,6 +6371,13 @@ export class GameScene extends Phaser.Scene {
     this.pf.burst("spark", col, tx, ty, 6, { z: 0.35 });
     this.pf.burst("shard", col, tx, ty, 2, { z: 0.3 });
     this.gainClassResource(1);
+    if (
+      run.classDef.id === "rogue" &&
+      roll.crit &&
+      run.modifiers.sealFateComboBonus > 0
+    ) {
+      this.gainClassResource(run.modifiers.sealFateComboBonus);
+    }
     if (awakened) {
       // 觉醒·双影：追击另一名敌人（按原目标激活序号排除，防分裂槽位复用误排除新怪）
       const exclude = this.chainExclude;
@@ -6222,6 +6491,11 @@ export class GameScene extends Phaser.Scene {
       const swiftCol = 0x8ff5cf;
       const swiftVisual: BulletVisual =
         skill.visual === "swift-arrow" ? skill.visual : "arrow";
+      const sniper = consumeSniperTraining(run);
+      const loneWolf = consumeLoneWolf(run);
+      const mainPierce = sniper
+        ? Math.max(0, Math.floor(run.modifiers.sniperPierce))
+        : 0;
       this.spawnBullet(
         p.x + ux * 0.45,
         p.y + uy * 0.45,
@@ -6240,14 +6514,37 @@ export class GameScene extends Phaser.Scene {
         0,
         swiftVisual,
         run.modifiers.bounceCount,
+        0,
+        1,
+        BOUNCE_DAMAGE_MUL,
+        mainPierce,
+        "",
+        0,
+        "",
+        0,
+        undefined,
+        sniper,
       );
+      if (sniper) {
+        this.spawnFloatLabel(
+          this.player.x,
+          this.player.y - 0.35,
+          "狙击射击!",
+          "#8ff5cf",
+        );
+        this.pf.burst("spark", 0xffe9a8, p.x + ux * 0.45, p.y + uy * 0.45, 6, {
+          z: 0.55,
+          angle: this.screenAngle(ux, uy),
+          spread: 12,
+        });
+      }
       this.pf.burst("spark", swiftCol, p.x + ux * 0.45, p.y + uy * 0.45, 3, {
         z: 0.55,
         angle: this.screenAngle(ux, uy),
         spread: 18,
       });
+      const baseAngle = Math.atan2(uy, ux);
       if (awakened) {
-        const baseAngle = Math.atan2(uy, ux);
         for (let i = 0; i < 2; i++) {
           const ang =
             baseAngle + (i === 0 ? -1 : 1) * AWAKEN_HUNTER_SIDE_SPREAD;
@@ -6271,6 +6568,43 @@ export class GameScene extends Phaser.Scene {
             run.modifiers.bounceCount,
           );
         }
+      }
+      if (loneWolf) {
+        const splitCount = Math.max(
+          0,
+          Math.floor(run.modifiers.loneWolfSplitCount),
+        );
+        const splitPct = run.modifiers.loneWolfSplitDamagePct;
+        for (let i = 0; i < splitCount; i++) {
+          const sign = i % 2 === 0 ? -1 : 1;
+          const step = Math.floor(i / 2) + 1;
+          const ang = baseAngle + sign * 0.26 * step;
+          this.spawnBullet(
+            p.x + Math.cos(ang) * 0.45,
+            p.y + Math.sin(ang) * 0.45,
+            ang,
+            skill.projSpeed,
+            dmgBase * splitPct,
+            skill.projRadius,
+            0,
+            swiftCol,
+            critBonus,
+            false,
+            BALANCE.skillModel.startLifeHunter,
+            0,
+            0,
+            0,
+            0,
+            swiftVisual,
+            run.modifiers.bounceCount,
+          );
+        }
+        this.spawnFloatLabel(
+          this.player.x,
+          this.player.y - 0.35,
+          "孤狼齐射!",
+          "#8ff5cf",
+        );
       }
     } else {
       // 牧师惩击（觉醒后附带小范围爆炸）
@@ -6298,6 +6632,49 @@ export class GameScene extends Phaser.Scene {
         angle: this.screenAngle(ux, uy),
         spread: 25,
       });
+      if (
+        run.spiritTapTimer > 0 &&
+        run.modifiers.spiritTapBounceTargets > 0 &&
+        run.modifiers.spiritTapBounceDamagePct > 0
+      ) {
+        const exclude = this.chainExclude;
+        exclude.length = 0;
+        exclude.push(target.activationId);
+        const bounceCount = Math.floor(run.modifiers.spiritTapBounceTargets);
+        const range = run.modifiers.spiritTapBounceRange;
+        for (let i = 0; i < bounceCount; i++) {
+          const next = findNearestUnvisitedTarget(
+            target.x,
+            target.y,
+            range,
+            this.enemies,
+            exclude,
+            (en) => en.activationId,
+          );
+          if (!next) break;
+          exclude.push(next.activationId);
+          const ang = Math.atan2(next.y - target.y, next.x - target.x);
+          this.spawnBullet(
+            target.x,
+            target.y,
+            ang,
+            skill.projSpeed,
+            dmgBase * run.modifiers.spiritTapBounceDamagePct,
+            skill.projRadius,
+            awakened ? AWAKEN_PRIEST_AOE_RADIUS * area : 0,
+            0xfff0b8,
+            critBonus,
+            false,
+            BALANCE.skillModel.startLifePriest,
+            0,
+            0,
+            0,
+            0,
+            "holy",
+            run.modifiers.bounceCount,
+          );
+        }
+      }
     }
   }
 
@@ -6328,6 +6705,7 @@ export class GameScene extends Phaser.Scene {
     impactStyle = "",
     dotSpreadRadius = 0,
     sourceTag?: string,
+    forceCrit = false,
   ): boolean {
     // 满载时回收剩余寿命最短的旧弹体，保证新技能不会因池满而空放
     const acq = acquireRecyclableSlot(this.bullets, (b) => b.life);
@@ -6344,6 +6722,7 @@ export class GameScene extends Phaser.Scene {
     slot.aoeRadius = aoeRadius;
     slot.color = color;
     slot.critBonus = critBonus;
+    slot.forceCrit = forceCrit;
     slot.gainFocus = gainFocus;
     slot.trailTimer = 0;
     slot.slowPct = slowPct;
@@ -8247,6 +8626,76 @@ export class GameScene extends Phaser.Scene {
     this.pf.burst("smoke", 0x5eead4, e.x, e.y, 8, { z: 0.35 });
   }
 
+  /** 天赋范围衍生伤害（碎冰 / 炽热爆炸 / 暗影溅射）：不暴击、不触发新的暴击链 */
+  private triggerTalentBurst(
+    cx: number,
+    cy: number,
+    radius: number,
+    amount: number,
+    color: number,
+    sourceTag: string,
+    excludeActivationId = 0,
+    slowPct = 0,
+    slowDur = 0,
+  ): void {
+    if (!Number.isFinite(radius) || radius <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const prevTag = this.damageTag;
+    this.damageTag = sourceTag;
+    try {
+      this.resolveEnemyTargets(
+        (target) =>
+          target.activationId !== excludeActivationId &&
+          Math.hypot(target.x - cx, target.y - cy) <= radius + target.radius,
+        (target) => {
+          if (slowPct > 0 && slowDur > 0) {
+            this.applySlow(target, slowPct, slowDur);
+          }
+          this.damageEnemy(target, amount, false, true, { sourceTag });
+        },
+      );
+    } finally {
+      this.damageTag = prevTag;
+    }
+    this.spawnRing(cx, cy, color, radius, 0.26, 0.72);
+    this.pf.burst("spark", color, cx, cy, 8, { z: 0.35 });
+  }
+
+  /** 圣骑士范围圣光冲击（命令圣印 / 满层复仇） */
+  private triggerPaladinNova(
+    radiusRaw: number,
+    damagePct: number,
+    sourceTag: string,
+    color: number,
+  ): void {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return;
+    const p = this.player;
+    const radius = radiusRaw * run.modifiers.areaMul;
+    if (radius <= 0 || damagePct <= 0) return;
+    const base =
+      skillBaseDamage(
+        run,
+        run.classDef.startSkill,
+        masteryStartCardId(run.classDef.id),
+      ) * damagePct;
+    const prevTag = this.damageTag;
+    this.damageTag = sourceTag;
+    try {
+      const roll = this.rollPlayerDamage(base, ultCritBonus(run));
+      this.resolveEnemyTargets(
+        (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+        (e) => this.damageEnemy(e, roll.amount, roll.crit, true, { sourceTag }),
+      );
+    } finally {
+      this.damageTag = prevTag;
+    }
+    this.spawnRing(p.x, p.y, color, radius, 0.28, 0.75);
+    this.spawnBurst(p.x, p.y, color, 0.35, radius, 0.24, 0.7);
+    this.pf.burst("spark", color, p.x, p.y, 12, { z: 0.4 });
+    this.audio.sfx.skill("holy");
+  }
+
   private damageEnemy(
     e: EnemyEntity,
     amount: number,
@@ -8260,6 +8709,11 @@ export class GameScene extends Phaser.Scene {
     },
   ): void {
     if (!e.active || !Number.isFinite(amount) || amount <= 0) return;
+    const run = this.run;
+    const activationId = e.activationId;
+    const hitX = e.x;
+    const hitY = e.y;
+    const wasSlowed = e.slowTimer > 0 || e.freezeTimer > 0;
     let finalAmount = amount * (e.vulnTimer > 0 ? 1 + e.vulnAmp : 1);
     if (e.def.role === "bulwark" && !opts?.isDot && e.def.ability) {
       const sx = opts?.sourceX ?? this.player.x;
@@ -8291,11 +8745,19 @@ export class GameScene extends Phaser.Scene {
     }
     const hpBefore = e.hp;
     e.hp -= finalAmount;
-    const run = this.run;
+    const hitTag = opts?.isDot ? "dot" : (opts?.sourceTag ?? this.damageTag);
     if (run && finalAmount > 0) {
       const dealt = Math.min(Math.max(0, hpBefore), finalAmount);
-      const tag = opts?.isDot ? "dot" : (opts?.sourceTag ?? this.damageTag);
-      if (dealt > 0) recordDamage(run.damageStats, tag, dealt, run.time);
+      if (dealt > 0) {
+        recordDamage(run.damageStats, hitTag, dealt, run.time);
+        if (run.modifiers.lifestealPct > 0 && !hitTag.startsWith("terrain")) {
+          heal(run, dealt * run.modifiers.lifestealPct);
+        }
+      }
+      if (crit && !opts?.isDot) {
+        const critHeal = relicCritHealAmount(run);
+        if (critHeal > 0) heal(run, critHeal);
+      }
     }
     if (e.hitFlash <= 0) e.hitFlash = 0.07;
     if (e.sprite) e.sprite.setTintFill(0xffffff);
@@ -8308,7 +8770,135 @@ export class GameScene extends Phaser.Scene {
       this.spawnBurst(e.x, e.y, FX_COLOR.gold, 0.15, 0.72, 0.14, 0.55);
       this.pf.burst("spark", FX_COLOR.gold, e.x, e.y, 4, { z: 0.45 });
     }
-    if (e.hp <= 0) this.killEnemy(e);
+    if (run && crit && !opts?.isDot) {
+      if (run.modifiers.flurryMaxStacks > 0) stackFlurry(run);
+      if (run.modifiers.vengeanceMaxStacks > 0) stackVengeance(run);
+      if (
+        run.modifiers.surgeOfLightChance > 0 &&
+        surgeOfLightProc(run, run.rng.next())
+      ) {
+        const res = applySurgeOfLight(run);
+        if (res.healed > 0 || res.mana > 0) {
+          this.pf.burst("heal", 0xffe9a8, this.player.x, this.player.y, 5, {
+            z: 0.35,
+          });
+          this.spawnFloatLabel(
+            this.player.x,
+            this.player.y - 0.35,
+            res.healed > 0 ? `圣光涌动 +${Math.round(res.healed)}` : "圣光涌动",
+            "#ffe9a8",
+          );
+        }
+      }
+    }
+    if (run && !opts?.isDot) {
+      // 夜行者：下一次攻击触发暗影溅射并补连击点
+      if (run.nightstalkerStrikePending) {
+        run.nightstalkerStrikePending = false;
+        if (run.modifiers.nightstalkerComboBonus > 0) {
+          this.gainClassResource(run.modifiers.nightstalkerComboBonus);
+        }
+        const radius = run.modifiers.nightstalkerSplashRadius;
+        const pct = run.modifiers.nightstalkerSplashPct;
+        if (radius > 0 && pct > 0) {
+          this.triggerTalentBurst(
+            hitX,
+            hitY,
+            radius,
+            finalAmount * pct,
+            0x9333ea,
+            "talent-nightstalker",
+            activationId,
+          );
+        }
+      }
+      // 炽热连击：满层后的下一击在目标处引爆烈焰
+      if (run.hotStreakExplosionPending) {
+        run.hotStreakExplosionPending = false;
+        const radius = run.modifiers.hotStreakExplosionRadius;
+        const pct = run.modifiers.hotStreakExplosionPct;
+        if (radius > 0 && pct > 0) {
+          this.triggerTalentBurst(
+            hitX,
+            hitY,
+            radius,
+            finalAmount * pct,
+            0xff8a3d,
+            "talent-hot-streak",
+            activationId,
+          );
+        }
+      }
+      // 碎冰：对被减速 / 冻结目标暴击时引爆冰晶
+      if (
+        crit &&
+        wasSlowed &&
+        run.modifiers.shatterRadius > 0 &&
+        run.modifiers.shatterDamagePct > 0 &&
+        tryShatterCooldown(run)
+      ) {
+        this.triggerTalentBurst(
+          hitX,
+          hitY,
+          run.modifiers.shatterRadius,
+          finalAmount * run.modifiers.shatterDamagePct,
+          0x7dd3fc,
+          "talent-shatter",
+          activationId,
+          run.modifiers.shatterSlowPct,
+          run.modifiers.shatterSlowDuration,
+        );
+      }
+      // 致命偷袭：对低血量目标暴击时追加暗影突刺
+      if (
+        crit &&
+        e.hp > 0 &&
+        run.modifiers.lethalityThreshold > 0 &&
+        run.modifiers.lethalityDamagePct > 0 &&
+        e.hp <= e.maxHp * run.modifiers.lethalityThreshold
+      ) {
+        this.damageEnemy(
+          e,
+          finalAmount * run.modifiers.lethalityDamagePct,
+          false,
+          true,
+          { sourceTag: "talent-lethality" },
+        );
+        if (!isSameActiveTarget(e, activationId)) return;
+      }
+    }
+    if (!isSameActiveTarget(e, activationId)) return;
+    if (e.hp <= 0) {
+      this.killEnemy(e);
+      return;
+    }
+    if (!run || opts?.isDot) return;
+    if (crit && run.modifiers.critDotPct > 0 && run.modifiers.critDotDur > 0) {
+      const key =
+        run.classDef.id === "mage" ? "talent-ignite" : "talent-piercing-shots";
+      this.applyDot(
+        e,
+        finalAmount * run.modifiers.critDotPct,
+        run.modifiers.critDotDur,
+        0,
+        0,
+        0,
+        0,
+        key,
+      );
+    }
+    if (hitTag === "start" && run.modifiers.startPoisonPct > 0) {
+      this.applyDot(
+        e,
+        finalAmount * run.modifiers.startPoisonPct,
+        run.modifiers.startPoisonDur,
+        0,
+        0,
+        0,
+        0,
+        "talent-deadly-poison",
+      );
+    }
   }
 
   private killEnemy(e: EnemyEntity): void {
@@ -8347,7 +8937,18 @@ export class GameScene extends Phaser.Scene {
     if (!run) return;
     run.kills += 1;
     const combo = wasSummoned ? run.combo : registerKill(run);
-    if (!wasSummoned) relicOnKill(run);
+    if (!wasSummoned) {
+      relicOnKill(run);
+      if (run.modifiers.spiritTapDuration > 0) refreshSpiritTap(run);
+      if (run.modifiers.loneWolfSplitCount > 0) armLoneWolf(run);
+      if (
+        run.modifiers.lockAndLoadKillRefreshChance > 0 &&
+        run.lockAndLoadTimer > 0 &&
+        run.rng.next() < run.modifiers.lockAndLoadKillRefreshChance
+      ) {
+        refreshLockAndLoad(run);
+      }
+    }
     // 毒蛇钉刺：死亡时只传染带传染属性的来源槽自身 DoT，最多 2 个目标、最多 2 层
     if (hasSpreadDot) this.spreadDeathDebuffs(x, y, this.dotSpreadScratch);
     const col = colorNum(def.color);
@@ -8361,7 +8962,8 @@ export class GameScene extends Phaser.Scene {
       if (affix) {
         this.dropCoin(x, y, 1);
         this.dropCoin(x, y, 1);
-        if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+        if (rollMagnetOrbDrop(() => run.rng.next(), run.level))
+          this.dropMagnetOrb(x, y);
       }
       this.tryCorpseExplosion(x, y);
     }
@@ -8385,6 +8987,7 @@ export class GameScene extends Phaser.Scene {
         elite: affix !== null,
         treasure: wasTreasure,
         miniBoss: wasMiniBoss,
+        level: run.level,
       },
       () => run.rng.next(),
     );
@@ -8403,7 +9006,8 @@ export class GameScene extends Phaser.Scene {
     }
     if (wasTreasure) {
       for (let i = 0; i < 4; i++) this.dropCoin(x, y, 2);
-      if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+      if (rollMagnetOrbDrop(() => run.rng.next(), run.level))
+        this.dropMagnetOrb(x, y);
       this.spawnFloatLabel(x, y - 0.4, "宝箱斥候击破!", "#ffd75e");
       this.audio.sfx.cardPick();
     }
@@ -8430,7 +9034,8 @@ export class GameScene extends Phaser.Scene {
       run.bossKills += 1;
       this.ui.updateBossBar(null);
       // Boss 奖励：黄金宝箱直接入队（先开圣遗物再决定是否结算），经验金币全屏吸附，另掉治疗宝珠与概率磁吸宝珠
-      if (rollMagnetOrbDrop(() => run.rng.next())) this.dropMagnetOrb(x, y);
+      if (rollMagnetOrbDrop(() => run.rng.next(), run.level))
+        this.dropMagnetOrb(x, y);
       this.dropHealOrb(x - 0.7, y);
       this.dropHealOrb(x + 0.7, y);
       for (let i = 0; i < 6; i++) this.dropCoin(x, y, 4);
@@ -8569,7 +9174,11 @@ export class GameScene extends Phaser.Scene {
           b.pierceLeft -= 1;
           b.hitCount = recordBulletHit(b.hitIds, b.hitCount, hitId);
           b.lastHitId = hitId;
-          const roll = this.rollPlayerDamage(baseDamage, critBonus);
+          const roll = this.rollPlayerDamage(
+            baseDamage,
+            critBonus,
+            b.forceCrit,
+          );
           const hitOpts = { sourceTag, sourceX: bx - vx, sourceY: by - vy };
           this.damageEnemy(bestEnemy, roll.amount, roll.crit, true, hitOpts);
           if (isSameActiveTarget(bestEnemy, hitId)) {
@@ -8639,7 +9248,11 @@ export class GameScene extends Phaser.Scene {
             sourceTag ?? "",
           );
         } else {
-          const roll = this.rollPlayerDamage(baseDamage, critBonus);
+          const roll = this.rollPlayerDamage(
+            baseDamage,
+            critBonus,
+            b.forceCrit,
+          );
           const hitOpts = { sourceTag, sourceX: bx - vx, sourceY: by - vy };
           this.damageEnemy(bestEnemy, roll.amount, roll.crit, true, hitOpts);
           if (isSameActiveTarget(bestEnemy, hitId)) {
@@ -9890,7 +10503,7 @@ export class GameScene extends Phaser.Scene {
     if (!run || this.mode !== "playing") return false;
     const before = run.hp + run.shield;
     const boon = this.playerTerrainBoon();
-    applyDamage(run, raw * boon.damageTakenMul);
+    const hpLost = applyDamage(run, raw * boon.damageTakenMul);
     if (refreshInvuln) {
       run.invuln = Math.max(run.invuln, BALANCE.scene.hitInvulnDuration);
     }
@@ -9911,10 +10524,89 @@ export class GameScene extends Phaser.Scene {
         z: 0.35,
       });
       if (run.classDef.id === "warrior" && run.hp > 0)
-        this.gainClassResource(8);
-      if (run.hp > 0) relicOnPlayerDamaged(run);
+        this.gainClassResource(rageFromDamageTaken(hpLost, run.maxHp));
+      if (run.hp > 0) {
+        relicOnPlayerDamaged(run);
+        if (run.modifiers.bloodCrazeDuration > 0) {
+          run.bloodCrazeTimer = Math.max(
+            run.bloodCrazeTimer,
+            run.modifiers.bloodCrazeDuration,
+          );
+        }
+        if (trySecondWind(run)) {
+          const radius = run.modifiers.secondWindSlowRadius;
+          const slowPct = run.modifiers.secondWindSlowPct;
+          const slowDur = run.modifiers.secondWindSlowDuration;
+          if (radius > 0 && slowPct > 0 && slowDur > 0) {
+            this.resolveEnemyTargets(
+              (e) =>
+                Math.hypot(e.x - this.player.x, e.y - this.player.y) <=
+                radius + e.radius,
+              (e) => this.applySlow(e, slowPct, slowDur),
+            );
+          }
+          this.spawnRing(
+            this.player.x,
+            this.player.y,
+            0x8fe0c0,
+            Math.max(1.5, radius),
+            0.32,
+            0.78,
+          );
+          this.pf.burst("heal", 0x8fe0c0, this.player.x, this.player.y, 12, {
+            z: 0.35,
+          });
+          this.spawnFloatLabel(
+            this.player.x,
+            this.player.y - 0.5,
+            "复苏之风！",
+            "#8fe0c0",
+          );
+        }
+        if (
+          run.modifiers.reckoningChance > 0 &&
+          tryReckoningProc(run, run.rng.next())
+        ) {
+          this.spawnFloatLabel(
+            this.player.x,
+            this.player.y - 0.35,
+            "清算!",
+            "#ffe9a8",
+          );
+        }
+      }
     }
-    if (run.hp <= 0 && tryImmortalSigil(run)) {
+    if (run.hp <= 0 && trySpiritOfRedemption(run)) {
+      this.spawnRing(this.player.x, this.player.y, 0xffe9a8, 4.2, 0.5, 0.85);
+      this.pf.burst("heal", 0xffe9a8, this.player.x, this.player.y, 18, {
+        z: 0.4,
+      });
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.6,
+        "救赎之魂！",
+        "#ffe9a8",
+      );
+      this.audio.sfx.levelUp();
+      this.syncHud();
+      return after < before;
+    }
+    if (run.hp <= 0 && tryArdentDefender(run)) {
+      this.spawnRing(this.player.x, this.player.y, 0xffb347, 4.2, 0.5, 0.85);
+      this.pf.burst("ember", 0xffb347, this.player.x, this.player.y, 18, {
+        z: 0.4,
+      });
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.6,
+        "炽热防御者！",
+        "#ffb347",
+      );
+      this.audio.sfx.levelUp();
+      this.syncHud();
+      return after < before;
+    }
+    if (run.hp <= 0 && tryImmortalSigil(run, () => run.rng.next())) {
       this.spawnRing(this.player.x, this.player.y, 0xffe9a8, 4.2, 0.5, 0.85);
       this.pf.burst("heal", 0xffe9a8, this.player.x, this.player.y, 18, {
         z: 0.4,
@@ -10667,6 +11359,7 @@ export class GameScene extends Phaser.Scene {
         mastery: masteryLevel(run, startId),
         manaCost: skillManaCostOf(run, run.classDef.startSkill),
         energyCost: startEnergyCost,
+        rageCost: skillRageCostOf(run, run.classDef.startSkill),
         comboCost: 0,
         isStart: true,
       },
@@ -10682,6 +11375,7 @@ export class GameScene extends Phaser.Scene {
         mastery: masteryLevel(run, masterySkillCardId(id)),
         manaCost: d ? skillManaCostOf(run, d) : 0,
         energyCost: d ? skillEnergyCostOf(run, d) : 0,
+        rageCost: d ? skillRageCostOf(run, d) : 0,
         comboCost: d?.comboConsume ? 1 : 0,
         isStart: false,
       });
@@ -10753,6 +11447,13 @@ export class GameScene extends Phaser.Scene {
     if (tag === "finisher") return "终结技";
     if (tag === "corpse-blast") return "尸爆";
     if (tag === "chain-lightning") return "连锁闪电";
+    if (tag === "talent-titans-grip") return "泰坦之握";
+    if (tag === "talent-hot-streak") return "炽热连击";
+    if (tag === "talent-shatter") return "碎冰";
+    if (tag === "talent-lethality") return "致命偷袭";
+    if (tag === "talent-nightstalker") return "夜行者";
+    if (tag === "talent-paladin-vengeance") return "复仇";
+    if (tag === "talent-paladin-seal-of-command") return "命令圣印";
     return getLearnableSkill(tag)?.name ?? "技能伤害";
   }
 

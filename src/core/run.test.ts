@@ -15,6 +15,7 @@ import {
   ULT_WARRIOR_SLOW_DURATION,
   ULT_WARRIOR_SLOW_PCT,
   ULT_WARRIOR_SLOW_RADIUS,
+  RAGE_FROM_DAMAGE_FULL_HP,
   ROGUE_BLADE_STORM_RADIUS,
   ROGUE_BLADE_STORM_TICK_DAMAGE_MUL,
   ROGUE_BLADE_STORM_TICK_INTERVAL,
@@ -30,6 +31,7 @@ import {
   attackIntervalOf,
   canPayEnergy,
   canPayMana,
+  canPayRage,
   comboBonus,
   comboMilestone,
   consumeGuaranteedCrit,
@@ -52,10 +54,13 @@ import {
   ultPriestPlagueDps,
   hasEnergyResource,
   hasManaResource,
+  hasRageResource,
   manaRegenOf,
   parseRunSeedParam,
   payEnergy,
   payMana,
+  payRage,
+  rageFromDamageTaken,
   randomRunSeed,
   refreshRuneSpeedBuff,
   canReroll,
@@ -70,6 +75,8 @@ import {
   skillBaseDamage,
   skillEnergyCostOf,
   skillManaCostOf,
+  skillRageCostOf,
+  skillRageGainOf,
   sliceAttackSpeedMul,
   sliceSpeedMultiplier,
   spendReroll,
@@ -192,9 +199,9 @@ describe("经验与升级", () => {
     expect(run.pendingLevelUps).toBe(2);
     expect(run.xp).toBe(0);
     expect(run.xpToNext).toBe(xpForLevel(3));
-    // 每级基础生命 +3：90 → 96
-    expect(run.baseHp).toBe(96);
-    expect(run.maxHp).toBe(96);
+    // 每级基础生命 +5%：90 → 94.5 → 99.225
+    expect(run.baseHp).toBeCloseTo(90 * 1.05 * 1.05);
+    expect(run.maxHp).toBe(Math.round(90 * 1.05 * 1.05));
     expect(run.hp).toBeGreaterThanOrEqual(hpBefore);
   });
 
@@ -327,18 +334,18 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(ultMageTickDamage(run)).toBeCloseTo(99);
   });
 
-  it("牧师大招改为噬灵瘟疫：半径 9、基础 40 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
+  it("牧师大招改为噬灵瘟疫：半径 9、基础 35 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
     const run = createRun("priest");
     expect(run.classDef.ultimate.name).toBe("噬灵瘟疫");
     expect(run.classDef.ultimate.cooldown).toBe(30);
     expect(ULT_PRIEST_PLAGUE_RADIUS).toBe(9);
-    expect(ULT_PRIEST_PLAGUE_DOT_DPS).toBe(40);
+    expect(ULT_PRIEST_PLAGUE_DOT_DPS).toBe(35);
     expect(ULT_PRIEST_PLAGUE_DOT_DURATION).toBe(6);
     expect(ULT_PRIEST_PLAGUE_LIFESTEAL_PCT).toBeCloseTo(0.05, 8);
-    expect(ultPriestPlagueDps(run)).toBeCloseTo(40);
+    expect(ultPriestPlagueDps(run)).toBeCloseTo(35);
     run.modifiers.damageMul = 2;
     run.modifiers.skillDmgMul = 1.5;
-    expect(ultPriestPlagueDps(run)).toBeCloseTo(120);
+    expect(ultPriestPlagueDps(run)).toBeCloseTo(105);
   });
 
   it("剑刃乱舞旋风半径 6、每 0.5 秒按初始技能基础伤害结算一跳", () => {
@@ -561,6 +568,44 @@ describe("法力条与主动技能冷却", () => {
     expect(payEnergy(warrior, 999)).toBe(true);
     regenEnergy(warrior, 5);
     expect(warrior.energy).toBe(0);
+  });
+
+  it("受击怒气按实际掉血比例折算：损失 100% 最大生命获得 200 怒气", () => {
+    expect(RAGE_FROM_DAMAGE_FULL_HP).toBe(200);
+    expect(rageFromDamageTaken(130, 130)).toBeCloseTo(200);
+    expect(rageFromDamageTaken(65, 130)).toBeCloseTo(100);
+    expect(rageFromDamageTaken(13, 130)).toBeCloseTo(20);
+    expect(rageFromDamageTaken(0, 130)).toBe(0);
+    expect(rageFromDamageTaken(-5, 130)).toBe(0);
+    expect(rageFromDamageTaken(Number.NaN, 130)).toBe(0);
+    expect(rageFromDamageTaken(10, 0)).toBe(0);
+    expect(rageFromDamageTaken(999, 130)).toBeCloseTo(200);
+  });
+
+  it("技能怒气消耗：仅怒气职业扣怒气且不足时拒绝；他职业恒为 0", () => {
+    const warrior = createRun("warrior");
+    expect(hasRageResource(warrior)).toBe(true);
+    const charge = { rageCost: 40 };
+    expect(skillRageCostOf(warrior, charge)).toBe(40);
+    warrior.resource = 39;
+    expect(canPayRage(warrior, 40)).toBe(false);
+    expect(payRage(warrior, 40)).toBe(false);
+    expect(warrior.resource).toBe(39);
+    warrior.resource = 55;
+    expect(canPayRage(warrior, 40)).toBe(true);
+    expect(payRage(warrior, 40)).toBe(true);
+    expect(warrior.resource).toBeCloseTo(15);
+
+    const mage = createRun("mage");
+    expect(hasRageResource(mage)).toBe(false);
+    expect(skillRageCostOf(mage, charge)).toBe(0);
+    expect(skillRageGainOf(mage, { rageGain: 10 })).toBe(0);
+    expect(canPayRage(mage, 999)).toBe(true);
+    const before = mage.resource;
+    expect(payRage(mage, 999)).toBe(true);
+    expect(mage.resource).toBe(before);
+    expect(skillRageGainOf(warrior, { rageGain: 10 })).toBe(10);
+    expect(skillRageGainOf(warrior, {})).toBe(0);
   });
 
   it("初始技能主动冷却时长复用攻速 / 大招攻速公式", () => {

@@ -3,10 +3,12 @@ import {
   CHALICE_INTERVAL,
   GREED_COINS_PER_CRIT,
   IMMORTAL_INVULN_DURATION,
+  IMMORTAL_TRIGGER_CHANCE,
   MAX_RELIC_TYPES,
   RELIC_DEFS,
   RELIC_IDS,
   RELIC_MAX_STARS,
+  applyHourglassCooldown,
   canUpgradeOrAdd,
   chestRewardFor,
   createRelicRunState,
@@ -14,7 +16,10 @@ import {
   hasRelic,
   magnetCoreDamage,
   ownedRelicList,
+  relicCritHealAmount,
   relicDamageMul,
+  relicHourglassOnDashHit,
+  relicOfferTitle,
   relicOnCoinPicked,
   relicOnKill,
   relicOnPlayerDamaged,
@@ -41,10 +46,10 @@ function runWithRelics(ids: string[]): RunState {
 }
 
 describe("圣遗物持有与升星", () => {
-  it("定义 8 件圣遗物且 id 唯一、文案与权重合法", () => {
-    expect(RELIC_IDS).toHaveLength(8);
-    expect(Object.keys(RELIC_DEFS)).toHaveLength(8);
-    expect(new Set(RELIC_IDS).size).toBe(8);
+  it("定义 10 件圣遗物且 id 唯一、文案与权重合法，棱镜碎片移出抽取池", () => {
+    expect(RELIC_IDS).toHaveLength(10);
+    expect(Object.keys(RELIC_DEFS)).toHaveLength(10);
+    expect(new Set(RELIC_IDS).size).toBe(10);
     for (const id of RELIC_IDS) {
       const d = RELIC_DEFS[id];
       expect(d.id).toBe(id);
@@ -52,6 +57,17 @@ describe("圣遗物持有与升星", () => {
       expect(d.desc.length).toBeGreaterThan(0);
       expect(d.weight).toBeGreaterThan(0);
     }
+    expect(RELIC_DEFS["prism-shard"].inPool).toBe(false);
+    expect(RELIC_IDS.filter((id) => RELIC_DEFS[id].inPool)).toHaveLength(9);
+    expect(canUpgradeOrAdd(createRun("warrior"), "prism-shard")).toBe(false);
+    // 嗜血宝石是紫色稀有圣遗物
+    expect(RELIC_DEFS["blood-gem"].rare).toBe(true);
+    expect(
+      relicOfferTitle(
+        { kind: "relic", relicId: "blood-gem" },
+        createRun("mage"),
+      ).rarity,
+    ).toBe("rare");
   });
 
   it("同名圣遗物从 1 星升到 2 星，满星或超 6 槽时折算补给", () => {
@@ -69,7 +85,9 @@ describe("圣遗物持有与升星", () => {
     expect(canUpgradeOrAdd(r, "storm-ring")).toBe(false);
 
     // 占满 6 个不同槽位后不能再加新种类，但未满星旧件仍可升星
-    const others = RELIC_IDS.filter((id) => id !== "storm-ring").slice(0, 5);
+    const others = RELIC_IDS.filter(
+      (id) => id !== "storm-ring" && RELIC_DEFS[id].inPool,
+    ).slice(0, 5);
     for (const id of others) r.relics.stars[id] = 1;
     expect(relicTypeCount(r)).toBe(MAX_RELIC_TYPES);
     expect(canUpgradeOrAdd(r, "storm-ring")).toBe(false);
@@ -114,10 +132,10 @@ describe("宝箱奖励与圣遗物三选一", () => {
   it("白银/黄金宝箱回血、治疗宝珠、重抽与选项数符合设计", () => {
     const silver = chestRewardFor("silver");
     const gold = chestRewardFor("gold");
-    expect(silver.healPct).toBeCloseTo(0.2);
+    expect(silver.healPct).toBeCloseTo(0.1);
     expect(silver.healOrbs).toBe(1);
     expect(silver.rerolls).toBe(0);
-    expect(gold.healPct).toBeCloseTo(0.4);
+    expect(gold.healPct).toBeCloseTo(0.2);
     expect(gold.healOrbs).toBe(2);
     expect(gold.rerolls).toBe(1);
     expect(silver.relicChoices).toBe(3);
@@ -133,11 +151,14 @@ describe("宝箱奖励与圣遗物三选一", () => {
         .filter((o) => o.kind === "relic")
         .map((o) => (o.kind === "relic" ? o.relicId : ""));
       expect(new Set(relicIds).size).toBe(relicIds.length);
+      expect(relicIds).not.toContain("prism-shard");
       expect(offers.some((o) => o.kind === "relic")).toBe(true);
     }
 
-    // 全部满星/占满 6 槽且无升星空间时退化为补给项，仍给满 3 个
-    for (const id of RELIC_IDS) r.relics.stars[id] = 2;
+    // 全部在池圣遗物满星时退化为补给项，仍给满 3 个（棱镜碎片不在池内不影响）
+    for (const id of RELIC_IDS) {
+      if (RELIC_DEFS[id].inPool) r.relics.stars[id] = 2;
+    }
     const full = rollRelicOffers(r, new Rng(7), 3);
     expect(full).toHaveLength(3);
     expect(full.every((o) => o.kind === "supply")).toBe(true);
@@ -202,27 +223,99 @@ describe("8 件圣遗物触发与数值钩子", () => {
     expect(greedPickupMul(createRun("mage"))).toBe(1);
   });
 
-  it("磁暴核心伤害对普通怪附加当前生命比例、对 Boss 只取固定部分", () => {
+  it("磁暴核心伤害对普通怪附加当前生命比例、对 Boss 只取固定部分，初始固定伤害已砍半", () => {
     const mob = magnetCoreDamage(1000, false, 5, 1);
     const boss = magnetCoreDamage(100000, true, 5, 1);
     expect(mob).toBeGreaterThan(boss);
+    expect(magnetCoreDamage(0, true, 1, 1)).toBeCloseTo(26.5);
     expect(magnetCoreDamage(0, false, 5, 2)).toBeGreaterThan(
       magnetCoreDamage(0, false, 5, 1),
     );
   });
 
-  it("不朽徽记抵消致命伤并给短暂无敌，次数随星级提升且用完后失效", () => {
+  it("追猎沙漏每第 3 次冲刺命中缩短随机冷却中已学技能冷却，2 星翻倍", () => {
+    const plain = createRun("warrior");
+    expect(relicHourglassOnDashHit(plain)).toBe(0);
+    expect(plain.relics.hourglassHits).toBe(0);
+    const r = runWithRelics(["hunter-hourglass"]);
+    expect(relicHourglassOnDashHit(r)).toBe(0);
+    expect(relicHourglassOnDashHit(r)).toBe(0);
+    expect(relicHourglassOnDashHit(r)).toBe(2);
+    expect(r.relics.hourglassHits).toBe(0);
+    r.relics.stars["hunter-hourglass"] = 2;
+    expect(relicHourglassOnDashHit(r)).toBe(0);
+    expect(relicHourglassOnDashHit(r)).toBe(0);
+    expect(relicHourglassOnDashHit(r)).toBe(4);
+  });
+
+  it("追猎沙漏冷却缩减只选冷却中的已学技能，不消耗多余随机数并夹紧到 0", () => {
+    const r = createRun("warrior");
+    r.learnedSkills = ["charge", "thunderclap", "sword-wave"];
+    r.skillCooldowns = { charge: 1, thunderclap: 5, "sword-wave": 0 };
+    expect(applyHourglassCooldown(r, 2, () => 0.99)).toBe("thunderclap");
+    expect(r.skillCooldowns.thunderclap).toBe(3);
+    expect(applyHourglassCooldown(r, 2, () => 0)).toBe("charge");
+    expect(r.skillCooldowns.charge).toBe(0);
+    // 只剩一个冷却中技能时无需消费随机数
+    let calls = 0;
+    expect(
+      applyHourglassCooldown(r, 2, () => {
+        calls += 1;
+        return 0;
+      }),
+    ).toBe("thunderclap");
+    expect(calls).toBe(0);
+    expect(r.skillCooldowns.thunderclap).toBe(1);
+    applyHourglassCooldown(r, 4, () => 0);
+    expect(r.skillCooldowns.thunderclap).toBe(0);
+    calls = 0;
+    expect(
+      applyHourglassCooldown(r, 2, () => {
+        calls += 1;
+        return 0;
+      }),
+    ).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  it("嗜血宝石每次暴击回复 0.5% 最大生命，2 星回复 1%，未持有返回 0", () => {
+    const plain = createRun("warrior");
+    expect(relicCritHealAmount(plain)).toBe(0);
+    const r = runWithRelics(["blood-gem"]);
+    expect(relicCritHealAmount(r)).toBeCloseTo(r.maxHp * 0.005);
+    r.relics.stars["blood-gem"] = 2;
+    expect(relicCritHealAmount(r)).toBeCloseTo(r.maxHp * 0.01);
+  });
+
+  it("不朽徽记按 50% 概率抵消致命伤并给短暂无敌，次数随星级提升且用完后失效", () => {
+    expect(IMMORTAL_TRIGGER_CHANCE).toBeCloseTo(0.5);
     const r = runWithRelics(["immortal-sigil"]);
     r.hp = 0;
-    expect(tryImmortalSigil(r)).toBe(true);
+    expect(tryImmortalSigil(r, () => IMMORTAL_TRIGGER_CHANCE)).toBe(false);
+    expect(r.hp).toBe(0);
+    expect(r.relics.immortalUsed).toBe(0);
+    expect(tryImmortalSigil(r, () => IMMORTAL_TRIGGER_CHANCE - 0.01)).toBe(
+      true,
+    );
     expect(r.hp).toBeGreaterThan(0);
     expect(r.invuln).toBeCloseTo(IMMORTAL_INVULN_DURATION);
+    expect(r.relics.immortalUsed).toBe(1);
+    // ★1 次数耗尽后不再消费随机数
+    let calls = 0;
+    expect(
+      tryImmortalSigil(r, () => {
+        calls += 1;
+        return 0;
+      }),
+    ).toBe(false);
+    expect(calls).toBe(0);
+    r.relics.stars["immortal-sigil"] = 2;
     r.hp = 0;
     r.invuln = 0;
-    expect(tryImmortalSigil(r)).toBe(false);
-    r.relics.stars["immortal-sigil"] = 2;
-    expect(tryImmortalSigil(r)).toBe(true);
-    expect(tryImmortalSigil(createRun("mage"))).toBe(false);
+    expect(tryImmortalSigil(r, () => 0.99)).toBe(false);
+    expect(tryImmortalSigil(r, () => 0.49)).toBe(true);
+    expect(r.relics.immortalUsed).toBe(2);
+    expect(tryImmortalSigil(createRun("mage"), () => 0)).toBe(false);
   });
 });
 
