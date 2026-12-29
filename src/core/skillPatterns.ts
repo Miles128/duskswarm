@@ -405,6 +405,19 @@ export function hasRecordedHit(
   return false;
 }
 
+/** 角度转向：当前朝向朝目标朝向最多旋转 maxStep 弧度（最短角差，用于回旋飞刃追踪与返程） */
+export function rotateAngleToward(
+  current: number,
+  target: number,
+  maxStep: number,
+): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  if (Math.abs(diff) <= maxStep) return target;
+  return current + Math.sign(diff) * Math.max(0, maxStep);
+}
+
 export function recordBulletHit(
   ids: Int32Array,
   count: number,

@@ -16,6 +16,7 @@ import {
   pickStartSkillTarget,
   freezeDurationForTarget,
   damageTargetWithFollowup,
+  computeBloodEdgeBuff,
   computeSliceBuff,
   SLICE_BUFF_DURATION,
   MAX_DOT_SOURCES,
@@ -285,6 +286,28 @@ describe("P0 场景与模型共享纯规则（隐身、初始索敌、切割）"
     });
     for (let i = 1; i < uplifts.length; i++) {
       expect(uplifts[i]! / uplifts[i - 1]!).toBeCloseTo(1.25, 8);
+    }
+  });
+});
+
+describe("血刃普攻增伤/吸血增益纯规则", () => {
+  it("按连击点线性增伤、10 点达 +100% 上限，存续期拒绝重复施放且精研每层 +25%", () => {
+    const first = computeBloodEdgeBuff(0, 10, 0.1, 2, 1, 12);
+    expect(first.canCast).toBe(true);
+    if (!first.canCast) return;
+    expect(first.bloodTimer).toBe(12);
+    expect(first.bloodDmgMul).toBeCloseTo(2, 8);
+    expect(computeBloodEdgeBuff(11, 3, 0.1, 2, 1, 12).canCast).toBe(false);
+    const low = computeBloodEdgeBuff(0, 1, 0.1, 2, 1, 12);
+    expect(low.canCast).toBe(true);
+    if (low.canCast) {
+      expect(low.bloodDmgMul).toBeCloseTo(1.1, 8);
+    }
+    const capped = computeBloodEdgeBuff(0, 99, 0.1, 2, 1, 12);
+    if (capped.canCast) expect(capped.bloodDmgMul).toBeCloseTo(2, 8);
+    const grown = computeBloodEdgeBuff(0, 3, 0.1, 2, 1.25, 12);
+    if (grown.canCast) {
+      expect(grown.bloodDmgMul - 1).toBeCloseTo(0.3 * 1.25, 8);
     }
   });
 });

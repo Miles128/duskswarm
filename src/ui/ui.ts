@@ -32,6 +32,11 @@ import {
 } from "../core/minimap";
 import type { GameMap } from "../core/terrain";
 import { landmarkMarkerStyle, type LandmarkStore } from "../core/landmarks";
+import {
+  regionStatusAt,
+  visitedRegionCount,
+  type RegionStore,
+} from "../core/regions";
 import { MINIMAP_HIDDEN_MEDIA_QUERY } from "../core/viewport";
 
 export interface UiCallbacks {
@@ -87,6 +92,10 @@ export interface HudData {
   /** 潜行者切割增益：剩余秒数与普攻攻速倍率（未生效为 0 / 1） */
   sliceTimer: number;
   sliceSpeedMul: number;
+  /** 潜行者血刃增益：剩余秒数、普攻伤害倍率与吸血比例（未生效为 0 / 1 / 0） */
+  bloodTimer: number;
+  bloodDmgMul: number;
+  bloodHealPct: number;
   /** 潜行者隐身剩余秒数（0 表示未隐身） */
   stealthTimer: number;
   /** 潜行者闪避增益剩余秒数（0 表示未生效） */
@@ -753,6 +762,7 @@ export class Ui {
     px: number,
     py: number,
     landmarks?: LandmarkStore,
+    regions?: RegionStore,
   ): void {
     if (this.minimapHiddenQuery?.matches) return;
     if (!this.minimapCtx) {
@@ -786,7 +796,18 @@ export class Ui {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(half - 2, half - 2, 4, 4);
 
-    const label = `${map.name} · (${Math.floor(px)}, ${Math.floor(py)})`;
+    const labelParts = [map.name, `(${Math.floor(px)}, ${Math.floor(py)})`];
+    if (regions) {
+      const status = regionStatusAt(regions, px, py);
+      labelParts.push(`片区(${status.coord.x},${status.coord.y})`);
+      if (status.state?.visited) labelParts.push("已探访");
+      if (status.spawnRateMul < 0.999) {
+        labelParts.push(`刷怪×${status.spawnRateMul.toFixed(2)}`);
+      }
+      const visited = visitedRegionCount(regions);
+      if (visited > 0) labelParts.push(`探访${visited}`);
+    }
+    const label = labelParts.join(" · ");
     if (this.minimapLabel.textContent !== label) {
       this.minimapLabel.textContent = label;
     }
@@ -983,6 +1004,11 @@ export class Ui {
       if (d.sliceTimer > 0) {
         buffs.push(
           `切割 ${Math.ceil(d.sliceTimer)}s · 攻速×${d.sliceSpeedMul.toFixed(1)}`,
+        );
+      }
+      if (d.bloodTimer > 0) {
+        buffs.push(
+          `血刃 ${Math.ceil(d.bloodTimer)}s · 普攻×${d.bloodDmgMul.toFixed(1)} · 吸血${Math.round(d.bloodHealPct * 100)}%`,
         );
       }
       if (d.stealthTimer > 0) {

@@ -33,14 +33,7 @@
     "cardHpGrowth": 0.1,
     "cardVitalityHealPct": 0.15,
     "chestCardMaxStacks": 10,
-    "skillUnlockLevels": [
-      2,
-      4,
-      6,
-      8,
-      10,
-      12
-    ],
+    "skillUnlockLevels": [2, 4, 6, 8, 10, 12],
     "skillBurstWeight": 18,
     "skillAoeWeight": 12,
     "masteryStartWeight": 8,
@@ -60,7 +53,12 @@
     "sliceBuffDuration": 12,
     "sliceRecastMinTimer": 1,
     "bossFreezeDurationMul": 0.35,
-    "zoneFirstTickMaxDelay": 0.15
+    "zoneFirstTickMaxDelay": 0.15,
+    "boomerangTurnRate": 9,
+    "boomerangReturnLife": 2.5,
+    "boomerangCatchRadius": 0.6,
+    "boomerangTravelMul": 1.8,
+    "boomerangSeekRadius": 12
   },
   "enemyAi": {
     "spitterMinDist": 4.5,
@@ -95,7 +93,13 @@
     "cacheMaxFightTime": 75,
     "cacheRerollReward": 1,
     "cacheCoinCount": 26,
-    "cacheCoinValue": 2
+    "cacheCoinValue": 2,
+    "altarTriggerRadius": 3.4
+  },
+  "regions": {
+    "dwellGraceSeconds": 20,
+    "dwellRampSeconds": 60,
+    "minSpawnRateMul": 0.2
   },
   "loot": {
     "basePickupRadius": 3.2,

@@ -11,6 +11,7 @@ import {
 import { Rng } from "./rng";
 import { mergeSlowState } from "./combat";
 import { createLandmarkStore, type LandmarkStore } from "./landmarks";
+import { createRegionStore, type RegionStore } from "./regions";
 import {
   createRelicRunState,
   type ChestTier,
@@ -238,8 +239,10 @@ export interface RunState {
   rng: Rng;
   /** 纯表现随机流：粒子散布、飘字抖动等，不能影响玩法随机序列 */
   fxRng: Rng;
-  /** 各地标进度（灵泉剩余池、藏宝点守卫战状态），key 为地标 id */
+  /** 各地标进度（灵泉剩余池、藏宝点守卫战状态、祭坛点亮状态），key 为地标 id */
   landmarks: LandmarkStore;
+  /** 各片区滞留计时与探访记忆，key 为 "片区dx,片区dy" */
+  regions: RegionStore;
   classDef: ClassDef;
   time: number;
   level: number;
@@ -283,6 +286,10 @@ export interface RunState {
   /** 切割：普攻攻速增益剩余秒数与当前倍率（未生效为 0 / 1） */
   sliceTimer: number;
   sliceSpeedMul: number;
+  /** 血刃：普攻增伤与吸血增益剩余秒数、当前增伤倍率与吸血比例（未生效为 0 / 1 / 0） */
+  bloodTimer: number;
+  bloodDmgMul: number;
+  bloodHealPct: number;
   /** 敌方减速剩余秒数与移速乘数（全局取最强不叠乘，上限 30%） */
   slowTimer: number;
   slowMul: number;
@@ -454,6 +461,7 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     rng: new Rng(seed),
     fxRng: new Rng((seed ^ 0x9e3779b9) >>> 0),
     landmarks: createLandmarkStore(),
+    regions: createRegionStore(),
     classDef,
     time: 0,
     level: 1,
@@ -484,6 +492,9 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     lastFinisherTime: -1,
     sliceTimer: 0,
     sliceSpeedMul: 1,
+    bloodTimer: 0,
+    bloodDmgMul: 1,
+    bloodHealPct: 0,
     slowTimer: 0,
     slowMul: 1,
     slowZoneTimer: 0,
@@ -1168,12 +1179,40 @@ export function sliceAttackSpeedMul(run: RunState): number {
   return run.sliceTimer > 0 ? Math.max(1, run.sliceSpeedMul) : 1;
 }
 
+/** 当前血刃增益提供的普攻伤害倍率（未生效为 1） */
+export function basicAttackDamageMul(run: RunState): number {
+  return run.bloodTimer > 0 ? Math.max(1, run.bloodDmgMul) : 1;
+}
+
+/** 当前血刃增益提供的普攻吸血比例（未生效为 0） */
+export function basicAttackLifestealPct(run: RunState): number {
+  return run.bloodTimer > 0 ? Math.max(0, run.bloodHealPct) : 0;
+}
+
+/** 普攻实际造成伤害按血刃吸血比例回复生命，返回实际回复量（满血为 0） */
+export function applyBasicAttackLifesteal(
+  run: RunState,
+  dealt: number,
+): number {
+  if (!Number.isFinite(dealt) || dealt <= 0) return 0;
+  const pct = basicAttackLifestealPct(run);
+  if (pct <= 0) return 0;
+  return heal(run, dealt * pct);
+}
+
 /** 推进跨帧战斗增益计时：切割 / 隐身 / 闪避 / 残影；到期自动复位 */
 export function tickCombatBuffs(run: RunState, dt: number): void {
   const d = Math.max(0, dt);
   if (run.sliceTimer > 0) {
     run.sliceTimer = Math.max(0, run.sliceTimer - d);
     if (run.sliceTimer <= 0) run.sliceSpeedMul = 1;
+  }
+  if (run.bloodTimer > 0) {
+    run.bloodTimer = Math.max(0, run.bloodTimer - d);
+    if (run.bloodTimer <= 0) {
+      run.bloodDmgMul = 1;
+      run.bloodHealPct = 0;
+    }
   }
   if (run.stealthTimer > 0)
     run.stealthTimer = Math.max(0, run.stealthTimer - d);

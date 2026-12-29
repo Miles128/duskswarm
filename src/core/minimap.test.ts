@@ -87,7 +87,7 @@ describe("小地图纯逻辑", () => {
     for (const item of list) {
       expect(item.distance).toBeGreaterThanOrEqual(3);
       expect(["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"]).toContain(item.arrow);
-      expect(["古遗迹", "灵泉石环"]).toContain(item.label);
+      expect(["古遗迹", "灵泉石环", "古老祭坛"]).toContain(item.label);
     }
     if (list.length === 2) {
       expect(list[1]!.distance).toBeGreaterThanOrEqual(list[0]!.distance);

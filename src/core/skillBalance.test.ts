@@ -368,7 +368,11 @@ describe("groupDpsFactor 分档与模型群伤排序一致", () => {
       aoes.reduce((s, a) => s + (a.groupDpsFactor ?? 0), 0) / aoes.length;
     expect(meanGdf).toBeGreaterThan(2.1);
     expect(meanGdf).toBeLessThan(2.6);
-    const special = new Set(["slice-and-dice", "shadow-whip"]);
+    const special = new Set([
+      "slice-and-dice",
+      "shadow-whip",
+      "rogue-backlash",
+    ]);
     const normal = aoes.filter((a) => !special.has(a.id));
     const brs: number[] = [];
     for (const a of normal) {

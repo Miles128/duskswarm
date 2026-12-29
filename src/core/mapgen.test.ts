@@ -629,6 +629,7 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
       const kinds = new Set(list.map((l) => l.kind));
       expect(kinds.has("shrine")).toBe(true);
       expect(kinds.has("ruin")).toBe(true);
+      expect(kinds.has("altar")).toBe(true);
       for (let i = 1; i < list.length; i++) {
         const prev = list[i - 1]!;
         const cur = list[i]!;
@@ -641,7 +642,7 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
           isBlockedKind(tileAt(m, Math.floor(lm.x), Math.floor(lm.y))),
         ).toBe(false);
         expect(lm.id.length).toBeGreaterThan(0);
-        // 交互圈半径（灵泉 3.4 / 藏宝 4.2）内不能有阻挡与伤害地形
+        // 交互圈半径（灵泉 / 祭坛 3.4、藏宝 4.2）内不能有阻挡与伤害地形
         const radius = lm.kind === "ruin" ? 4.2 : 3.4;
         for (let dy = -Math.floor(radius); dy <= Math.floor(radius); dy++) {
           for (let dx = -Math.floor(radius); dx <= Math.floor(radius); dx++) {

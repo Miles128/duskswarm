@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALTAR_TRIGGER_RADIUS,
   CACHE_COIN_COUNT,
   CACHE_MAX_FIGHT_TIME,
   CACHE_REROLL_REWARD,
@@ -14,6 +15,7 @@ import {
   landmarkProgressOf,
   stepCacheFight,
   stepSpring,
+  triggerAltar,
   triggerCache,
 } from "./landmarks";
 import { createRun } from "./run";
@@ -107,5 +109,18 @@ describe("地标玩法状态机", () => {
     expect(fresh.radar.length).toBeGreaterThan(0);
     expect(fresh.color).toBe(landmarkMarkerStyle(p, "shrine").color);
     expect(fresh.alpha).toBeGreaterThan(0.5);
+  });
+
+  it("祭坛只能点亮一次，点亮前后标记样式明显不同", () => {
+    expect(ALTAR_TRIGGER_RADIUS).toBeGreaterThan(2.5);
+    const p = landmarkProgressOf(createLandmarkStore(), "altar-1");
+    expect(p.altarLit).toBe(false);
+    const unlit = landmarkMarkerStyle(p, "altar");
+    expect(triggerAltar(p)).toBe(true);
+    expect(p.altarLit).toBe(true);
+    expect(triggerAltar(p)).toBe(false);
+    const lit = landmarkMarkerStyle(p, "altar");
+    expect(lit.radar).not.toBe(unlit.radar);
+    expect(lit.alpha).toBeGreaterThan(unlit.alpha);
   });
 });

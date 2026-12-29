@@ -301,6 +301,35 @@ export function computeSliceBuff(
   };
 }
 
+/**
+ * 血刃（普攻增伤 + 吸血）增益纯状态计算（场景与模型共用）：
+ * - 与切割共享「存续剩余 > 1s 拒绝重复施放」与固定持续时间；
+ * - 每次覆盖 basicDmgMul，不永久锁历史最高倍率；
+ * - 普攻增伤随精研成长倍率同比放大；吸血比例固定取技能配置，不随精研膨胀。
+ */
+export function computeBloodEdgeBuff(
+  bloodTimer: number,
+  comboPoints: number,
+  perPoint: number,
+  cap: number,
+  growthMul: number,
+  duration: number = SLICE_BUFF_DURATION,
+):
+  | { canCast: false }
+  | { canCast: true; bloodTimer: number; bloodDmgMul: number } {
+  if (bloodTimer > SLICE_RECAST_MIN_TIMER) return { canCast: false };
+  const p = Math.max(0, Math.floor(comboPoints));
+  const dmgMul = Math.min(
+    cap * growthMul,
+    Math.max(1, 1 + p * perPoint * growthMul),
+  );
+  return {
+    canCast: true,
+    bloodTimer: Math.max(0.1, duration),
+    bloodDmgMul: dmgMul,
+  };
+}
+
 /** 冻结实际时长：精英/巨型等抗性目标减半 */
 export const BOSS_FREEZE_DURATION_MUL = BALANCE.combat.bossFreezeDurationMul;
 export const ZONE_FIRST_TICK_MAX_DELAY = BALANCE.combat.zoneFirstTickMaxDelay;

@@ -71,7 +71,8 @@ describe("beam / call / orbit / cone 精研形态模型", () => {
           s.kind === "call" ||
           s.kind === "orbit" ||
           s.kind === "cone" ||
-          s.kind === "strike"),
+          s.kind === "strike" ||
+          s.boomerang === true),
     );
     expect(pool.length).toBeGreaterThanOrEqual(15);
     for (const s of pool) {

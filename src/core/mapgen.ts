@@ -6,6 +6,7 @@
  * - 2×2 片区组成超级块，块内互通、块间按确定性桥接，形成有主次、环路与死路的宏观拓扑。
  */
 import { BALANCE } from "./balance";
+import type { LandmarkKind } from "./landmarks";
 import {
   DISTRICT_SIZE,
   DISTRICT_SPAWN,
@@ -218,7 +219,7 @@ export function buildMapForSelection(
 
 export interface LandmarkInfo {
   id: string;
-  kind: "ruin" | "shrine";
+  kind: LandmarkKind;
   x: number;
   y: number;
 }

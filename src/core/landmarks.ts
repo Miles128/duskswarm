@@ -15,6 +15,9 @@ export const CACHE_MAX_FIGHT_TIME = BALANCE.landmarks.cacheMaxFightTime;
 export const CACHE_REROLL_REWARD = BALANCE.landmarks.cacheRerollReward;
 export const CACHE_COIN_COUNT = BALANCE.landmarks.cacheCoinCount;
 export const CACHE_COIN_VALUE = BALANCE.landmarks.cacheCoinValue;
+export const ALTAR_TRIGGER_RADIUS = BALANCE.landmarks.altarTriggerRadius;
+
+export type LandmarkKind = "ruin" | "shrine" | "altar";
 
 export interface LandmarkProgress {
   /** 灵泉剩余可回复生命比例（占最大生命，0 表示枯竭） */
@@ -23,6 +26,8 @@ export interface LandmarkProgress {
   cacheStatus: "dormant" | "fighting" | "done";
   /** 守卫战已进行秒数 */
   fightTimer: number;
+  /** 祭坛是否已点亮（仅 altar 使用） */
+  altarLit: boolean;
 }
 
 export type LandmarkStore = Record<string, LandmarkProgress>;
@@ -36,6 +41,7 @@ export function defaultLandmarkProgress(): LandmarkProgress {
     springLeftPct: SPRING_MAX_HEAL_PCT,
     cacheStatus: "dormant",
     fightTimer: 0,
+    altarLit: false,
   };
 }
 
@@ -104,6 +110,13 @@ export function cacheGuardCount(runLevel: number): number {
   return Math.min(16, 8 + Math.floor(Math.max(1, runLevel) / 4));
 }
 
+/** 点亮祭坛（仅首次成功）；点亮后可获得宝箱并登记片区探访 */
+export function triggerAltar(prog: LandmarkProgress): boolean {
+  if (prog.altarLit) return false;
+  prog.altarLit = true;
+  return true;
+}
+
 export interface LandmarkMarkerStyle {
   /** 地面光环 Phaser 色值 */
   color: number;
@@ -115,13 +128,18 @@ export interface LandmarkMarkerStyle {
 /** 统一推导地标地面光环与小地图颜色（已完成/枯竭置灰，UI 传 undefined 时按初始态） */
 export function landmarkMarkerStyle(
   prog: LandmarkProgress | undefined,
-  kind: "ruin" | "shrine",
+  kind: LandmarkKind,
 ): LandmarkMarkerStyle {
   if (kind === "shrine") {
     const depleted = (prog?.springLeftPct ?? SPRING_MAX_HEAL_PCT) <= 0;
     return depleted
       ? { color: 0x5a6468, alpha: 0.22, radar: "#5c6a6c" }
       : { color: 0x5fe8c8, alpha: 0.6, radar: "#69e2d2" };
+  }
+  if (kind === "altar") {
+    return prog?.altarLit
+      ? { color: 0xffe07a, alpha: 0.8, radar: "#ffe07a" }
+      : { color: 0xc98a3d, alpha: 0.45, radar: "#c98a3d" };
   }
   const status = prog?.cacheStatus ?? "dormant";
   if (status === "fighting") {

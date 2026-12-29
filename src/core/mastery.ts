@@ -606,6 +606,19 @@ export function learnableProjectileSpec(
             dotMul: 1.15,
           };
           break;
+        case "rogue-backlash":
+          shape = {
+            ...base,
+            count: 2,
+            spreadRad: degToRad(20),
+            aoeRadius: def.aoeRadius,
+            bounces: baseBounces,
+            pierce: base.pierce,
+            damageMul: 1,
+            slowMul: 1,
+            dotMul: 1,
+          };
+          break;
         case "flame-volley":
           shape = {
             count: 5,
