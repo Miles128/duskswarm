@@ -23,6 +23,7 @@ import {
   orbitSweepHitsPoint,
   callStrikeSplashRule,
   pointInCone,
+  projectileFanAngle,
   SKILL_ACQUIRE_RANGE_BONUS,
 } from "./skillPatterns";
 import { Rng } from "./rng";
@@ -534,10 +535,8 @@ function simulateOneCast(
       );
       const target = layout[targetIdx]!;
       const baseAngle = Math.atan2(target.y - py, target.x - px);
-      const start = baseAngle - spreadRad / 2;
       for (let i = 0; i < count; i++) {
-        const ang =
-          count === 1 ? baseAngle : start + (spreadRad * i) / (count - 1);
+        const ang = projectileFanAngle(baseAngle, spreadRad, count, i);
         spawnBullet(
           px + Math.cos(ang) * 0.45,
           py + Math.sin(ang) * 0.45,

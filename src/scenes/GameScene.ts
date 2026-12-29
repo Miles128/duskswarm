@@ -301,6 +301,9 @@ import {
   ultMageTickDamage,
   ultPriestPlagueDps,
   heal,
+  manaRegenOf,
+  noteClassSkillPlayerHit,
+  paladinBasicAttackManaGain,
   parseRunSeedParam,
   payEnergy,
   payMana,
@@ -311,6 +314,9 @@ import {
   moveSpeedOf,
   regenEnergy,
   regenMana,
+  regenRage,
+  startClassSkill,
+  tickClassSkill,
   registerKill,
   resolvePerfectDodge,
   rollEvasion,
@@ -507,6 +513,8 @@ import {
   BULLET_HIT_RECORD_CAPACITY,
   orbitBladeAngle,
   orbitSweepHitsPoint,
+  pickDensestBeamAngle,
+  projectileFanAngle,
   recordBulletHit,
   moveBackSwingDir,
   pointInCone,
@@ -1363,6 +1371,7 @@ export class GameScene extends Phaser.Scene {
       onCastSkill: (slotIndex) => this.tryCastSkillSlot(slotIndex),
       onUlt: () => this.tryUlt(),
       onDash: () => this.tryDash(),
+      onClassSkill: () => this.tryClassSkill(),
       onPauseToggle: () => this.togglePause(),
       onResume: () => this.setPaused(false),
       onRestartSame: () =>
@@ -2228,6 +2237,11 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (key === "q" || key === "Q" || key === "e" || key === "E") {
       this.tryUlt();
+    } else if (key === "f" || key === "F") {
+      if (this.mode === "playing") {
+        ev.preventDefault();
+        this.tryClassSkill();
+      }
     } else if (/^[1-6]$/.test(key)) {
       if (this.mode === "playing") {
         ev.preventDefault();
@@ -2361,6 +2375,35 @@ export class GameScene extends Phaser.Scene {
       }
     }
     return true;
+  }
+
+  /** 固定职业主动技能（法师唤醒）：每秒回复 10% 最大生命与法力，持续 10 秒 */
+  private tryClassSkill(): void {
+    const run = this.run;
+    if (!run || this.mode !== "playing") return;
+    const def = run.classDef.classSkill;
+    if (!def || !startClassSkill(run)) return;
+    const p = this.player;
+    const col = colorNum(run.classDef.color);
+    this.audio.sfx.skill("ice");
+    this.skillFx.spawnSigil(p.x, p.y, 2.4, "rune", col, def.duration, {
+      alpha: 0.85,
+      followPlayer: true,
+    });
+    this.skillFx.spawnVerticalPillar(
+      p.x,
+      p.y,
+      1.4,
+      10,
+      0x9fe4ff,
+      0.6,
+      "arcane",
+    );
+    this.spawnRing(p.x, p.y, col, 2.2, 0.35, 0.85);
+    this.pf.burst("heal", col, p.x, p.y, 12, { z: 0.35 });
+    this.pf.burst("spark", 0x8ec5ff, p.x, p.y, 8, { z: 0.4 });
+    this.spawnFloatLabel(p.x, p.y - 0.55, `${def.name}!`, "#8ec5ff");
+    this.syncHud();
   }
 
   private tryUlt(): void {
@@ -2664,6 +2707,8 @@ export class GameScene extends Phaser.Scene {
       run.dashCooldown = Math.max(0, run.dashCooldown - dt * cdMul);
     if (run.ultCooldown > 0)
       run.ultCooldown = Math.max(0, run.ultCooldown - dt * cdMul);
+    if (run.classSkillCooldown > 0)
+      run.classSkillCooldown = Math.max(0, run.classSkillCooldown - dt * cdMul);
     if (run.invuln > 0) {
       run.invuln = Math.max(0, run.invuln - dt);
       if (run.invuln <= 0) disarmPerfectDodge(run);
@@ -2689,6 +2734,8 @@ export class GameScene extends Phaser.Scene {
     if (this.mode !== "playing") return;
     regenMana(run, dt);
     regenEnergy(run, dt);
+    tickClassSkill(run, dt);
+    if (regenRage(run, dt)) this.castFinisher();
     const chaliceDrops = stepRelicTimers(run, dt);
     for (let i = 0; i < chaliceDrops; i++) {
       this.dropHealOrb(
@@ -4124,6 +4171,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!ok) return false;
     payMana(run, cost);
+    if (run.classDef.id === "paladin") paladinBasicAttackManaGain(run);
     run.startSkillCooldown = startSkillCooldownOf(run);
     if (run.stealthTimer > 0) run.stealthTimer = 0;
     if (this.mode === "playing" && run.classDef.id === "paladin") {
@@ -4359,7 +4407,6 @@ export class GameScene extends Phaser.Scene {
           count === 1
             ? 0
             : Math.max(spec.spreadRad, prism.extraProjectiles > 0 ? 0.24 : 0);
-        const start = baseAngle - spreadRad / 2;
         const aoeRadius = spec.aoeRadius * area;
         const slowPct = (def.slow ?? 0) * spec.slowMul;
         const dot = dotDps * spec.dotMul * comboMul;
@@ -4392,8 +4439,7 @@ export class GameScene extends Phaser.Scene {
               )
             : 2.2;
         for (let i = 0; i < count; i++) {
-          const ang =
-            count === 1 ? baseAngle : start + (spreadRad * i) / (count - 1);
+          const ang = projectileFanAngle(baseAngle, spreadRad, count, i);
           this.spawnBullet(
             p.x + Math.cos(ang) * 0.45,
             p.y + Math.sin(ang) * 0.45,
@@ -5248,7 +5294,12 @@ export class GameScene extends Phaser.Scene {
     const halfW = (def.beamWidth ?? 0.8) * area * spec.widthMul;
     const cross = Boolean(def.cross);
     const length = (cross ? def.aoeRadius : def.range) * area * spec.lengthMul;
-    const baseAngle = Math.atan2(target.y - p.y, target.x - p.x);
+    const autoAimAngle =
+      def.id === "arcane-beam" && !cross
+        ? pickDensestBeamAngle(p.x, p.y, this.enemies, length, halfW)
+        : null;
+    const baseAngle =
+      autoAimAngle ?? Math.atan2(target.y - p.y, target.x - p.x);
     const cx = cross ? target.x : p.x;
     const cy = cross ? target.y : p.y;
     this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
@@ -5389,7 +5440,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.audio.sfx.skill(sfxKind);
-    this.triggerPlayerAttackAnim(target.x, target.y, 0.36);
+    const aimX =
+      autoAimAngle !== null ? p.x + Math.cos(autoAimAngle) * length : target.x;
+    const aimY =
+      autoAimAngle !== null ? p.y + Math.sin(autoAimAngle) * length : target.y;
+    this.triggerPlayerAttackAnim(aimX, aimY, 0.36);
     if (run.classDef.id === "warrior" && hits > 0) {
       this.gainClassResource(3 * Math.min(hits, 3));
     }
@@ -10501,6 +10556,14 @@ export class GameScene extends Phaser.Scene {
   private hurtPlayer(raw: number, refreshInvuln: boolean): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
+    if (noteClassSkillPlayerHit(run) && run.classSkillTimer > 0) {
+      this.spawnFloatLabel(
+        this.player.x,
+        this.player.y - 0.45,
+        "唤醒效果减半",
+        "#9fb4de",
+      );
+    }
     const before = run.hp + run.shield;
     const boon = this.playerTerrainBoon();
     const hpLost = applyDamage(run, raw * boon.damageTakenMul);
@@ -10652,6 +10715,8 @@ export class GameScene extends Phaser.Scene {
     this.mode = "dead";
     run.ultTimer = 0;
     run.ultPulseTimer = 0;
+    run.classSkillTimer = 0;
+    run.classSkillHalvedTimer = 0;
     this.dashTimer = 0;
     this.resetStick();
     this.audio.setMode("dead");
@@ -11400,11 +11465,19 @@ export class GameScene extends Phaser.Scene {
       resource: run.resource,
       energy: run.energy,
       energyMax: run.classDef.energy?.max ?? 0,
+      manaRegen: manaRegenOf(run),
       ultCooldown: run.ultCooldown,
       ultCooldownMax:
         run.classDef.ultimate.cooldown * run.modifiers.cooldownMul,
       ultActive: run.ultTimer > 0,
       ultRemaining: run.ultTimer,
+      classSkillCooldown: run.classSkillCooldown,
+      classSkillCooldownMax: run.classDef.classSkill
+        ? run.classDef.classSkill.cooldown * run.modifiers.cooldownMul
+        : 0,
+      classSkillActive: run.classSkillTimer > 0,
+      classSkillRemaining: run.classSkillTimer,
+      classSkillHalved: run.classSkillHalvedTimer > 0,
       finisherFlash: finisherFlashRatio(run),
       sliceTimer: run.sliceTimer,
       sliceSpeedMul: run.sliceSpeedMul,

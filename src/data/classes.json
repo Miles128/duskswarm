@@ -53,7 +53,7 @@
     "moveSpeed": 3.5,
     "passive": {
       "name": "奥术亲和",
-      "desc": "所有技能范围提升 10%，远程法术覆盖更广。"
+      "desc": "所有技能范围提升 10%；按 F 施放「唤醒」可回复生命与法力。"
     },
     "startSkill": {
       "kind": "projectile",
@@ -71,17 +71,27 @@
       "kind": "mana",
       "name": "法力",
       "max": 120,
-      "regen": 11
+      "regen": 5,
+      "mechanicDesc": "F 唤醒回蓝（受击减半）"
     },
     "ultimate": {
       "name": "暴风雪",
-      "desc": "在最近敌人处降下 5 秒暴风雪，持续造成伤害（每秒基础伤害提升 50%）并减速 40%。",
+      "desc": "在最近敌人处降下 5 秒暴风雪，每 0.4 秒造成 45 点基础伤害并减速 40%。",
       "cooldown": 30,
       "duration": 5
     },
     "startAwaken": {
       "name": "双生火球",
       "desc": "额外向两侧各发射 1 颗小火球（30% 伤害），主火球爆炸范围 +20%。"
+    },
+    "classSkill": {
+      "name": "唤醒",
+      "desc": "每秒回复 10% 最大法力与最大生命，持续 10 秒；期间被攻击后 2 秒内回复效果减半。冷却 30 秒。",
+      "cooldown": 30,
+      "duration": 10,
+      "pctPerSec": 0.1,
+      "hitHalveDuration": 2,
+      "hitHalveMul": 0.5
     }
   },
   {
@@ -114,7 +124,7 @@
       "kind": "mana",
       "name": "法力",
       "max": 100,
-      "regen": 12
+      "regen": 5
     },
     "ultimate": {
       "name": "狂野怒火",
@@ -187,7 +197,7 @@
     "moveSpeed": 3.5,
     "passive": {
       "name": "韧性",
-      "desc": "每秒回复 0.6 点生命，续航更稳。"
+      "desc": "每秒回复 0.6 点生命；溢出的治疗会转化为法力。"
     },
     "startSkill": {
       "kind": "projectile",
@@ -205,7 +215,8 @@
       "kind": "mana",
       "name": "法力",
       "max": 110,
-      "regen": 11
+      "regen": 5,
+      "mechanicDesc": "溢出治疗转化为法力"
     },
     "ultimate": {
       "name": "噬灵瘟疫",
@@ -229,7 +240,7 @@
     "moveSpeed": 3.5,
     "passive": {
       "name": "虔诚",
-      "desc": "受到的伤害降低 8%，近战站桩更稳。"
+      "desc": "受到的伤害降低 8%；十字军打击每次命中回复 5 点法力。"
     },
     "startSkill": {
       "kind": "cone",
@@ -247,7 +258,8 @@
       "kind": "mana",
       "name": "法力",
       "max": 100,
-      "regen": 11
+      "regen": 5,
+      "mechanicDesc": "普通攻击命中回复 5 法力"
     },
     "ultimate": {
       "name": "复仇之怒",

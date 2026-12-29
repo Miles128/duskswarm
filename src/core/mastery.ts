@@ -610,7 +610,7 @@ export function learnableProjectileSpec(
           shape = {
             count: 5,
             spreadRad: degToRad(6),
-            aoeRadius: def.aoeRadius * 1.15,
+            aoeRadius: def.aoeRadius,
             bounces: baseBounces,
             pierce: base.pierce,
             damageMul: 1,

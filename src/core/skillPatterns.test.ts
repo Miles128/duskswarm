@@ -14,6 +14,8 @@ import {
   recordBulletHit,
   backSwingDir,
   pointInCone,
+  pickDensestBeamAngle,
+  projectileFanAngle,
 } from "./skillPatterns";
 
 describe("直线光束与十字斩几何", () => {
@@ -74,6 +76,63 @@ describe("直线光束与十字斩几何", () => {
       0.2 + Math.PI / 8,
       8,
     );
+  });
+
+  it("偶数发投射物扇面内侧两发贴近瞄准线，外侧仍展开到 ±半扇角", () => {
+    const spread = (44 * Math.PI) / 180;
+    const angles = [0, 1, 2, 3].map((i) => projectileFanAngle(0, spread, 4, i));
+    expect(angles[0]).toBeCloseTo(-spread / 2, 8);
+    expect(angles[1]).toBeCloseTo(-angles[2]!, 8);
+    expect(Math.abs(angles[1]!)).toBeLessThan(0.05);
+    expect(angles[3]).toBeCloseTo(spread / 2, 8);
+    // 距离 11 格、半径 0.34 的目标可被内侧两发直击（弹体半径 0.3）
+    expect(11 * Math.abs(Math.sin(angles[1]!))).toBeLessThan(0.3 + 0.34);
+    expect(11 * Math.abs(Math.sin(angles[3]!))).toBeGreaterThan(0.3 + 0.34);
+    // 奇数发保持均分且含中心瞄准弹
+    expect(projectileFanAngle(0, 0.1, 5, 2)).toBeCloseTo(0, 8);
+    expect(projectileFanAngle(0, 0.1, 5, 0)).toBeCloseTo(-0.05, 8);
+  });
+
+  it("奥术洪流瞄准怪物最密集方向，平局保留最近目标方向并忽略失效目标", () => {
+    const none = pickDensestBeamAngle(0, 0, [], 10, 0.5);
+    expect(none).toBeNull();
+    const outOfRange = pickDensestBeamAngle(
+      0,
+      0,
+      [{ x: 20, y: 0, radius: 0.3 }],
+      10,
+      0.5,
+    );
+    expect(outOfRange).toBeNull();
+
+    const targets = [
+      { x: 5, y: 0, radius: 0.3 },
+      { x: 7, y: 0.1, radius: 0.3 },
+      { x: 9, y: -0.1, radius: 0.3 },
+      { x: 0, y: 5, radius: 0.3 },
+      { x: 0, y: 7, radius: 0.3 },
+      { x: -6, y: 0, radius: 0.3, active: false },
+      { x: -6, y: 0.2, radius: 0.3, active: false },
+    ];
+    const dense = pickDensestBeamAngle(0, 0, targets, 10, 0.5)!;
+    expect(dense).toBeCloseTo(0, 2);
+    const ex = Math.cos(dense) * 10;
+    const ey = Math.sin(dense) * 10;
+    expect(pointInBand(5, 0, 0, 0, ex, ey, 0.5, 0.3)).toBe(true);
+    expect(pointInBand(7, 0.1, 0, 0, ex, ey, 0.5, 0.3)).toBe(true);
+    expect(pointInBand(9, -0.1, 0, 0, ex, ey, 0.5, 0.3)).toBe(true);
+
+    const centered = pickDensestBeamAngle(
+      0,
+      0,
+      [
+        { x: 5, y: 0.3, radius: 0.2 },
+        { x: 5, y: -0.3, radius: 0.2 },
+      ],
+      10,
+      0.3,
+    )!;
+    expect(centered).toBeCloseTo(0, 3);
   });
 });
 

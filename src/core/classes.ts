@@ -165,6 +165,8 @@ export interface ResourceDef {
   max: number;
   /** 法力职业每秒回复量（kind === "mana" 必填） */
   regen?: number;
+  /** 资源专属回蓝/回资源机制短说明（用于 HUD 提示） */
+  mechanicDesc?: string;
   /** 怒气 / 连击点满值后自动释放的终结技 */
   finisherName?: string;
   finisherDesc?: string;
@@ -175,6 +177,20 @@ export interface UltimateDef {
   desc: string;
   cooldown: number;
   duration: number;
+}
+
+/** 固定职业主动技能（不占可学习技能槽，默认手动按键施放） */
+export interface ClassSkillDef {
+  name: string;
+  desc: string;
+  cooldown: number;
+  duration: number;
+  /** 每秒回复最大法力与最大生命的比例（0.1 = 10%/秒） */
+  pctPerSec: number;
+  /** 被攻击后效果减半的持续秒数 */
+  hitHalveDuration: number;
+  /** 被攻击后效果倍率（0.5 = 减半） */
+  hitHalveMul: number;
 }
 
 export interface AwakenDef {
@@ -199,6 +215,8 @@ export interface ClassDef {
   /** 第二资源：能量（潜行者：刀扇等技能消耗，随时间回复） */
   energy?: { name: string; max: number; regen: number };
   ultimate: UltimateDef;
+  /** 固定职业主动技能（如法师「唤醒」，不占可学习技能槽） */
+  classSkill?: ClassSkillDef;
 }
 
 const CLASS_IDS: readonly ClassId[] = [
@@ -241,6 +259,19 @@ export const CLASSES: readonly ClassDef[] = (
   } else {
     if (!c.resource.finisherName || !c.resource.finisherDesc)
       throw new Error(`职业 ${c.id}: 怒气/连击职业必须配置终结技`);
+  }
+  if (c.classSkill) {
+    const sk = c.classSkill;
+    if (!sk.name || !sk.desc)
+      throw new Error(`职业 ${c.id}: 固定职业技能缺少名称或描述`);
+    if (!(sk.cooldown > 0 && sk.duration > 0))
+      throw new Error(`职业 ${c.id}: 固定职业技能冷却与时长必须大于 0`);
+    if (!(sk.pctPerSec > 0 && sk.pctPerSec <= 1))
+      throw new Error(`职业 ${c.id}: 固定职业技能每秒回复比例应在 (0, 1]`);
+    if (!(sk.hitHalveDuration > 0))
+      throw new Error(`职业 ${c.id}: 固定职业技能受击减半时长必须大于 0`);
+    if (!(sk.hitHalveMul > 0 && sk.hitHalveMul <= 1))
+      throw new Error(`职业 ${c.id}: 固定职业技能受击减伤倍率应在 (0, 1]`);
   }
   if ((c.startSkill.manaCost ?? 0) !== 0)
     throw new Error(`职业 ${c.id}: 初始技能为自动连续攻击，不应消耗法力`);

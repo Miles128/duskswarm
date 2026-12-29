@@ -39,6 +39,10 @@ export interface Modifiers {
   areaMul: number;
   cooldownMul: number;
   regen: number;
+  /** 回蓝宝珠等物品提供的每秒额外资源回复（法力 / 怒气 / 能量各自独立） */
+  manaRegenAdd: number;
+  rageRegenAdd: number;
+  energyRegenAdd: number;
   skillDmgMul: number;
   /** 受到伤害倍率（越低越肉） */
   damageTakenMul: number;
@@ -152,6 +156,9 @@ export function createModifiers(): Modifiers {
     areaMul: 1,
     cooldownMul: 1,
     regen: 0,
+    manaRegenAdd: 0,
+    rageRegenAdd: 0,
+    energyRegenAdd: 0,
     skillDmgMul: 1,
     damageTakenMul: 1,
     corpseExplosionChance: 0,
@@ -359,6 +366,10 @@ export interface RunState {
   ardentDefenderCooldownTimer: number;
   /** 清算：下一次伤害必定暴击并增伤 */
   reckoningReady: boolean;
+  /** 固定职业主动技能（法师唤醒）冷却、持续与受击减半计时 */
+  classSkillCooldown: number;
+  classSkillTimer: number;
+  classSkillHalvedTimer: number;
 }
 
 /** 每局初始免费重抽次数 */
@@ -522,6 +533,9 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     vengeanceStacks: 0,
     ardentDefenderCooldownTimer: 0,
     reckoningReady: false,
+    classSkillCooldown: 0,
+    classSkillTimer: 0,
+    classSkillHalvedTimer: 0,
   };
 }
 
@@ -558,11 +572,23 @@ export function recalcMaxHp(run: RunState): void {
   run.hp = Math.max(1, Math.min(run.hp, run.maxHp));
 }
 
-export function heal(run: RunState, amount: number): void {
-  if (!Number.isFinite(amount) || !(amount > 0)) return;
+/** 治疗并返回实际回复量；牧师溢出的治疗按比例转化为法力 */
+export function heal(run: RunState, amount: number): number {
+  if (!Number.isFinite(amount) || !(amount > 0)) return 0;
   const before = run.hp;
   run.hp = Math.min(run.maxHp, run.hp + amount);
-  run.totalHealed += run.hp - before;
+  const healed = run.hp - before;
+  run.totalHealed += healed;
+  const overflow = amount - healed;
+  if (
+    overflow > 0 &&
+    run.classDef.id === "priest" &&
+    run.classDef.resource.kind === "mana"
+  ) {
+    const gain = overflow * BALANCE.run.priestOverhealManaRatio;
+    run.resource = Math.min(run.classDef.resource.max, run.resource + gain);
+  }
+  return healed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -930,7 +956,7 @@ export function skillRageGainOf(
   return Math.max(0, skill.rageGain ?? 0);
 }
 
-/** 法力职业每秒回复量（随冷却恢复倍率按指数缩放，避免急速/精进缩冷却反而加重蓝荒）；非 mana 职业为 0 */
+/** 法力职业每秒回复量：基础回蓝随冷却恢复缩放 + 回蓝宝珠等物品固定加成；非 mana 职业为 0 */
 export function manaRegenOf(run: RunState): number {
   if (!hasManaResource(run)) return 0;
   const base = run.classDef.resource.regen ?? 0;
@@ -939,7 +965,7 @@ export function manaRegenOf(run: RunState): number {
     BALANCE.run.manaRegenCooldownCap,
     Math.pow(1 / cdMul, BALANCE.run.manaRegenCooldownExponent),
   );
-  return base * factor;
+  return base * factor + Math.max(0, run.modifiers.manaRegenAdd);
 }
 
 /** 施放技能的法力消耗；非法力职业恒为 0 */
@@ -977,14 +1003,117 @@ export function regenMana(run: RunState, dt: number): void {
   );
 }
 
+/** 圣骑士普通攻击每次命中回复的法力 */
+export const PALADIN_BASIC_ATTACK_MANA_GAIN =
+  BALANCE.run.paladinBasicAttackManaGain;
+/** 圣骑士普通攻击施放成功回复法力（其他职业为 0），返回实际回复量 */
+export function paladinBasicAttackManaGain(run: RunState): number {
+  if (run.classDef.id !== "paladin") return 0;
+  const before = run.resource;
+  run.resource = Math.min(
+    run.classDef.resource.max,
+    run.resource + PALADIN_BASIC_ATTACK_MANA_GAIN,
+  );
+  return run.resource - before;
+}
+
+/** 怒气职业每秒额外回复的怒气（回蓝宝珠等物品提供）；非怒气职业为 0 */
+export function rageRegenOf(run: RunState): number {
+  if (run.classDef.resource.kind !== "rage") return 0;
+  return Math.max(0, run.modifiers.rageRegenAdd);
+}
+
+/** 推进怒气自动回复；从非满值跨到满值时返回 true（供场景触发自动终结技） */
+export function regenRage(run: RunState, dt: number): boolean {
+  const perSec = rageRegenOf(run);
+  if (perSec <= 0) return false;
+  const max = run.classDef.resource.max;
+  if (run.resource >= max) return false;
+  run.resource = Math.min(max, run.resource + perSec * Math.max(0, dt));
+  return run.resource >= max;
+}
+
+/* ------------------------- 固定职业主动技能（唤醒） ------------------------- */
+
+/** 是否可以施放固定职业主动技能（法师唤醒：非持续中且冷却完毕） */
+export function canStartClassSkill(run: RunState): boolean {
+  if (!run.classDef.classSkill) return false;
+  return run.classSkillCooldown <= 0 && run.classSkillTimer <= 0;
+}
+
+/** 施放固定职业主动技能；成功进入持续并开始冷却（受 cooldownMul 影响） */
+export function startClassSkill(run: RunState): boolean {
+  const def = run.classDef.classSkill;
+  if (!def || !canStartClassSkill(run)) return false;
+  const cdMul = run.modifiers.cooldownMul > 0 ? run.modifiers.cooldownMul : 1;
+  run.classSkillCooldown = def.cooldown * cdMul;
+  run.classSkillTimer = def.duration;
+  run.classSkillHalvedTimer = 0;
+  return true;
+}
+
+/** 玩家被攻击：固定职业主动技能持续期间进入（或刷新）效果减半计时，返回是否新进入减半 */
+export function noteClassSkillPlayerHit(run: RunState): boolean {
+  const def = run.classDef.classSkill;
+  if (!def || run.classSkillTimer <= 0) return false;
+  const newly = run.classSkillHalvedTimer <= 0;
+  run.classSkillHalvedTimer = Math.max(
+    run.classSkillHalvedTimer,
+    def.hitHalveDuration,
+  );
+  return newly;
+}
+
+/** 当前固定职业主动技能回复倍率（被攻击后的减半窗口内为 hitHalveMul） */
+export function classSkillRateMul(run: RunState): number {
+  const def = run.classDef.classSkill;
+  if (!def || run.classSkillTimer <= 0 || run.classSkillHalvedTimer <= 0)
+    return 1;
+  return def.hitHalveMul;
+}
+
+/** 推进固定职业主动技能（唤醒）：每秒回复最大生命与最大法力，受击减半窗口内按倍率折算 */
+export function tickClassSkill(run: RunState, dt: number): void {
+  const def = run.classDef.classSkill;
+  if (!def || run.classSkillTimer <= 0) return;
+  let remain = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  let guard = 0;
+  while (remain > 1e-9 && run.classSkillTimer > 1e-9 && guard++ < 8) {
+    const halved = run.classSkillHalvedTimer > 0;
+    let step = Math.min(remain, run.classSkillTimer);
+    if (halved) step = Math.min(step, run.classSkillHalvedTimer);
+    if (step <= 0) break;
+    const rate = def.pctPerSec * (halved ? def.hitHalveMul : 1);
+    const hpGain = run.maxHp * rate * step;
+    if (hpGain > 0) heal(run, hpGain);
+    if (run.classDef.resource.kind === "mana") {
+      run.resource = Math.min(
+        run.classDef.resource.max,
+        run.resource + run.classDef.resource.max * rate * step,
+      );
+    }
+    run.classSkillTimer = Math.max(0, run.classSkillTimer - step);
+    if (run.classSkillHalvedTimer > 0) {
+      run.classSkillHalvedTimer = Math.max(0, run.classSkillHalvedTimer - step);
+    }
+    remain -= step;
+    if (run.classSkillTimer <= 1e-9) {
+      run.classSkillTimer = 0;
+      run.classSkillHalvedTimer = 0;
+      break;
+    }
+  }
+}
+
 /** 是否拥有能量第二资源（潜行者） */
 export function hasEnergyResource(run: RunState): boolean {
   return Boolean(run.classDef.energy);
 }
 
-/** 能量每秒回复量；无能量职业为 0 */
+/** 能量每秒回复量（基础回复 + 回蓝宝珠等物品加成）；无能量职业为 0 */
 export function energyRegenOf(run: RunState): number {
-  return run.classDef.energy?.regen ?? 0;
+  if (!run.classDef.energy) return 0;
+  return run.classDef.energy.regen + Math.max(0, run.modifiers.energyRegenAdd);
 }
 
 /** 施放技能的能量消耗；无能量职业恒为 0 */
@@ -1014,7 +1143,10 @@ export function payEnergy(run: RunState, cost: number): boolean {
 export function regenEnergy(run: RunState, dt: number): void {
   const def = run.classDef.energy;
   if (!def) return;
-  run.energy = Math.min(def.max, run.energy + def.regen * Math.max(0, dt));
+  run.energy = Math.min(
+    def.max,
+    run.energy + energyRegenOf(run) * Math.max(0, dt),
+  );
 }
 
 /** 每点连击点的切割攻速加成与默认上限（10 点达到 200% 攻速） */

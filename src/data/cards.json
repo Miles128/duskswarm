@@ -145,6 +145,21 @@
     }
   },
   {
+    "id": "chest-mana-orb",
+    "name": "回蓝宝珠",
+    "desc": "每秒回复 1 点法力、1 点怒气、1 点能量值（可叠加 10 层）",
+    "weight": 10,
+    "maxStacks": 10,
+    "rarity": "common",
+    "category": "attribute",
+    "inDefaultPool": false,
+    "params": {
+      "manaPerSec": 1,
+      "ragePerSec": 1,
+      "energyPerSec": 1
+    }
+  },
+  {
     "id": "lethal",
     "name": "致命",
     "desc": "暴击伤害 +25%（旧版保留卡）",

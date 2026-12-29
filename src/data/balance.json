@@ -33,7 +33,14 @@
     "cardHpGrowth": 0.1,
     "cardVitalityHealPct": 0.15,
     "chestCardMaxStacks": 10,
-    "skillUnlockLevels": [2, 4, 6, 8, 10, 12],
+    "skillUnlockLevels": [
+      2,
+      4,
+      6,
+      8,
+      10,
+      12
+    ],
     "skillBurstWeight": 18,
     "skillAoeWeight": 12,
     "masteryStartWeight": 8,
@@ -294,7 +301,7 @@
     "ultPriestPlagueLifestealPct": 0.05,
     "ultMageRadius": 4.4,
     "ultMageTickInterval": 0.4,
-    "ultMageTickDamage": 33,
+    "ultMageTickDamage": 45,
     "ultMageSlowPct": 0.4,
     "ultMageSlowDuration": 0.7,
     "rogueBladeStormRadius": 6,
@@ -335,7 +342,9 @@
     "baseCritDmgMul": 2,
     "ultPriestPlagueImpactDamage": 230,
     "warriorFinisherDamageMul": 2.4,
-    "warriorFinisherRadius": 3.6
+    "warriorFinisherRadius": 3.6,
+    "paladinBasicAttackManaGain": 5,
+    "priestOverhealManaRatio": 1
   },
   "skillModel": {
     "awakenNovaRingBulletDamageMul": 0.6,

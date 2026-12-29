@@ -61,13 +61,36 @@ describe("职业资源", () => {
       const def = getClass(id);
       expect(isManaClass(id)).toBe(true);
       expect(def.resource.kind).toBe("mana");
-      expect(def.resource.regen).toBeGreaterThan(0);
+      expect(def.resource.regen).toBe(5);
       // 初始技能是自动连续普攻，不消耗法力
       expect(def.startSkill.manaCost ?? 0).toBe(0);
       expect(def.resource.finisherName).toBeUndefined();
     }
     expect(isManaClass("warrior")).toBe(false);
     expect(isManaClass("rogue")).toBe(false);
+  });
+
+  it("法师固定职业主动技能「唤醒」配置完整，其余职业不持有固定主动技能", () => {
+    const mage = getClass("mage");
+    const skill = mage.classSkill!;
+    expect(skill.name).toBe("唤醒");
+    expect(skill.duration).toBe(10);
+    expect(skill.pctPerSec).toBeCloseTo(0.1);
+    expect(skill.hitHalveDuration).toBe(2);
+    expect(skill.hitHalveMul).toBeCloseTo(0.5);
+    expect(skill.cooldown).toBeGreaterThan(skill.duration);
+    expect(skill.desc).toContain("10%");
+    for (const id of [
+      "warrior",
+      "hunter",
+      "rogue",
+      "priest",
+      "paladin",
+    ] as const) {
+      expect(getClass(id).classSkill).toBeUndefined();
+    }
+    expect(getClass("priest").resource.mechanicDesc).toContain("溢出治疗");
+    expect(getClass("paladin").resource.mechanicDesc).toContain("5");
   });
 
   it("旧版法师充能纯函数保留兼容：4 层充能后下一次强化并清零", () => {
