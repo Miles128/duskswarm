@@ -31,6 +31,7 @@ import {
 } from "../core/minimap";
 import type { GameMap } from "../core/terrain";
 import { landmarkMarkerStyle, type LandmarkStore } from "../core/landmarks";
+import { MINIMAP_HIDDEN_MEDIA_QUERY } from "../core/viewport";
 
 export interface UiCallbacks {
   onStart(classId: ClassId, mapId: MapSelectionId, seedInput: string): void;
@@ -98,6 +99,8 @@ export interface HudData {
     manaCost: number;
     /** 能量消耗（潜行者刀扇等）；无消耗为 0 */
     energyCost: number;
+    /** 怒气消耗（战士可学习技能）；无消耗为 0 */
+    rageCost: number;
     /** 连击点门槛（毒雾喷吐需至少 1 点）；无要求为 0 */
     comboCost: number;
     /** 是否为初始技能槽 */
@@ -161,6 +164,7 @@ export class Ui {
   private selectedMap: MapSelectionId = "wilds-infinite";
   private minimapCtx: CanvasRenderingContext2D | null = null;
   private minimapImageData: ImageData | null = null;
+  private readonly minimapHiddenQuery: MediaQueryList | null;
   private currentCards: CardDef[] = [];
   private picked = false;
   private rerollsLeft = 0;
@@ -267,6 +271,10 @@ export class Ui {
     this.minimapCanvas = canvasEl;
     this.minimapLabel = $("#minimap-label", this.hudEl);
     this.compassHint = $("#compass-hint", this.hudEl);
+    this.minimapHiddenQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(MINIMAP_HIDDEN_MEDIA_QUERY)
+        : null;
     const initialMap = parseMapSelectionParam(
       new URLSearchParams(window.location.search).get("map"),
     );
@@ -719,6 +727,7 @@ export class Ui {
     py: number,
     landmarks?: LandmarkStore,
   ): void {
+    if (this.minimapHiddenQuery?.matches) return;
     if (!this.minimapCtx) {
       this.minimapCtx = this.minimapCanvas.getContext("2d");
     }
@@ -1010,7 +1019,7 @@ export class Ui {
     const skillsKey = `${c.id}|${d.skillSlots
       .map(
         (sk) =>
-          `${sk.id}:${sk.mastery}:${sk.manaCost}:${sk.energyCost}:${sk.comboCost}:${sk.isStart ? 1 : 0}`,
+          `${sk.id}:${sk.mastery}:${sk.manaCost}:${sk.energyCost}:${sk.rageCost}:${sk.comboCost}:${sk.isStart ? 1 : 0}`,
       )
       .join(",")}`;
     if (skillsKey !== this.skillKey) {
@@ -1027,9 +1036,11 @@ export class Ui {
               ? `${sk.manaCost}`
               : sk.energyCost > 0
                 ? `${sk.energyCost}`
-                : sk.comboCost > 0
-                  ? "连"
-                  : "";
+                : sk.rageCost > 0
+                  ? `${sk.rageCost}`
+                  : sk.comboCost > 0
+                    ? "连"
+                    : "";
           return `
         <button class="skill-slot${sk.mastery >= 3 ? " awakened" : ""}" type="button" data-skill-index="${idx}" data-skill="${sk.id}" title="${esc(sk.name)}（${sk.isStart ? "自动施放" : `${sk.key} 键`}）">
           <span class="skill-slot-key">${sk.key}</span>
@@ -1057,6 +1068,7 @@ export class Ui {
       const noMana =
         (isMana && sk.manaCost > 0 && d.resource < sk.manaCost) ||
         (sk.energyCost > 0 && d.energy < sk.energyCost) ||
+        (sk.rageCost > 0 && d.resource < sk.rageCost) ||
         (sk.comboCost > 0 && d.resource < sk.comboCost);
       const ready = sk.remaining <= 0;
       els.root.classList.toggle("cooling", !ready);
@@ -1073,9 +1085,11 @@ export class Ui {
         ? noMana
           ? isMana
             ? "蓝"
-            : sk.energyCost > 0
-              ? "能"
-              : "连"
+            : sk.rageCost > 0
+              ? "怒"
+              : sk.energyCost > 0
+                ? "能"
+                : "连"
           : ""
         : `${Math.ceil(sk.remaining)}`;
     }

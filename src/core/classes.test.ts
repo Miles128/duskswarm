@@ -51,6 +51,7 @@ describe("职业资源", () => {
   it("资源体系：战士怒气、潜行者连击点，法猎牧骑为法力并配置回蓝", () => {
     expect(getClass("warrior").resource.kind).toBe("rage");
     expect(getClass("warrior").resource.finisherName).toBe("狂怒旋风");
+    expect(getClass("warrior").startSkill.rageCost ?? 0).toBe(0);
     expect(getClass("rogue").resource.kind).toBe("combo");
     expect(getClass("rogue").resource.finisherName).toBe("终结技");
     expect(getClass("rogue").resource.max).toBe(10);

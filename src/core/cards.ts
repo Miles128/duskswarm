@@ -3,6 +3,7 @@
  */
 import { BALANCE } from "./balance";
 import cardsJson from "../data/cards.json";
+import type { ClassId } from "./classes";
 import type { RunState } from "./run";
 import { heal, recalcMaxHp } from "./run";
 import type { Rng } from "./rng";
@@ -24,7 +25,7 @@ import {
 export type CardRarity = "common" | "rare" | "heal" | "skill";
 /** 卡牌类别决定角标文案；rarity 只负责颜色与稀有度边框，两者不再混用 */
 export type CardCategory =
-  "attribute" | "skill" | "mastery" | "awaken" | "heal" | "mechanic";
+  "attribute" | "skill" | "mastery" | "awaken" | "heal" | "mechanic" | "talent";
 
 const CARD_CATEGORY_LABEL: Record<CardCategory, string> = {
   attribute: "属性",
@@ -33,6 +34,7 @@ const CARD_CATEGORY_LABEL: Record<CardCategory, string> = {
   awaken: "觉醒",
   heal: "恢复",
   mechanic: "特效",
+  talent: "天赋",
 };
 
 export function cardCategoryLabel(category: CardCategory): string {
@@ -49,6 +51,8 @@ export interface CardDef {
   category: CardCategory;
   /** 是否进入默认升级卡池；false 为保留的旧卡实现，不参与默认抽取 */
   inDefaultPool: boolean;
+  /** 职业专属被动天赋卡所属职业；普通卡与通用卡省略 */
+  classId?: ClassId;
   apply(run: RunState): void;
 }
 
@@ -79,6 +83,7 @@ interface RawCardData {
   rarity: CardRarity;
   category: CardCategory;
   inDefaultPool: boolean;
+  classId?: ClassId;
   params: Record<string, number>;
 }
 
@@ -95,6 +100,15 @@ const CARD_CATEGORIES: readonly CardCategory[] = [
   "awaken",
   "heal",
   "mechanic",
+  "talent",
+];
+const TALENT_CLASS_IDS: readonly ClassId[] = [
+  "warrior",
+  "mage",
+  "hunter",
+  "rogue",
+  "priest",
+  "paladin",
 ];
 const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
   "blade",
@@ -119,6 +133,30 @@ const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
   "ricochet",
   "chain-lightning",
   "ember-essence",
+  "talent-warrior-flurry",
+  "talent-warrior-titans-grip",
+  "talent-warrior-blood-craze",
+  "talent-warrior-second-wind",
+  "talent-mage-ignite",
+  "talent-mage-shatter",
+  "talent-mage-clearcasting",
+  "talent-mage-hot-streak",
+  "talent-hunter-piercing-shots",
+  "talent-hunter-lone-wolf",
+  "talent-hunter-lock-and-load",
+  "talent-hunter-sniper-training",
+  "talent-rogue-seal-fate",
+  "talent-rogue-lethality",
+  "talent-rogue-deadly-poison",
+  "talent-rogue-nightstalker",
+  "talent-priest-surge-of-light",
+  "talent-priest-vampiric-embrace",
+  "talent-priest-spirit-tap",
+  "talent-priest-spirit-of-redemption",
+  "talent-paladin-seal-of-command",
+  "talent-paladin-vengeance",
+  "talent-paladin-ardent-defender",
+  "talent-paladin-reckoning",
 ]);
 
 const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
@@ -144,6 +182,59 @@ const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
   ricochet: ["bounces"],
   "chain-lightning": ["cap", "add"],
   "ember-essence": ["damageMul"],
+  "talent-warrior-flurry": ["perStack", "maxStacks", "duration"],
+  "talent-warrior-titans-grip": ["radius", "maxTargets", "damagePct"],
+  "talent-warrior-blood-craze": ["healPctPerSec", "duration"],
+  "talent-warrior-second-wind": [
+    "threshold",
+    "healPct",
+    "duration",
+    "cooldown",
+    "slowRadius",
+    "slowPct",
+    "slowDuration",
+  ],
+  "talent-mage-ignite": ["pct", "duration"],
+  "talent-mage-shatter": [
+    "radius",
+    "damagePct",
+    "slowPct",
+    "slowDuration",
+    "cooldown",
+  ],
+  "talent-mage-clearcasting": ["chance", "cooldownCut", "duration"],
+  "talent-mage-hot-streak": ["stacks", "radius", "explosionPct"],
+  "talent-hunter-piercing-shots": ["pct", "duration"],
+  "talent-hunter-lone-wolf": ["splitCount", "damagePct"],
+  "talent-hunter-lock-and-load": ["interval", "killRefreshChance"],
+  "talent-hunter-sniper-training": ["requiredTime", "pierce"],
+  "talent-rogue-seal-fate": ["comboBonus"],
+  "talent-rogue-lethality": ["threshold", "damagePct"],
+  "talent-rogue-deadly-poison": ["pct", "duration"],
+  "talent-rogue-nightstalker": [
+    "comboBonus",
+    "splashRadius",
+    "splashDamagePct",
+  ],
+  "talent-priest-surge-of-light": ["chance", "healPct", "mana"],
+  "talent-priest-vampiric-embrace": ["lifestealPct"],
+  "talent-priest-spirit-tap": [
+    "duration",
+    "manaPerSec",
+    "bounceTargets",
+    "bounceDamagePct",
+    "bounceRange",
+  ],
+  "talent-priest-spirit-of-redemption": ["healPct", "invuln"],
+  "talent-paladin-seal-of-command": ["chance", "radius", "damagePct"],
+  "talent-paladin-vengeance": ["maxStacks", "radius", "damagePct"],
+  "talent-paladin-ardent-defender": [
+    "threshold",
+    "lowHpDr",
+    "saveHealPct",
+    "cooldown",
+  ],
+  "talent-paladin-reckoning": ["chance", "damageBonus"],
 };
 
 /** 卡池抽干后的无限兜底卡 id（不进常规 eligibleCards，仅抽空时出现） */
@@ -189,6 +280,22 @@ function parseCardsJson(raw: unknown): RawCardData[] {
     ) {
       throw new Error(`卡牌 ${id} 基础字段非法`);
     }
+    let classId: ClassId | undefined;
+    if (item.classId !== undefined) {
+      if (
+        typeof item.classId !== "string" ||
+        !TALENT_CLASS_IDS.includes(item.classId as ClassId)
+      ) {
+        throw new Error(`卡牌 ${id} 职业受限字段非法`);
+      }
+      classId = item.classId as ClassId;
+    }
+    if (category === "talent" && !classId) {
+      throw new Error(`天赋卡 ${id} 必须指定 classId`);
+    }
+    if (category !== "talent" && classId) {
+      throw new Error(`非天赋卡 ${id} 不应指定 classId`);
+    }
     const rawParams = item.params;
     if (!isRecord(rawParams)) {
       throw new Error(`卡牌 ${id} 缺少 params 数值表`);
@@ -214,6 +321,7 @@ function parseCardsJson(raw: unknown): RawCardData[] {
       rarity: rarity as CardRarity,
       category: category as CardCategory,
       inDefaultPool,
+      ...(classId ? { classId } : {}),
       params,
     });
   }
@@ -301,6 +409,122 @@ function applyCardEffect(
         run.modifiers.chainLightningChance + p.add!,
       );
       break;
+    case "talent-warrior-flurry":
+      run.modifiers.flurryPerStack = p.perStack!;
+      run.modifiers.flurryMaxStacks = p.maxStacks!;
+      run.modifiers.flurryDuration = p.duration!;
+      break;
+    case "talent-warrior-titans-grip":
+      run.modifiers.titanGripRadius = p.radius!;
+      run.modifiers.titanGripMaxTargets = p.maxTargets!;
+      run.modifiers.titanGripDamagePct = p.damagePct!;
+      break;
+    case "talent-warrior-blood-craze":
+      run.modifiers.bloodCrazeHealPctPerSec = p.healPctPerSec!;
+      run.modifiers.bloodCrazeDuration = p.duration!;
+      break;
+    case "talent-warrior-second-wind":
+      run.modifiers.secondWindThreshold = p.threshold!;
+      run.modifiers.secondWindHealPct = p.healPct!;
+      run.modifiers.secondWindDuration = p.duration!;
+      run.modifiers.secondWindCooldown = p.cooldown!;
+      run.modifiers.secondWindSlowRadius = p.slowRadius!;
+      run.modifiers.secondWindSlowPct = p.slowPct!;
+      run.modifiers.secondWindSlowDuration = p.slowDuration!;
+      break;
+    case "talent-mage-ignite":
+      run.modifiers.critDotPct = p.pct!;
+      run.modifiers.critDotDur = p.duration!;
+      break;
+    case "talent-mage-shatter":
+      run.modifiers.shatterRadius = p.radius!;
+      run.modifiers.shatterDamagePct = p.damagePct!;
+      run.modifiers.shatterSlowPct = p.slowPct!;
+      run.modifiers.shatterSlowDuration = p.slowDuration!;
+      run.modifiers.shatterCooldown = p.cooldown!;
+      break;
+    case "talent-mage-clearcasting":
+      run.modifiers.clearcastingChance = p.chance!;
+      run.modifiers.clearcastingCooldownCut = p.cooldownCut!;
+      run.modifiers.clearcastingDuration = p.duration!;
+      break;
+    case "talent-mage-hot-streak":
+      run.modifiers.hotStreakThreshold = p.stacks!;
+      run.modifiers.hotStreakExplosionRadius = p.radius!;
+      run.modifiers.hotStreakExplosionPct = p.explosionPct!;
+      break;
+    case "talent-hunter-piercing-shots":
+      run.modifiers.critDotPct = p.pct!;
+      run.modifiers.critDotDur = p.duration!;
+      break;
+    case "talent-hunter-lone-wolf":
+      run.modifiers.loneWolfSplitCount = p.splitCount!;
+      run.modifiers.loneWolfSplitDamagePct = p.damagePct!;
+      break;
+    case "talent-hunter-lock-and-load":
+      run.modifiers.lockAndLoadInterval = p.interval!;
+      run.modifiers.lockAndLoadKillRefreshChance = p.killRefreshChance!;
+      run.lockAndLoadTimer = 0;
+      break;
+    case "talent-hunter-sniper-training":
+      run.modifiers.sniperRequiredTime = p.requiredTime!;
+      run.modifiers.sniperPierce = p.pierce!;
+      break;
+    case "talent-rogue-seal-fate":
+      run.modifiers.sealFateComboBonus += p.comboBonus!;
+      break;
+    case "talent-rogue-lethality":
+      run.modifiers.lethalityThreshold = p.threshold!;
+      run.modifiers.lethalityDamagePct = p.damagePct!;
+      break;
+    case "talent-rogue-deadly-poison":
+      run.modifiers.startPoisonPct = p.pct!;
+      run.modifiers.startPoisonDur = p.duration!;
+      break;
+    case "talent-rogue-nightstalker":
+      run.modifiers.nightstalkerComboBonus = p.comboBonus!;
+      run.modifiers.nightstalkerSplashRadius = p.splashRadius!;
+      run.modifiers.nightstalkerSplashPct = p.splashDamagePct!;
+      break;
+    case "talent-priest-surge-of-light":
+      run.modifiers.surgeOfLightChance = p.chance!;
+      run.modifiers.surgeOfLightHealPct = p.healPct!;
+      run.modifiers.surgeOfLightMana = p.mana!;
+      break;
+    case "talent-priest-vampiric-embrace":
+      run.modifiers.lifestealPct += p.lifestealPct!;
+      break;
+    case "talent-priest-spirit-tap":
+      run.modifiers.spiritTapDuration = p.duration!;
+      run.modifiers.spiritTapManaPerSec = p.manaPerSec!;
+      run.modifiers.spiritTapBounceTargets = p.bounceTargets!;
+      run.modifiers.spiritTapBounceDamagePct = p.bounceDamagePct!;
+      run.modifiers.spiritTapBounceRange = p.bounceRange!;
+      break;
+    case "talent-priest-spirit-of-redemption":
+      run.modifiers.spiritOfRedemptionHealPct = p.healPct!;
+      run.modifiers.spiritOfRedemptionInvuln = p.invuln!;
+      break;
+    case "talent-paladin-seal-of-command":
+      run.modifiers.sealOfCommandChance = p.chance!;
+      run.modifiers.sealOfCommandRadius = p.radius!;
+      run.modifiers.sealOfCommandDamagePct = p.damagePct!;
+      break;
+    case "talent-paladin-vengeance":
+      run.modifiers.vengeanceMaxStacks = p.maxStacks!;
+      run.modifiers.vengeanceShockRadius = p.radius!;
+      run.modifiers.vengeanceShockDamagePct = p.damagePct!;
+      break;
+    case "talent-paladin-ardent-defender":
+      run.modifiers.ardentDefenderThreshold = p.threshold!;
+      run.modifiers.ardentDefenderLowHpDr = p.lowHpDr!;
+      run.modifiers.ardentDefenderSaveHealPct = p.saveHealPct!;
+      run.modifiers.ardentDefenderCooldown = p.cooldown!;
+      break;
+    case "talent-paladin-reckoning":
+      run.modifiers.reckoningChance = p.chance!;
+      run.modifiers.reckoningDamageMul = 1 + p.damageBonus!;
+      break;
     default:
       throw new Error(`卡牌缺少效果实现：${id}`);
   }
@@ -317,6 +541,7 @@ export const CARDS: readonly CardDef[] = CARD_DATA.map((c) => ({
   rarity: c.rarity,
   category: c.category,
   inDefaultPool: c.inDefaultPool,
+  ...(c.classId ? { classId: c.classId } : {}),
   apply: (run) => applyCardEffect(run, c.id, c.params),
 }));
 
@@ -450,6 +675,7 @@ export function eligibleCards(run: RunState): CardDef[] {
     ...CARDS.filter(
       (c) =>
         c.inDefaultPool &&
+        (!c.classId || c.classId === run.classDef.id) &&
         (run.cardStacks[c.id] ?? 0) < c.maxStacks &&
         (c.id !== "heal" ||
           run.hp < run.maxHp * BALANCE.cards.healEligibleHpThreshold),

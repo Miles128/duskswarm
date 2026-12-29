@@ -14,7 +14,9 @@ export type RelicId =
   | "alchemist-chalice"
   | "greed-heart"
   | "magnet-core"
-  | "immortal-sigil";
+  | "immortal-sigil"
+  | "hunter-hourglass"
+  | "blood-gem";
 
 export interface RelicDef {
   id: RelicId;
@@ -24,6 +26,8 @@ export interface RelicDef {
   rare: boolean;
   weight: number;
   iconKey: string;
+  /** 是否进入宝箱圣遗物池；false 为旧版保留，不参与抽取 */
+  inPool: boolean;
 }
 
 export interface RelicRunState {
@@ -33,6 +37,7 @@ export interface RelicRunState {
   chaliceTimer: number;
   greedProgress: number;
   immortalUsed: number;
+  hourglassHits: number;
 }
 
 export const RELIC_IDS: readonly RelicId[] = [
@@ -44,6 +49,8 @@ export const RELIC_IDS: readonly RelicId[] = [
   "greed-heart",
   "magnet-core",
   "immortal-sigil",
+  "hunter-hourglass",
+  "blood-gem",
 ];
 
 export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
@@ -55,6 +62,7 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: false,
     weight: 10,
     iconKey: "storm-orb",
+    inPool: true,
   },
   "crimson-necklace": {
     id: "crimson-necklace",
@@ -64,6 +72,7 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: false,
     weight: 10,
     iconKey: "lethal",
+    inPool: true,
   },
   "shadow-cloak": {
     id: "shadow-cloak",
@@ -73,6 +82,7 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: false,
     weight: 10,
     iconKey: "shadowstep",
+    inPool: true,
   },
   "prism-shard": {
     id: "prism-shard",
@@ -82,6 +92,7 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: true,
     weight: 6,
     iconKey: "volley",
+    inPool: false,
   },
   "alchemist-chalice": {
     id: "alchemist-chalice",
@@ -91,6 +102,7 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: false,
     weight: 10,
     iconKey: "heal",
+    inPool: true,
   },
   "greed-heart": {
     id: "greed-heart",
@@ -100,6 +112,7 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: true,
     weight: 6,
     iconKey: "magnet",
+    inPool: true,
   },
   "magnet-core": {
     id: "magnet-core",
@@ -109,15 +122,37 @@ export const RELIC_DEFS: Readonly<Record<RelicId, RelicDef>> = {
     rare: false,
     weight: 10,
     iconKey: "chain-lightning",
+    inPool: true,
   },
   "immortal-sigil": {
     id: "immortal-sigil",
     name: "不朽徽记",
-    desc: "每局 1 次：受到致命伤害时不死，回复 15% 生命并获得 2.5 秒无敌",
-    desc2: "升星 ★2：每局可触发 2 次",
+    desc: "每局 1 次：受到致命伤害时有 50% 概率免死，回复 15% 生命并获得 2.5 秒无敌",
+    desc2: "升星 ★2：每局可触发 2 次（每次仍为 50% 概率）",
     rare: false,
     weight: 10,
     iconKey: "shield",
+    inPool: true,
+  },
+  "hunter-hourglass": {
+    id: "hunter-hourglass",
+    name: "追猎沙漏",
+    desc: "每第 3 次冲刺命中敌人时，随机使一个冷却中的已学技能剩余冷却 -2 秒",
+    desc2: "升星 ★2：剩余冷却改为 -4 秒",
+    rare: false,
+    weight: 10,
+    iconKey: "haste",
+    inPool: true,
+  },
+  "blood-gem": {
+    id: "blood-gem",
+    name: "嗜血宝石",
+    desc: "每次暴击回复自身 0.5% 最大生命",
+    desc2: "升星 ★2：每次暴击回复自身 1% 最大生命",
+    rare: true,
+    weight: 6,
+    iconKey: "lethal",
+    inPool: true,
   },
 };
 
@@ -138,6 +173,16 @@ export const GREED_COINS_PER_CRIT_STAR2 = BALANCE.relics.greedCoinsPerCritStar2;
 
 export const IMMORTAL_INVULN_DURATION = BALANCE.relics.immortalInvulnDuration;
 export const IMMORTAL_HEAL_PCT = BALANCE.relics.immortalHealPct;
+export const IMMORTAL_TRIGGER_CHANCE = BALANCE.relics.immortalTriggerChance;
+
+export const HUNTER_HOURGLASS_HIT_INTERVAL =
+  BALANCE.relics.hunterHourglassHitInterval;
+export const HUNTER_HOURGLASS_COOLDOWN_REDUCE =
+  BALANCE.relics.hunterHourglassCooldownReduce;
+export const HUNTER_HOURGLASS_COOLDOWN_REDUCE_STAR2 =
+  BALANCE.relics.hunterHourglassCooldownReduceStar2;
+export const BLOOD_GEM_HEAL_PCT = BALANCE.relics.bloodGemHealPct;
+export const BLOOD_GEM_HEAL_PCT_STAR2 = BALANCE.relics.bloodGemHealPctStar2;
 
 export function getRelicDef(id: string): RelicDef | null {
   return RELIC_IDS.includes(id as RelicId) ? RELIC_DEFS[id as RelicId] : null;
@@ -151,6 +196,7 @@ export function createRelicRunState(): RelicRunState {
     chaliceTimer: CHALICE_FIRST_DELAY,
     greedProgress: 0,
     immortalUsed: 0,
+    hourglassHits: 0,
   };
 }
 
@@ -191,6 +237,7 @@ export function ownedRelicList(
 }
 
 export function canUpgradeOrAdd(run: RunState, id: RelicId): boolean {
+  if (!RELIC_DEFS[id].inPool) return false;
   const stars = relicStars(run, id);
   if (stars >= RELIC_MAX_STARS) return false;
   if (stars > 0) return true;
@@ -447,10 +494,64 @@ export function magnetCoreDamage(
   return base + Math.max(0, currentHp) * BALANCE.relics.magnetCoreHpPctDamage;
 }
 
-export function tryImmortalSigil(run: RunState): boolean {
+/**
+ * 追猎沙漏：每次冲刺接触敌人调用一次。
+ * 每第 3 次命中返回本次应减少的技能冷却秒数（★1 2 秒 / ★2 4 秒），其余返回 0。
+ */
+export function relicHourglassOnDashHit(run: RunState): number {
+  if (!hasRelic(run, "hunter-hourglass")) return 0;
+  run.relics.hourglassHits += 1;
+  if (run.relics.hourglassHits < HUNTER_HOURGLASS_HIT_INTERVAL) return 0;
+  run.relics.hourglassHits = 0;
+  return relicStars(run, "hunter-hourglass") >= RELIC_MAX_STARS
+    ? HUNTER_HOURGLASS_COOLDOWN_REDUCE_STAR2
+    : HUNTER_HOURGLASS_COOLDOWN_REDUCE;
+}
+
+/**
+ * 从正在冷却的已学技能中随机选一个减少剩余冷却秒数。
+ * 没有可减少的技能时不消耗随机数；仅一个候选时也无需掷骰。
+ */
+export function applyHourglassCooldown(
+  run: RunState,
+  seconds: number,
+  nextRandom: () => number,
+): string | null {
+  if (!(seconds > 0)) return null;
+  const cooling: string[] = [];
+  for (const id of run.learnedSkills) {
+    if ((run.skillCooldowns[id] ?? 0) > 0) cooling.push(id);
+  }
+  if (cooling.length === 0) return null;
+  const idx =
+    cooling.length === 1
+      ? 0
+      : Math.min(
+          cooling.length - 1,
+          Math.max(0, Math.floor(nextRandom() * cooling.length)),
+        );
+  const id = cooling[idx]!;
+  run.skillCooldowns[id] = Math.max(0, (run.skillCooldowns[id] ?? 0) - seconds);
+  return id;
+}
+
+/** 嗜血宝石：每次暴击回复的最大生命值（★1 0.5% / ★2 1%，未持有返回 0） */
+export function relicCritHealAmount(run: RunState): number {
+  const stars = relicStars(run, "blood-gem");
+  if (stars <= 0) return 0;
+  const pct =
+    stars >= RELIC_MAX_STARS ? BLOOD_GEM_HEAL_PCT_STAR2 : BLOOD_GEM_HEAL_PCT;
+  return run.maxHp * pct;
+}
+
+export function tryImmortalSigil(
+  run: RunState,
+  nextRandom: () => number,
+): boolean {
   const stars = relicStars(run, "immortal-sigil");
   const maxTriggers = stars >= 2 ? 2 : stars === 1 ? 1 : 0;
   if (maxTriggers <= 0 || run.relics.immortalUsed >= maxTriggers) return false;
+  if (nextRandom() >= IMMORTAL_TRIGGER_CHANCE) return false;
   run.relics.immortalUsed += 1;
   run.hp = Math.min(
     run.maxHp,

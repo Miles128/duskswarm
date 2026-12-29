@@ -25,6 +25,7 @@ import {
   masteryLevel,
   masteryStartCardId,
 } from "./mastery";
+import { flurryAttackSpeedMul } from "./talents";
 
 export interface Modifiers {
   damageMul: number;
@@ -47,6 +48,95 @@ export interface Modifiers {
   bounceCount: number;
   /** 投射物命中触发连锁闪电的概率 */
   chainLightningChance: number;
+  /* ------------------------- 职业被动天赋卡 ------------------------- */
+  /** 乱舞：每层攻速、最大层数与持续时间 */
+  flurryPerStack: number;
+  flurryMaxStacks: number;
+  flurryDuration: number;
+  /** 泰坦之握：顺劈溅射半径、最大目标数与伤害比例 */
+  titanGripRadius: number;
+  titanGripMaxTargets: number;
+  titanGripDamagePct: number;
+  /** 血之狂热：受击后每秒回复最大生命比例与持续时间 */
+  bloodCrazeHealPctPerSec: number;
+  bloodCrazeDuration: number;
+  /** 复苏之风：触发阈值、总回复比例、持续、冷却与减速 */
+  secondWindThreshold: number;
+  secondWindHealPct: number;
+  secondWindDuration: number;
+  secondWindCooldown: number;
+  secondWindSlowRadius: number;
+  secondWindSlowPct: number;
+  secondWindSlowDuration: number;
+  /** 点燃 / 穿刺射击：暴击附加 DoT 比例与持续秒数 */
+  critDotPct: number;
+  critDotDur: number;
+  /** 碎冰：引爆半径、伤害、减速与内置冷却 */
+  shatterRadius: number;
+  shatterDamagePct: number;
+  shatterSlowPct: number;
+  shatterSlowDuration: number;
+  shatterCooldown: number;
+  /** 奥术专注：触发概率、冷却缩短与持续秒数 */
+  clearcastingChance: number;
+  clearcastingCooldownCut: number;
+  clearcastingDuration: number;
+  /** 炽热连击：触发层数、爆炸半径与爆炸伤害比例 */
+  hotStreakThreshold: number;
+  hotStreakExplosionRadius: number;
+  hotStreakExplosionPct: number;
+  /** 独狼：分裂箭数量与伤害比例 */
+  loneWolfSplitCount: number;
+  loneWolfSplitDamagePct: number;
+  /** 荷枪实弹：充能间隔与击杀刷新概率 */
+  lockAndLoadInterval: number;
+  lockAndLoadKillRefreshChance: number;
+  /** 狙击训练：所需静止秒数与穿透数 */
+  sniperRequiredTime: number;
+  sniperPierce: number;
+  /** 封印命运：影袭暴击额外连击点 */
+  sealFateComboBonus: number;
+  /** 致命偷袭：目标血量阈值与追加伤害比例 */
+  lethalityThreshold: number;
+  lethalityDamagePct: number;
+  /** 致命毒药：影袭命中附加 DoT 比例与持续秒数 */
+  startPoisonPct: number;
+  startPoisonDur: number;
+  /** 夜行者：额外连击点、暗影溅射半径与伤害比例 */
+  nightstalkerComboBonus: number;
+  nightstalkerSplashRadius: number;
+  nightstalkerSplashPct: number;
+  /** 圣光涌动：触发概率、治疗比例与回蓝量 */
+  surgeOfLightChance: number;
+  surgeOfLightHealPct: number;
+  surgeOfLightMana: number;
+  /** 吸血鬼的拥抱：伤害吸血比例 */
+  lifestealPct: number;
+  /** 精神分流：持续、每秒回蓝与惩击弹射参数 */
+  spiritTapDuration: number;
+  spiritTapManaPerSec: number;
+  spiritTapBounceTargets: number;
+  spiritTapBounceDamagePct: number;
+  spiritTapBounceRange: number;
+  /** 救赎之魂：致命伤害时回复比例与无敌秒数 */
+  spiritOfRedemptionHealPct: number;
+  spiritOfRedemptionInvuln: number;
+  /** 命令圣印：触发概率、半径与伤害比例 */
+  sealOfCommandChance: number;
+  sealOfCommandRadius: number;
+  sealOfCommandDamagePct: number;
+  /** 复仇：最大层数、圣光冲击半径与伤害比例 */
+  vengeanceMaxStacks: number;
+  vengeanceShockRadius: number;
+  vengeanceShockDamagePct: number;
+  /** 炽热防御者：低血阈值、减伤、免死回血比例与冷却 */
+  ardentDefenderThreshold: number;
+  ardentDefenderLowHpDr: number;
+  ardentDefenderSaveHealPct: number;
+  ardentDefenderCooldown: number;
+  /** 清算：受击触发概率与必暴击增伤倍率 */
+  reckoningChance: number;
+  reckoningDamageMul: number;
 }
 
 export function createModifiers(): Modifiers {
@@ -67,6 +157,71 @@ export function createModifiers(): Modifiers {
     corpseExplosionChance: 0,
     bounceCount: 0,
     chainLightningChance: 0,
+    flurryPerStack: 0,
+    flurryMaxStacks: 0,
+    flurryDuration: 0,
+    titanGripRadius: 0,
+    titanGripMaxTargets: 0,
+    titanGripDamagePct: 0,
+    bloodCrazeHealPctPerSec: 0,
+    bloodCrazeDuration: 0,
+    secondWindThreshold: 0,
+    secondWindHealPct: 0,
+    secondWindDuration: 0,
+    secondWindCooldown: 0,
+    secondWindSlowRadius: 0,
+    secondWindSlowPct: 0,
+    secondWindSlowDuration: 0,
+    critDotPct: 0,
+    critDotDur: 0,
+    shatterRadius: 0,
+    shatterDamagePct: 0,
+    shatterSlowPct: 0,
+    shatterSlowDuration: 0,
+    shatterCooldown: 0,
+    clearcastingChance: 0,
+    clearcastingCooldownCut: 0,
+    clearcastingDuration: 0,
+    hotStreakThreshold: 0,
+    hotStreakExplosionRadius: 0,
+    hotStreakExplosionPct: 0,
+    loneWolfSplitCount: 0,
+    loneWolfSplitDamagePct: 0,
+    lockAndLoadInterval: 0,
+    lockAndLoadKillRefreshChance: 0,
+    sniperRequiredTime: 0,
+    sniperPierce: 0,
+    sealFateComboBonus: 0,
+    lethalityThreshold: 0,
+    lethalityDamagePct: 0,
+    startPoisonPct: 0,
+    startPoisonDur: 0,
+    nightstalkerComboBonus: 0,
+    nightstalkerSplashRadius: 0,
+    nightstalkerSplashPct: 0,
+    surgeOfLightChance: 0,
+    surgeOfLightHealPct: 0,
+    surgeOfLightMana: 0,
+    lifestealPct: 0,
+    spiritTapDuration: 0,
+    spiritTapManaPerSec: 0,
+    spiritTapBounceTargets: 0,
+    spiritTapBounceDamagePct: 0,
+    spiritTapBounceRange: 0,
+    spiritOfRedemptionHealPct: 0,
+    spiritOfRedemptionInvuln: 0,
+    sealOfCommandChance: 0,
+    sealOfCommandRadius: 0,
+    sealOfCommandDamagePct: 0,
+    vengeanceMaxStacks: 0,
+    vengeanceShockRadius: 0,
+    vengeanceShockDamagePct: 0,
+    ardentDefenderThreshold: 0,
+    ardentDefenderLowHpDr: 0,
+    ardentDefenderSaveHealPct: 0,
+    ardentDefenderCooldown: 0,
+    reckoningChance: 0,
+    reckoningDamageMul: 1,
   };
 }
 
@@ -169,6 +324,41 @@ export interface RunState {
   victory: boolean;
   /** 已拾取但尚未弹出圣遗物选择的宝箱队列（FIFO） */
   pendingChestTiers: ChestTier[];
+  /** 乱舞层数与剩余秒数 */
+  flurryStacks: number;
+  flurryTimer: number;
+  /** 血之狂热剩余秒数 */
+  bloodCrazeTimer: number;
+  /** 复苏之风冷却与持续回血剩余秒数 */
+  secondWindCooldownTimer: number;
+  secondWindHealTimer: number;
+  /** 碎冰内置冷却剩余秒数 */
+  shatterCooldownTimer: number;
+  /** 清晰预兆是否就绪与剩余秒数 */
+  clearcastingReady: boolean;
+  clearcastingTimer: number;
+  /** 炽热连击当前层数与待触发的烈焰爆炸 */
+  hotStreakStacks: number;
+  hotStreakExplosionPending: boolean;
+  /** 独狼齐射充能 */
+  loneWolfReady: boolean;
+  /** 荷枪实弹充能剩余秒数（0 表示就绪） */
+  lockAndLoadTimer: number;
+  /** 狙击训练静止计时（秒） */
+  standStillTimer: number;
+  /** 夜行者：下一次攻击必暴击与待触发暗影溅射 */
+  nightstalkerReady: boolean;
+  nightstalkerStrikePending: boolean;
+  /** 精神分流剩余秒数 */
+  spiritTapTimer: number;
+  /** 救赎之魂本局是否已触发 */
+  spiritOfRedemptionUsed: boolean;
+  /** 复仇当前层数 */
+  vengeanceStacks: number;
+  /** 炽热防御者免死冷却剩余秒数 */
+  ardentDefenderCooldownTimer: number;
+  /** 清算：下一次伤害必定暴击并增伤 */
+  reckoningReady: boolean;
 }
 
 /** 每局初始免费重抽次数 */
@@ -312,6 +502,26 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     bossClearPending: false,
     victory: false,
     pendingChestTiers: [],
+    flurryStacks: 0,
+    flurryTimer: 0,
+    bloodCrazeTimer: 0,
+    secondWindCooldownTimer: 0,
+    secondWindHealTimer: 0,
+    shatterCooldownTimer: 0,
+    clearcastingReady: false,
+    clearcastingTimer: 0,
+    hotStreakStacks: 0,
+    hotStreakExplosionPending: false,
+    loneWolfReady: false,
+    lockAndLoadTimer: 0,
+    standStillTimer: 0,
+    nightstalkerReady: false,
+    nightstalkerStrikePending: false,
+    spiritTapTimer: 0,
+    spiritOfRedemptionUsed: false,
+    vengeanceStacks: 0,
+    ardentDefenderCooldownTimer: 0,
+    reckoningReady: false,
   };
 }
 
@@ -453,7 +663,7 @@ export function addXp(run: RunState, rawAmount: number): number {
     run.xp -= run.xpToNext;
     run.level += 1;
     run.xpToNext = xpForLevel(run.level);
-    run.baseHp += BALANCE.run.levelBaseHpGain;
+    run.baseHp *= 1 + BALANCE.run.levelBaseHpGrowthPct;
     recalcMaxHp(run);
     heal(run, run.maxHp * BALANCE.run.levelHealPct);
     run.pendingLevelUps += 1;
@@ -662,9 +872,62 @@ export function tickRogueBladeStorm(run: RunState, dt: number): number {
   return ticks;
 }
 
+/** 受击掉光 100% 最大生命时折算的怒气总量（按实际掉血比例线性折算） */
+export const RAGE_FROM_DAMAGE_FULL_HP = BALANCE.run.rageFromDamageFullHp;
+/** 受击怒气：按本次实际失去的生命占最大生命比例折算（满比例 200 怒气） */
+export function rageFromDamageTaken(hpLost: number, maxHp: number): number {
+  if (
+    !Number.isFinite(hpLost) ||
+    !Number.isFinite(maxHp) ||
+    hpLost <= 0 ||
+    maxHp <= 0
+  )
+    return 0;
+  return Math.min(1, hpLost / maxHp) * RAGE_FROM_DAMAGE_FULL_HP;
+}
+
 /** 是否为法力职业（法师 / 猎人 / 牧师 / 圣骑士） */
 export function hasManaResource(run: RunState): boolean {
   return run.classDef.resource.kind === "mana";
+}
+
+/** 是否为怒气职业（战士） */
+export function hasRageResource(run: RunState): boolean {
+  return run.classDef.resource.kind === "rage";
+}
+
+/** 施放技能的怒气消耗；非怒气职业恒为 0 */
+export function skillRageCostOf(
+  run: RunState,
+  skill: { rageCost?: number },
+): number {
+  if (!hasRageResource(run)) return 0;
+  return Math.max(0, skill.rageCost ?? 0);
+}
+
+/** 当前怒气是否足够支付 cost */
+export function canPayRage(run: RunState, cost: number): boolean {
+  if (!hasRageResource(run)) return true;
+  return run.resource + 1e-9 >= Math.max(0, cost);
+}
+
+/** 扣除怒气；不足时不扣并返回 false */
+export function payRage(run: RunState, cost: number): boolean {
+  const need = Math.max(0, cost);
+  if (!canPayRage(run, need)) return false;
+  if (hasRageResource(run)) {
+    run.resource = Math.max(0, run.resource - need);
+  }
+  return true;
+}
+
+/** 技能施放成功固定获得的怒气；非怒气职业恒为 0 */
+export function skillRageGainOf(
+  run: RunState,
+  skill: { rageGain?: number },
+): number {
+  if (!hasRageResource(run)) return 0;
+  return Math.max(0, skill.rageGain ?? 0);
 }
 
 /** 法力职业每秒回复量（随冷却恢复倍率按指数缩放，避免急速/精进缩冷却反而加重蓝荒）；非 mana 职业为 0 */
@@ -798,6 +1061,31 @@ export function tickCombatBuffs(run: RunState, dt: number): void {
   if (run.runeSpeedTimer > 0)
     run.runeSpeedTimer = Math.max(0, run.runeSpeedTimer - d);
   if (run.frenzyTimer > 0) run.frenzyTimer = Math.max(0, run.frenzyTimer - d);
+  if (run.flurryTimer > 0) {
+    run.flurryTimer = Math.max(0, run.flurryTimer - d);
+    if (run.flurryTimer <= 0) run.flurryStacks = 0;
+  }
+  if (run.bloodCrazeTimer > 0)
+    run.bloodCrazeTimer = Math.max(0, run.bloodCrazeTimer - d);
+  if (run.secondWindCooldownTimer > 0)
+    run.secondWindCooldownTimer = Math.max(0, run.secondWindCooldownTimer - d);
+  if (run.secondWindHealTimer > 0)
+    run.secondWindHealTimer = Math.max(0, run.secondWindHealTimer - d);
+  if (run.shatterCooldownTimer > 0)
+    run.shatterCooldownTimer = Math.max(0, run.shatterCooldownTimer - d);
+  if (run.clearcastingReady) {
+    run.clearcastingTimer = Math.max(0, run.clearcastingTimer - d);
+    if (run.clearcastingTimer <= 0) run.clearcastingReady = false;
+  }
+  if (run.lockAndLoadTimer > 0)
+    run.lockAndLoadTimer = Math.max(0, run.lockAndLoadTimer - d);
+  if (run.spiritTapTimer > 0)
+    run.spiritTapTimer = Math.max(0, run.spiritTapTimer - d);
+  if (run.ardentDefenderCooldownTimer > 0)
+    run.ardentDefenderCooldownTimer = Math.max(
+      0,
+      run.ardentDefenderCooldownTimer - d,
+    );
 }
 
 /** 闪避判定：处于闪避增益期间按概率完全避开一次可闪避伤害（消费玩法随机流） */
@@ -836,7 +1124,8 @@ export function attackIntervalOf(
     (run.modifiers.attackSpeedMul *
       ultAttackSpeedMul(run) *
       sliceAttackSpeedMul(run) *
-      frenzyAttackSpeedMul(run.frenzyTimer))
+      frenzyAttackSpeedMul(run.frenzyTimer) *
+      flurryAttackSpeedMul(run))
   );
 }
 
@@ -860,7 +1149,13 @@ export function skillBaseDamage(
 
 /** 受到伤害时的最终倍率 */
 export function damageTakenMul(run: RunState): number {
-  return run.modifiers.damageTakenMul * ultDamageTakenMul(run);
+  let mul = run.modifiers.damageTakenMul * ultDamageTakenMul(run);
+  const threshold = run.modifiers.ardentDefenderThreshold;
+  if (threshold > 0 && run.hp > 0 && run.hp <= run.maxHp * threshold) {
+    const dr = Math.min(1, Math.max(0, run.modifiers.ardentDefenderLowHpDr));
+    mul *= 1 - dr;
+  }
+  return mul;
 }
 
 /** 应用一次攻击伤害；先扣护盾再扣血。返回实际扣血量 */

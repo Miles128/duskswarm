@@ -222,10 +222,10 @@ export interface SupplyReward {
   magnet: boolean;
 }
 
-/** 空投补给固定奖励：金币簇 + 治疗宝珠，附带概率重抽/磁吸宝珠 */
-export function rollSupplyReward(rng: Rng): SupplyReward {
+/** 空投补给固定奖励：金币簇 + 治疗宝珠，附带概率重抽/磁吸宝珠（磁吸掉率随等级衰减） */
+export function rollSupplyReward(rng: Rng, level = 1): SupplyReward {
   const reroll = rng.next() < SUPPLY.rerollChance;
-  const magnet = rollMagnetOrbDrop(() => rng.next());
+  const magnet = rollMagnetOrbDrop(() => rng.next(), level);
   return {
     coinCount: SUPPLY.coinCount,
     coinValue: SUPPLY.coinValue,

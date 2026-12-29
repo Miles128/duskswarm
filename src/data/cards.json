@@ -243,7 +243,7 @@
     "maxStacks": 3,
     "rarity": "rare",
     "category": "mechanic",
-    "inDefaultPool": true,
+    "inDefaultPool": false,
     "params": {
       "cap": 0.75,
       "add": 0.25
@@ -257,7 +257,7 @@
     "maxStacks": 2,
     "rarity": "rare",
     "category": "mechanic",
-    "inDefaultPool": true,
+    "inDefaultPool": false,
     "params": {
       "bounces": 1
     }
@@ -270,7 +270,7 @@
     "maxStacks": 3,
     "rarity": "rare",
     "category": "mechanic",
-    "inDefaultPool": true,
+    "inDefaultPool": false,
     "params": {
       "cap": 0.66,
       "add": 0.22
@@ -287,6 +287,385 @@
     "inDefaultPool": false,
     "params": {
       "damageMul": 1.03
+    }
+  },
+  {
+    "id": "talent-warrior-flurry",
+    "name": "乱舞",
+    "desc": "暴击使攻击速度 +15%，持续 4 秒，最多叠加 3 层（每次暴击刷新持续时间）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "warrior",
+    "inDefaultPool": true,
+    "params": {
+      "perStack": 0.15,
+      "maxStacks": 3,
+      "duration": 4
+    }
+  },
+  {
+    "id": "talent-warrior-titans-grip",
+    "name": "泰坦之握",
+    "desc": "顺劈斩命中时，对目标两侧 1.8 格内最多 2 名额外敌人造成 45% 溅射伤害。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "warrior",
+    "inDefaultPool": true,
+    "params": {
+      "radius": 1.8,
+      "maxTargets": 2,
+      "damagePct": 0.45
+    }
+  },
+  {
+    "id": "talent-warrior-blood-craze",
+    "name": "血之狂热",
+    "desc": "受到伤害后 4 秒内每秒回复 1.2% 最大生命（再次受击刷新持续时间）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "warrior",
+    "inDefaultPool": true,
+    "params": {
+      "healPctPerSec": 0.012,
+      "duration": 4
+    }
+  },
+  {
+    "id": "talent-warrior-second-wind",
+    "name": "复苏之风",
+    "desc": "生命首次降到 35% 以下时触发：5 秒内回复 20% 最大生命，并减速周围 3 格敌人 30%（3 秒，25 秒冷却）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "warrior",
+    "inDefaultPool": true,
+    "params": {
+      "threshold": 0.35,
+      "healPct": 0.2,
+      "duration": 5,
+      "cooldown": 25,
+      "slowRadius": 3,
+      "slowPct": 0.3,
+      "slowDuration": 3
+    }
+  },
+  {
+    "id": "talent-mage-ignite",
+    "name": "点燃",
+    "desc": "暴击使目标燃烧，4 秒内每秒受到本次伤害 25% 的灼烧伤害（独立 DoT 实例，可叠层）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "mage",
+    "inDefaultPool": true,
+    "params": {
+      "pct": 0.25,
+      "duration": 4
+    }
+  },
+  {
+    "id": "talent-mage-shatter",
+    "name": "碎冰",
+    "desc": "对被减速或冻结的敌人暴击时引爆冰晶：1.8 格内造成 45% 伤害并减速 30%（1.5 秒，1.5 秒冷却）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "mage",
+    "inDefaultPool": true,
+    "params": {
+      "radius": 1.8,
+      "damagePct": 0.45,
+      "slowPct": 0.3,
+      "slowDuration": 1.5,
+      "cooldown": 1.5
+    }
+  },
+  {
+    "id": "talent-mage-clearcasting",
+    "name": "奥术专注",
+    "desc": "施放可学习技能有 20% 概率获得「清晰预兆」：下一次技能不消耗法力且冷却缩短 1.5 秒（6 秒内未使用失效）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "mage",
+    "inDefaultPool": true,
+    "params": {
+      "chance": 0.2,
+      "cooldownCut": 1.5,
+      "duration": 6
+    }
+  },
+  {
+    "id": "talent-mage-hot-streak",
+    "name": "炽热连击",
+    "desc": "暴击积累 1 层炽热（最多 2 层）；叠满后下一次伤害必定暴击，并在目标处引爆烈焰爆炸（2 格内 50% 伤害），随后清空层数。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "mage",
+    "inDefaultPool": true,
+    "params": {
+      "stacks": 2,
+      "radius": 2,
+      "explosionPct": 0.5
+    }
+  },
+  {
+    "id": "talent-hunter-piercing-shots",
+    "name": "穿刺射击",
+    "desc": "暴击使目标流血，4 秒内每秒受到本次伤害 30% 的流血伤害（独立 DoT 实例，可叠层）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "hunter",
+    "inDefaultPool": true,
+    "params": {
+      "pct": 0.3,
+      "duration": 4
+    }
+  },
+  {
+    "id": "talent-hunter-lone-wolf",
+    "name": "独狼",
+    "desc": "击杀敌人后获得一次孤狼齐射：下一次迅捷射击额外射出 2 支分裂箭（各 35% 伤害）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "hunter",
+    "inDefaultPool": true,
+    "params": {
+      "splitCount": 2,
+      "damagePct": 0.35
+    }
+  },
+  {
+    "id": "talent-hunter-lock-and-load",
+    "name": "荷枪实弹",
+    "desc": "每 6 秒获得一次荷枪实弹：下一次可学习技能不消耗法力且不进入冷却；击杀敌人有 20% 概率立即刷新充能。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "hunter",
+    "inDefaultPool": true,
+    "params": {
+      "interval": 6,
+      "killRefreshChance": 0.2
+    }
+  },
+  {
+    "id": "talent-hunter-sniper-training",
+    "name": "狙击训练",
+    "desc": "静止 2 秒后进入狙击姿态：下一次迅捷射击必定暴击并额外穿透最多 5 名敌人，施放后重新计时。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "hunter",
+    "inDefaultPool": true,
+    "params": {
+      "requiredTime": 2,
+      "pierce": 5
+    }
+  },
+  {
+    "id": "talent-rogue-seal-fate",
+    "name": "封印命运",
+    "desc": "影袭暴击时额外获得 1 点连击点。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "rogue",
+    "inDefaultPool": true,
+    "params": {
+      "comboBonus": 1
+    }
+  },
+  {
+    "id": "talent-rogue-lethality",
+    "name": "致命偷袭",
+    "desc": "对生命不高于 40% 的敌人暴击时，追加一次暗影突刺（60% 伤害）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "rogue",
+    "inDefaultPool": true,
+    "params": {
+      "threshold": 0.4,
+      "damagePct": 0.6
+    }
+  },
+  {
+    "id": "talent-rogue-deadly-poison",
+    "name": "致命毒药",
+    "desc": "影袭命中使目标中毒，4 秒内每秒受到本次伤害 30% 的毒素伤害（独立 DoT 实例，可叠层）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "rogue",
+    "inDefaultPool": true,
+    "params": {
+      "pct": 0.3,
+      "duration": 4
+    }
+  },
+  {
+    "id": "talent-rogue-nightstalker",
+    "name": "夜行者",
+    "desc": "施放「消失」后，下一次攻击必定暴击、额外获得 2 点连击点，并附带 1.5 格范围暗影溅射（40% 伤害）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "rogue",
+    "inDefaultPool": true,
+    "params": {
+      "comboBonus": 2,
+      "splashRadius": 1.5,
+      "splashDamagePct": 0.4
+    }
+  },
+  {
+    "id": "talent-priest-surge-of-light",
+    "name": "圣光涌动",
+    "desc": "暴击时有 25% 概率触发瞬发圣光：回复 2% 最大生命并恢复 4 点法力。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "priest",
+    "inDefaultPool": true,
+    "params": {
+      "chance": 0.25,
+      "healPct": 0.02,
+      "mana": 4
+    }
+  },
+  {
+    "id": "talent-priest-vampiric-embrace",
+    "name": "吸血鬼的拥抱",
+    "desc": "你造成的所有伤害的 4% 转化为自身生命（持续伤害与群体伤害同样生效）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "priest",
+    "inDefaultPool": true,
+    "params": {
+      "lifestealPct": 0.04
+    }
+  },
+  {
+    "id": "talent-priest-spirit-tap",
+    "name": "精神分流",
+    "desc": "击杀敌人后获得 6 秒精神分流：每秒回复 2 点法力，期间惩击额外弹射 1 个目标（50% 伤害）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "priest",
+    "inDefaultPool": true,
+    "params": {
+      "duration": 6,
+      "manaPerSec": 2,
+      "bounceTargets": 1,
+      "bounceDamagePct": 0.5,
+      "bounceRange": 5
+    }
+  },
+  {
+    "id": "talent-priest-spirit-of-redemption",
+    "name": "救赎之魂",
+    "desc": "本局首次受到致命伤害时，改为回复 35% 最大生命并获得 2.5 秒无敌（每局一次）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "priest",
+    "inDefaultPool": true,
+    "params": {
+      "healPct": 0.35,
+      "invuln": 2.5
+    }
+  },
+  {
+    "id": "talent-paladin-seal-of-command",
+    "name": "命令圣印",
+    "desc": "十字军打击命中时有 25% 概率追加一次神圣新星，对周围 2.2 格敌人造成 60% 初始技能伤害。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "paladin",
+    "inDefaultPool": true,
+    "params": {
+      "chance": 0.25,
+      "radius": 2.2,
+      "damagePct": 0.6
+    }
+  },
+  {
+    "id": "talent-paladin-vengeance",
+    "name": "复仇",
+    "desc": "暴击积累 1 层复仇（最多 3 层）；叠满后下一次十字军打击追加一次范围圣光冲击（2.4 格内 80% 伤害）并清空层数。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "paladin",
+    "inDefaultPool": true,
+    "params": {
+      "maxStacks": 3,
+      "radius": 2.4,
+      "damagePct": 0.8
+    }
+  },
+  {
+    "id": "talent-paladin-ardent-defender",
+    "name": "炽热防御者",
+    "desc": "生命不高于 35% 时受到的伤害降低 20%；每 60 秒一次，受到致命伤害时改为回复 20% 最大生命。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "paladin",
+    "inDefaultPool": true,
+    "params": {
+      "threshold": 0.35,
+      "lowHpDr": 0.2,
+      "saveHealPct": 0.2,
+      "cooldown": 60
+    }
+  },
+  {
+    "id": "talent-paladin-reckoning",
+    "name": "清算",
+    "desc": "受到伤害时有 25% 概率使下一次伤害必定暴击并额外造成 50% 伤害。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "paladin",
+    "inDefaultPool": true,
+    "params": {
+      "chance": 0.25,
+      "damageBonus": 0.5
     }
   }
 ]

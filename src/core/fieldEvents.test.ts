@@ -17,6 +17,7 @@ import {
   scheduleMineChain,
   stepMineState,
 } from "./fieldEvents";
+import { magnetOrbDropChanceAtLevel } from "./loot";
 import { Rng } from "./rng";
 
 describe("场地事件纯逻辑", () => {
@@ -129,19 +130,20 @@ describe("场地事件纯逻辑", () => {
     expect(calls).toBe(9);
   });
 
-  it("空投补给奖励：固定金币与治疗宝珠，重抽/磁吸按种子确定性掷骰", () => {
+  it("空投补给奖励：固定金币与治疗宝珠，重抽/磁吸按种子确定性掷骰且磁吸掉率随等级衰减", () => {
     const cfg = BALANCE.fieldEvents.supplyDrop;
     const rng = new Rng(123);
     const expectedRng = new Rng(123);
     const expectedReroll = expectedRng.next() < cfg.rerollChance;
     const expectedMagnet =
-      expectedRng.next() < BALANCE.loot.magnetOrbDropChance;
-    const reward = rollSupplyReward(rng);
+      expectedRng.next() <
+      magnetOrbDropChanceAtLevel(BALANCE.loot.magnetOrbDropChance, 11);
+    const reward = rollSupplyReward(rng, 11);
     expect(reward.coinCount).toBe(cfg.coinCount);
     expect(reward.coinValue).toBe(cfg.coinValue);
     expect(reward.healOrbs).toBe(cfg.healOrbs);
     expect(reward.reroll).toBe(expectedReroll);
     expect(reward.magnet).toBe(expectedMagnet);
-    expect(rollSupplyReward(new Rng(123))).toEqual(reward);
+    expect(rollSupplyReward(new Rng(123), 11)).toEqual(reward);
   });
 });

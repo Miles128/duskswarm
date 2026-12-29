@@ -127,6 +127,24 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     throw new Error(`技能 ${s.id}: 法力消耗非法`);
   if (s.energyCost !== undefined && !(s.energyCost > 0))
     throw new Error(`技能 ${s.id}: 能量消耗非法`);
+  if (s.rageCost !== undefined && !(s.rageCost > 0))
+    throw new Error(`技能 ${s.id}: 怒气消耗非法`);
+  if (s.rageGain !== undefined && !(s.rageGain > 0))
+    throw new Error(`技能 ${s.id}: 怒气获取量非法`);
+  if (
+    s.rageCost !== undefined &&
+    s.classId !== GENERAL_SKILL_OWNER &&
+    getClass(s.classId).resource.kind !== "rage"
+  ) {
+    throw new Error(`技能 ${s.id}: 该职业没有怒气资源`);
+  }
+  if (
+    s.rageGain !== undefined &&
+    s.classId !== GENERAL_SKILL_OWNER &&
+    getClass(s.classId).resource.kind !== "rage"
+  ) {
+    throw new Error(`技能 ${s.id}: 该职业没有怒气资源`);
+  }
   if (
     s.energyCost !== undefined &&
     s.classId !== GENERAL_SKILL_OWNER &&
@@ -152,6 +170,20 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     throw new Error(`技能 ${s.id}: 法力职业默认在池技能必须消耗法力`);
   if (s.inPool && !manaClass && (s.manaCost ?? 0) > 0)
     throw new Error(`技能 ${s.id}: 非法力职业技能不应配置法力消耗`);
+  const rageClass =
+    s.classId !== GENERAL_SKILL_OWNER &&
+    getClass(s.classId).resource.kind === "rage";
+  if (
+    s.inPool &&
+    rageClass &&
+    !((s.rageCost ?? 0) > 0) &&
+    !((s.rageGain ?? 0) > 0)
+  )
+    throw new Error(`技能 ${s.id}: 怒气职业默认在池技能必须消耗或产生怒气`);
+  if (s.inPool && !rageClass && (s.rageCost ?? 0) > 0)
+    throw new Error(`技能 ${s.id}: 非怒气职业技能不应配置怒气消耗`);
+  if (s.inPool && !rageClass && (s.rageGain ?? 0) > 0)
+    throw new Error(`技能 ${s.id}: 非怒气职业技能不应配置怒气获取`);
   if (
     s.inPool &&
     s.classId === "warrior" &&

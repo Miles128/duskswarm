@@ -16,11 +16,12 @@
     "distance": 7.8,
     "splashDamageMul": 0.28,
     "color": "#ff6b3d",
-    "desc": "冷却 9.5 秒：向最高血量敌人发起盾肩冲锋并在落点震击，主目标承受全额高额伤害，落点冲击对周围造成 28% 溅射伤害。",
+    "desc": "冷却 9.5 秒：向最高血量敌人发起盾肩冲锋并在落点震击，主目标承受全额高额伤害，落点冲击对周围造成 28% 溅射伤害；命中积攒 10 怒气。",
     "awaken": {
       "name": "雷霆崩冲",
       "desc": "突进距离与震击范围扩大，落点追加一圈橙红冲击余波并减速周围敌人"
-    }
+    },
+    "rageGain": 10
   },
   {
     "id": "sword-wave",
@@ -33,17 +34,20 @@
     "cooldown": 6.2,
     "damage": 210,
     "range": 9,
-    "halfAngle": 0.78,
+    "halfAngle": 0.7853981633974483,
     "projSpeed": 0,
     "projRadius": 0,
     "aoeRadius": 0,
     "color": "#ffb067",
-    "desc": "冷却 6.2 秒：向前方 9 格扇形（约 90°）横扫重剑剑气，对扇区敌人造成范围伤害并击退 1.3 格。",
+    "desc": "冷却 6.2 秒：向前方 90° 扇形挥出最远 9 格的剑气，对扇区内所有敌人造成范围伤害、击退 1.5 格并减速 20%（1.5 秒）；消耗 25 怒气。",
     "awaken": {
       "name": "千军辟易",
       "desc": "剑气扇面扩大并强化减速效果（伤害经形态平衡分摊）"
     },
-    "knockback": 1.3
+    "knockback": 1.5,
+    "slow": 0.2,
+    "slowDur": 1.5,
+    "rageCost": 25
   },
   {
     "id": "thunderclap",
@@ -59,14 +63,14 @@
     "halfAngle": 0,
     "projSpeed": 0,
     "projRadius": 0,
-    "aoeRadius": 4.4,
+    "aoeRadius": 4.5,
     "color": "#ff9f45",
-    "desc": "冷却 7.5 秒：旋身挥出一圈刚猛剑风，对周围 4.4 格内所有敌人造成高额范围伤害并击退 1.2 格。",
+    "desc": "冷却 7.5 秒：旋身挥出一圈刚猛剑风，对周围 4.5 格内所有敌人造成高额范围伤害，不击退；消耗 30 怒气。",
     "awaken": {
       "name": "剑刃风暴",
       "desc": "旋斩范围扩大，并在脚下留下 3 秒剑刃风暴持续切割敌人（伤害经形态平衡分摊）"
     },
-    "knockback": 1.2
+    "rageCost": 30
   },
   {
     "id": "seismic-rend",
@@ -87,11 +91,12 @@
     "slow": 0.2,
     "slowDur": 2,
     "color": "#ff5733",
-    "desc": "冷却 6.8 秒：向前方劈开一条 7 格长的熔岩地缝，岩刺沿裂缝接连突起，对线上敌人造成片伤并减速 20%。",
+    "desc": "冷却 6.8 秒：向前方劈开一条 7 格长的熔岩地缝，岩刺沿裂缝接连突起，对线上敌人造成片伤并减速 20%；消耗 25 怒气。",
     "awaken": {
       "name": "双峡崩裂",
       "desc": "同时撕开 3 条地缝（含正中主地缝与两侧副地缝），扩大裂地覆盖（单条伤害经形态平衡分摊）"
-    }
+    },
+    "rageCost": 25
   },
   {
     "id": "sword-fall",
@@ -110,14 +115,15 @@
     "aoeRadius": 0,
     "duration": 4,
     "color": "#f6bd60",
-    "desc": "冷却 7.2 秒：向前方举盾震击扇区内的敌人，造成范围伤害并减速 25%（2 秒），同时获得 12% 最大生命护盾（4 秒）。",
+    "desc": "冷却 7.2 秒：向前方举盾震击扇区内的敌人，造成范围伤害并减速 25%（2 秒），同时获得 12% 最大生命护盾（4 秒）；消耗 25 怒气。",
     "awaken": {
       "name": "壁垒反击",
       "desc": "盾击扇面扩大、护盾与减速提升（伤害经形态平衡分摊）"
     },
     "shieldPct": 0.12,
     "slow": 0.25,
-    "slowDur": 2
+    "slowDur": 2,
+    "rageCost": 25
   },
   {
     "id": "flame-volley",
@@ -721,7 +727,7 @@
     "projRadius": 0,
     "beamWidth": 0.65,
     "aoeRadius": 0,
-    "dotDps": 255,
+    "dotDps": 217,
     "dotDur": 5,
     "color": "#c026d3",
     "desc": "冷却 10 秒：向最高血量敌人射出一道紫黑暗言光束，不造成直接伤害，而是烙下 5 秒暗言腐蚀（每秒持续伤害），期间目标受到的所有伤害提高 12%；命中时对主目标 3 格内最多 2 名其他敌人溅射 50% 效果（共 3 目标）；消耗 30 法力。",
@@ -745,7 +751,7 @@
     "groupDpsFactor": 2.65,
     "kind": "nova",
     "cooldown": 6.8,
-    "damage": 250,
+    "damage": 212,
     "range": 0,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -770,7 +776,7 @@
     "groupDpsFactor": 2.35,
     "kind": "projectile",
     "cooldown": 7.5,
-    "damage": 320,
+    "damage": 272,
     "range": 11,
     "halfAngle": 0,
     "projSpeed": 11,
@@ -796,7 +802,7 @@
     "groupDpsFactor": 2.05,
     "kind": "orbit",
     "cooldown": 7.2,
-    "damage": 24,
+    "damage": 20,
     "range": 0,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -830,12 +836,12 @@
     "projSpeed": 0,
     "projRadius": 0,
     "aoeRadius": 9,
-    "dotDps": 40,
+    "dotDps": 35,
     "dotDur": 6,
     "nonLethalDot": true,
     "lifestealPct": 0.05,
     "color": "#a855f7",
-    "desc": "冷却 7.5 秒：向周围释放半径 9 格的噬灵瘟疫，范围内所有敌人获得持续 6 秒的暗影腐蚀（每秒 40 点基础伤害，腐蚀不会杀死敌人），并将腐蚀实际造成伤害的 5% 转化为自身生命；消耗 24 法力。",
+    "desc": "冷却 7.5 秒：向周围释放半径 9 格的噬灵瘟疫，范围内所有敌人获得持续 6 秒的暗影腐蚀（每秒 35 点基础伤害，腐蚀不会杀死敌人），并将腐蚀实际造成伤害的 5% 转化为自身生命；消耗 24 法力。",
     "awaken": {
       "name": "瘟疫蔓延",
       "desc": "瘟疫范围扩大，腐蚀伤害随精研成长（伤害经形态平衡分摊）"
@@ -881,7 +887,7 @@
     "kind": "beam",
     "groupDpsFactor": 1.6,
     "cooldown": 7.5,
-    "damage": 98,
+    "damage": 83,
     "range": 10,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -906,7 +912,7 @@
     "inPool": true,
     "kind": "call",
     "cooldown": 9,
-    "damage": 670,
+    "damage": 550,
     "range": 10,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -936,7 +942,7 @@
     "groupDpsFactor": 2.2,
     "kind": "orbit",
     "cooldown": 5.8,
-    "damage": 32,
+    "damage": 28,
     "range": 0,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -964,7 +970,7 @@
     "groupDpsFactor": 2.6,
     "kind": "nova",
     "cooldown": 7,
-    "damage": 16,
+    "damage": 14,
     "range": 0,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -990,7 +996,7 @@
     "groupDpsFactor": 2.35,
     "kind": "beam",
     "cooldown": 6.2,
-    "damage": 330,
+    "damage": 290,
     "range": 4,
     "halfAngle": 0,
     "projSpeed": 0,
@@ -1039,10 +1045,10 @@
     "name": "复仇者之盾",
     "role": "aoe",
     "inPool": true,
-    "groupDpsFactor": 1.9,
+    "groupDpsFactor": 1.7,
     "kind": "projectile",
     "cooldown": 7,
-    "damage": 210,
+    "damage": 185,
     "range": 9,
     "halfAngle": 0,
     "projSpeed": 14,

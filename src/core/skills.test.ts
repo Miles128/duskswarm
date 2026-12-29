@@ -83,7 +83,37 @@ describe("可学习技能数据", () => {
       if (s.inPool && !manaClass) {
         expect(s.manaCost ?? 0).toBe(0);
       }
+      const rageClass =
+        s.classId !== "general" && getClass(s.classId).resource.kind === "rage";
+      if (s.inPool && rageClass) {
+        expect([s.rageCost ?? 0, s.rageGain ?? 0].some((v) => v > 0)).toBe(
+          true,
+        );
+        if ((s.rageCost ?? 0) > 0) {
+          expect(s.desc).toContain(`消耗 ${s.rageCost} 怒气`);
+        }
+        if ((s.rageGain ?? 0) > 0) {
+          expect(s.desc).toContain(`${s.rageGain} 怒气`);
+        }
+      }
+      if (s.inPool && !rageClass) {
+        expect(s.rageCost ?? 0).toBe(0);
+        expect(s.rageGain ?? 0).toBe(0);
+      }
     }
+  });
+
+  it("战士在池可学习技能怒气：冲锋不耗怒且积攒 10 怒气，其余技能消耗怒气", () => {
+    const warriorSkills = LEARNABLE_SKILLS.filter(
+      (s) => s.inPool && s.classId === "warrior",
+    );
+    expect(warriorSkills).toHaveLength(5);
+    expect(getLearnableSkill("charge")!.rageCost ?? 0).toBe(0);
+    expect(getLearnableSkill("charge")!.rageGain).toBe(10);
+    expect(getLearnableSkill("thunderclap")!.rageCost).toBe(30);
+    expect(getLearnableSkill("sword-wave")!.rageCost).toBe(25);
+    expect(getLearnableSkill("seismic-rend")!.rageCost).toBe(25);
+    expect(getLearnableSkill("sword-fall")!.rageCost).toBe(25);
   });
 
   it("猎人的在池射击技能全部达到 12 格及以上（非射击向后甩击除外），突出最长射程定位", () => {
@@ -186,14 +216,14 @@ describe("可学习技能数据", () => {
     expect(r.manaCost ?? 0).toBe(0);
   });
 
-  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、40 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
+  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、35 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
     const p = getLearnableSkill("devouring-plague");
     expect(p).toBeDefined();
     expect(p!.name).toBe("噬灵瘟疫");
     expect(p!.inPool).toBe(false);
     expect(p!.aoeRadius).toBe(9);
     expect(p!.damage).toBe(0);
-    expect(p!.dotDps).toBe(40);
+    expect(p!.dotDps).toBe(35);
     expect(p!.dotDur).toBe(6);
     expect(p!.nonLethalDot).toBe(true);
     expect(p!.lifestealPct).toBeCloseTo(0.05, 8);
@@ -366,10 +396,17 @@ describe("可学习技能数据", () => {
 describe("本批改造的技能数据与机制字段", () => {
   it("战士 / 法师 / 猎人 / 牧师 / 圣骑士改造与新增技能字段齐全", () => {
     const s = (id: string) => getLearnableSkill(id)!;
-    expect(s("sword-wave").slow).toBeUndefined();
-    expect(s("thunderclap").name).toBe("旋风斩");
-    expect(s("thunderclap").slow).toBeUndefined();
-    expect(s("thunderclap").knockback).toBeGreaterThan(0);
+    const sweep = s("sword-wave");
+    expect(sweep.range).toBe(9);
+    expect(sweep.halfAngle).toBeCloseTo(Math.PI / 4, 5);
+    expect(sweep.knockback).toBeCloseTo(1.5, 6);
+    expect(sweep.slow).toBeCloseTo(0.2, 6);
+    expect(sweep.slowDur).toBeCloseTo(1.5, 6);
+    const whirl = s("thunderclap");
+    expect(whirl.name).toBe("旋风斩");
+    expect(whirl.aoeRadius).toBeCloseTo(4.5, 6);
+    expect(whirl.slow).toBeUndefined();
+    expect(whirl.knockback).toBeUndefined();
     expect(s("meteor").name).toBe("烈焰风暴");
     expect(s("meteor").count).toBe(1);
     expect(s("meteor").fallDelay).toBeLessThanOrEqual(0.1);
@@ -445,6 +482,23 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("fan-of-knives").energyCost).toBe(80);
     expect(s("eviscerate").kind).toBe("strike");
     expect(s("eviscerate").aoeRadius).toBeGreaterThan(0);
+  });
+
+  it("自疗职业执行治疗税：保留 healPct 自疗，技能伤害下调至牧师约15%/圣骑约12%档位", () => {
+    const s = (id: string) => getLearnableSkill(id)!;
+    expect(s("holy-surge").healPct).toBeCloseTo(0.05, 8);
+    expect(s("hammer-toss").healPct).toBeCloseTo(0.04, 8);
+    expect(s("shadow-word-pain").dotDps).toBeCloseTo(217, 8);
+    expect(s("holy-surge").damage).toBe(212);
+    expect(s("shadow-blast").damage).toBe(272);
+    expect(s("sacred-halo").damage).toBe(20);
+    expect(s("shadow-whip").damage).toBe(83);
+    expect(s("judgement").damage).toBe(550);
+    expect(s("hammer-toss").damage).toBe(28);
+    expect(s("consecration-wave").damage).toBe(14);
+    expect(s("holy-lance").damage).toBe(290);
+    expect(s("avengers-shield").damage).toBe(185);
+    expect(s("avengers-shield").groupDpsFactor).toBe(1.7);
   });
 
   it("潜行者：10 点连击点上限、4 个终结技与移除诡刃回旋", () => {

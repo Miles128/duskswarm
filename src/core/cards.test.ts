@@ -172,14 +172,20 @@ describe("升级卡牌基础规则", () => {
     }
   });
 
-  it("尸爆、弹射、连锁闪电回归默认卡池且描述无停用字样", () => {
+  it("尸爆、弹射、连锁闪电移出默认卡池但保留实现", () => {
     const run = createRun("warrior");
     for (const id of ["corpse-blast", "ricochet", "chain-lightning"]) {
       const def = CARDS.find((c) => c.id === id);
-      expect(def?.inDefaultPool).toBe(true);
-      expect(def?.desc).not.toContain("默认卡池已关闭");
-      expect(eligibleCards(run).some((c) => c.id === id)).toBe(true);
+      expect(def?.inDefaultPool).toBe(false);
+      expect(eligibleCards(run).some((c) => c.id === id)).toBe(false);
     }
+    const legacy = createRun("warrior");
+    pickCard(legacy, "corpse-blast");
+    expect(legacy.modifiers.corpseExplosionChance).toBeCloseTo(0.25);
+    pickCard(legacy, "ricochet");
+    expect(legacy.modifiers.bounceCount).toBe(1);
+    pickCard(legacy, "chain-lightning");
+    expect(legacy.modifiers.chainLightningChance).toBeCloseTo(0.22);
   });
 });
 
@@ -234,6 +240,288 @@ describe("技能解锁等级与类别角标", () => {
     );
     expect(startMastery?.category).toBe("mastery");
     expect(startMastery?.desc).toContain("25%");
+  });
+});
+
+describe("职业被动天赋卡", () => {
+  const CLASS_IDS = [
+    "warrior",
+    "mage",
+    "hunter",
+    "rogue",
+    "priest",
+    "paladin",
+  ] as const;
+
+  it("每职业恰好 4 张天赋卡，类别/权重/层数合法，且只进本职业卡池", () => {
+    const talents = CARDS.filter((c) => c.category === "talent");
+    expect(talents).toHaveLength(24);
+    for (const classId of CLASS_IDS) {
+      const own = talents.filter((c) => c.classId === classId);
+      expect(own).toHaveLength(4);
+      for (const card of own) {
+        expect(card.inDefaultPool).toBe(true);
+        expect(card.maxStacks).toBe(1);
+        expect(card.weight).toBe(9);
+        expect(card.rarity).toBe("rare");
+        expect(card.desc.length).toBeGreaterThan(0);
+      }
+      const run = createRun(classId);
+      const eligible = new Set(eligibleCards(run).map((c) => c.id));
+      for (const card of own) expect(eligible.has(card.id)).toBe(true);
+      for (const other of talents) {
+        if (other.classId === classId) continue;
+        expect(eligible.has(other.id)).toBe(false);
+      }
+    }
+  });
+
+  it("天赋卡在非技能解锁等级可被抽到，抽到后从本职业池移除；技能解锁等级不出天赋", () => {
+    const run = createRun("warrior", 9);
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 120; seed++) {
+      const rolled = rollCards(run, new Rng(seed), 4, 3);
+      for (const c of rolled) {
+        if (c.category === "talent") seen.add(c.id);
+      }
+    }
+    expect(seen.size).toBe(4);
+    pickCard(run, "talent-warrior-flurry");
+    expect(
+      eligibleCards(run).some((c) => c.id === "talent-warrior-flurry"),
+    ).toBe(false);
+    const skillLevelRolled = rollCards(run, new Rng(3), 4, 2);
+    expect(skillLevelRolled.every((c) => c.category === "skill")).toBe(true);
+  });
+
+  it("24 张天赋卡逐张选取后写入对应机制参数", () => {
+    const cases: Array<{
+      classId: (typeof CLASS_IDS)[number];
+      id: string;
+      check: (run: ReturnType<typeof createRun>) => void;
+    }> = [
+      {
+        classId: "warrior",
+        id: "talent-warrior-flurry",
+        check: (r) => {
+          expect(r.modifiers.flurryPerStack).toBeCloseTo(0.15);
+          expect(r.modifiers.flurryMaxStacks).toBe(3);
+          expect(r.modifiers.flurryDuration).toBe(4);
+        },
+      },
+      {
+        classId: "warrior",
+        id: "talent-warrior-titans-grip",
+        check: (r) => {
+          expect(r.modifiers.titanGripRadius).toBeCloseTo(1.8);
+          expect(r.modifiers.titanGripMaxTargets).toBe(2);
+          expect(r.modifiers.titanGripDamagePct).toBeCloseTo(0.45);
+        },
+      },
+      {
+        classId: "warrior",
+        id: "talent-warrior-blood-craze",
+        check: (r) => {
+          expect(r.modifiers.bloodCrazeHealPctPerSec).toBeCloseTo(0.012);
+          expect(r.modifiers.bloodCrazeDuration).toBe(4);
+        },
+      },
+      {
+        classId: "warrior",
+        id: "talent-warrior-second-wind",
+        check: (r) => {
+          expect(r.modifiers.secondWindThreshold).toBeCloseTo(0.35);
+          expect(r.modifiers.secondWindHealPct).toBeCloseTo(0.2);
+          expect(r.modifiers.secondWindDuration).toBe(5);
+          expect(r.modifiers.secondWindCooldown).toBe(25);
+          expect(r.modifiers.secondWindSlowRadius).toBe(3);
+          expect(r.modifiers.secondWindSlowPct).toBeCloseTo(0.3);
+          expect(r.modifiers.secondWindSlowDuration).toBe(3);
+        },
+      },
+      {
+        classId: "mage",
+        id: "talent-mage-ignite",
+        check: (r) => {
+          expect(r.modifiers.critDotPct).toBeCloseTo(0.25);
+          expect(r.modifiers.critDotDur).toBe(4);
+        },
+      },
+      {
+        classId: "mage",
+        id: "talent-mage-shatter",
+        check: (r) => {
+          expect(r.modifiers.shatterRadius).toBeCloseTo(1.8);
+          expect(r.modifiers.shatterDamagePct).toBeCloseTo(0.45);
+          expect(r.modifiers.shatterSlowPct).toBeCloseTo(0.3);
+          expect(r.modifiers.shatterSlowDuration).toBeCloseTo(1.5);
+          expect(r.modifiers.shatterCooldown).toBeCloseTo(1.5);
+        },
+      },
+      {
+        classId: "mage",
+        id: "talent-mage-clearcasting",
+        check: (r) => {
+          expect(r.modifiers.clearcastingChance).toBeCloseTo(0.2);
+          expect(r.modifiers.clearcastingCooldownCut).toBeCloseTo(1.5);
+          expect(r.modifiers.clearcastingDuration).toBe(6);
+        },
+      },
+      {
+        classId: "mage",
+        id: "talent-mage-hot-streak",
+        check: (r) => {
+          expect(r.modifiers.hotStreakThreshold).toBe(2);
+          expect(r.modifiers.hotStreakExplosionRadius).toBe(2);
+          expect(r.modifiers.hotStreakExplosionPct).toBeCloseTo(0.5);
+        },
+      },
+      {
+        classId: "hunter",
+        id: "talent-hunter-piercing-shots",
+        check: (r) => {
+          expect(r.modifiers.critDotPct).toBeCloseTo(0.3);
+          expect(r.modifiers.critDotDur).toBe(4);
+        },
+      },
+      {
+        classId: "hunter",
+        id: "talent-hunter-lone-wolf",
+        check: (r) => {
+          expect(r.modifiers.loneWolfSplitCount).toBe(2);
+          expect(r.modifiers.loneWolfSplitDamagePct).toBeCloseTo(0.35);
+        },
+      },
+      {
+        classId: "hunter",
+        id: "talent-hunter-lock-and-load",
+        check: (r) => {
+          expect(r.modifiers.lockAndLoadInterval).toBe(6);
+          expect(r.modifiers.lockAndLoadKillRefreshChance).toBeCloseTo(0.2);
+          expect(r.lockAndLoadTimer).toBe(0);
+        },
+      },
+      {
+        classId: "hunter",
+        id: "talent-hunter-sniper-training",
+        check: (r) => {
+          expect(r.modifiers.sniperRequiredTime).toBe(2);
+          expect(r.modifiers.sniperPierce).toBe(5);
+        },
+      },
+      {
+        classId: "rogue",
+        id: "talent-rogue-seal-fate",
+        check: (r) => expect(r.modifiers.sealFateComboBonus).toBe(1),
+      },
+      {
+        classId: "rogue",
+        id: "talent-rogue-lethality",
+        check: (r) => {
+          expect(r.modifiers.lethalityThreshold).toBeCloseTo(0.4);
+          expect(r.modifiers.lethalityDamagePct).toBeCloseTo(0.6);
+        },
+      },
+      {
+        classId: "rogue",
+        id: "talent-rogue-deadly-poison",
+        check: (r) => {
+          expect(r.modifiers.startPoisonPct).toBeCloseTo(0.3);
+          expect(r.modifiers.startPoisonDur).toBe(4);
+        },
+      },
+      {
+        classId: "rogue",
+        id: "talent-rogue-nightstalker",
+        check: (r) => {
+          expect(r.modifiers.nightstalkerComboBonus).toBe(2);
+          expect(r.modifiers.nightstalkerSplashRadius).toBeCloseTo(1.5);
+          expect(r.modifiers.nightstalkerSplashPct).toBeCloseTo(0.4);
+        },
+      },
+      {
+        classId: "priest",
+        id: "talent-priest-surge-of-light",
+        check: (r) => {
+          expect(r.modifiers.surgeOfLightChance).toBeCloseTo(0.25);
+          expect(r.modifiers.surgeOfLightHealPct).toBeCloseTo(0.02);
+          expect(r.modifiers.surgeOfLightMana).toBe(4);
+        },
+      },
+      {
+        classId: "priest",
+        id: "talent-priest-vampiric-embrace",
+        check: (r) => expect(r.modifiers.lifestealPct).toBeCloseTo(0.04),
+      },
+      {
+        classId: "priest",
+        id: "talent-priest-spirit-tap",
+        check: (r) => {
+          expect(r.modifiers.spiritTapDuration).toBe(6);
+          expect(r.modifiers.spiritTapManaPerSec).toBe(2);
+          expect(r.modifiers.spiritTapBounceTargets).toBe(1);
+          expect(r.modifiers.spiritTapBounceDamagePct).toBeCloseTo(0.5);
+          expect(r.modifiers.spiritTapBounceRange).toBe(5);
+        },
+      },
+      {
+        classId: "priest",
+        id: "talent-priest-spirit-of-redemption",
+        check: (r) => {
+          expect(r.modifiers.spiritOfRedemptionHealPct).toBeCloseTo(0.35);
+          expect(r.modifiers.spiritOfRedemptionInvuln).toBeCloseTo(2.5);
+        },
+      },
+      {
+        classId: "paladin",
+        id: "talent-paladin-seal-of-command",
+        check: (r) => {
+          expect(r.modifiers.sealOfCommandChance).toBeCloseTo(0.25);
+          expect(r.modifiers.sealOfCommandRadius).toBeCloseTo(2.2);
+          expect(r.modifiers.sealOfCommandDamagePct).toBeCloseTo(0.6);
+        },
+      },
+      {
+        classId: "paladin",
+        id: "talent-paladin-vengeance",
+        check: (r) => {
+          expect(r.modifiers.vengeanceMaxStacks).toBe(3);
+          expect(r.modifiers.vengeanceShockRadius).toBeCloseTo(2.4);
+          expect(r.modifiers.vengeanceShockDamagePct).toBeCloseTo(0.8);
+        },
+      },
+      {
+        classId: "paladin",
+        id: "talent-paladin-ardent-defender",
+        check: (r) => {
+          expect(r.modifiers.ardentDefenderThreshold).toBeCloseTo(0.35);
+          expect(r.modifiers.ardentDefenderLowHpDr).toBeCloseTo(0.2);
+          expect(r.modifiers.ardentDefenderSaveHealPct).toBeCloseTo(0.2);
+          expect(r.modifiers.ardentDefenderCooldown).toBe(60);
+        },
+      },
+      {
+        classId: "paladin",
+        id: "talent-paladin-reckoning",
+        check: (r) => {
+          expect(r.modifiers.reckoningChance).toBeCloseTo(0.25);
+          expect(r.modifiers.reckoningDamageMul).toBeCloseTo(1.5);
+        },
+      },
+    ];
+    expect(cases).toHaveLength(24);
+    for (const item of cases) {
+      const run = createRun(item.classId);
+      const def = CARDS.find((c) => c.id === item.id);
+      expect(def, item.id).toBeTruthy();
+      expect(def?.category).toBe("talent");
+      pickCard(run, item.id);
+      item.check(run);
+    }
+  });
+
+  it("天赋卡类别标签为「天赋」", () => {
+    expect(cardCategoryLabel("talent")).toBe("天赋");
   });
 });
 
