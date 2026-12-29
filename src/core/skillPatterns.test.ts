@@ -16,6 +16,7 @@ import {
   pointInCone,
   pickDensestBeamAngle,
   projectileFanAngle,
+  rotateAngleToward,
 } from "./skillPatterns";
 
 describe("直线光束与十字斩几何", () => {
@@ -234,5 +235,17 @@ describe("回归：扫掠弹体最近目标与墙体先后判定", () => {
     expect(
       findSweptBulletTargetIndex(0, 0, 6, 0, -1, 0.2, 11, ids, 1, [a, b]),
     ).toBe(-1);
+  });
+});
+
+describe("回旋飞刃角度转向纯规则", () => {
+  it("最短角差内转向、不超过步长、跨 ±π 不绕远路", () => {
+    expect(rotateAngleToward(0, Math.PI / 2, 0.2)).toBeCloseTo(0.2, 8);
+    expect(rotateAngleToward(0, 0.1, 0.2)).toBeCloseTo(0.1, 8);
+    expect(rotateAngleToward(0, -Math.PI / 2, 0.2)).toBeCloseTo(-0.2, 8);
+    expect(rotateAngleToward(Math.PI - 0.1, -Math.PI + 0.1, 0.3)).toBeCloseTo(
+      -Math.PI + 0.1,
+      8,
+    );
   });
 });

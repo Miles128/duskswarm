@@ -190,30 +190,44 @@ describe("可学习技能数据", () => {
     ).toThrow("aoeRadius=0");
   });
 
-  it("向后甩击：猎人远程窄扇与潜行者近身宽扇差异化、无击退的在池风筝技能，旧技能移出池保留", () => {
+  it("向后甩击：猎人远程窄扇风筝保留；潜行者回身甩刃改为向后甩出的回旋飞刃 AOE", () => {
     expect(getLearnableSkill("hunter-net")!.inPool).toBe(false);
     expect(getLearnableSkill("venom-spray")!.inPool).toBe(false);
     const h = getLearnableSkill("hunter-backlash")!;
-    const r = getLearnableSkill("rogue-backlash")!;
-    for (const s of [h, r]) {
-      expect(s.inPool).toBe(true);
-      expect(s.role).toBe("aoe");
-      expect(s.kind).toBe("cone");
-      expect(s.backSwing).toBe(true);
-      expect(s.knockback).toBeUndefined();
-      expect(s.cooldown).toBeGreaterThanOrEqual(5.5);
-      expect(s.damage).toBeLessThan(200);
-    }
+    expect(h.inPool).toBe(true);
+    expect(h.role).toBe("aoe");
+    expect(h.kind).toBe("cone");
+    expect(h.backSwing).toBe(true);
+    expect(h.knockback).toBeUndefined();
+    expect(h.cooldown).toBeGreaterThanOrEqual(5.5);
+    expect(h.damage).toBeLessThan(200);
     expect(h.range).toBe(10);
-    expect(r.range).toBe(6);
     expect(h.halfAngle).toBeLessThan(0.5);
-    expect(r.halfAngle).toBeGreaterThan(1);
     expect(h.classId).toBe("hunter");
     expect(h.manaCost).toBeGreaterThan(0);
     expect(h.desc).toContain(`消耗 ${h.manaCost} 法力`);
+
+    const r = getLearnableSkill("rogue-backlash")!;
+    expect(r.inPool).toBe(true);
+    expect(r.role).toBe("aoe");
+    expect(r.kind).toBe("projectile");
+    expect(r.boomerang).toBe(true);
+    expect(r.backSwing).toBeUndefined();
+    expect(r.cooldown).toBe(10);
+    expect(r.damage).toBe(65);
+    expect(r.range).toBe(7.5);
+    expect(r.projSpeed).toBeGreaterThan(0);
+    expect(r.projRadius).toBeGreaterThan(0);
+    expect(r.aoeRadius).toBe(0);
+    expect(r.count).toBe(1);
     expect(r.classId).toBe("rogue");
     expect(r.comboConsume).toBeFalsy();
     expect(r.manaCost ?? 0).toBe(0);
+    expect(r.desc).toContain("10 秒");
+    expect(r.desc).toContain("身后");
+    expect(r.desc).toContain("回旋");
+    expect(r.desc).toContain("65");
+    expect(r.awaken.desc).toContain("2 枚");
   });
 
   it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、35 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
@@ -316,7 +330,7 @@ describe("可学习技能数据", () => {
           continue;
         }
         if (cid === "rogue" && s.id === "rogue-backlash") {
-          expect(s.range).toBe(6);
+          expect(s.range).toBe(7.5);
           continue;
         }
         const skillLimit =
@@ -336,8 +350,10 @@ describe("可学习技能数据", () => {
       }
       if (cid !== "paladin" && cid !== "rogue")
         expect(pool.some((s) => s.kind === "dash")).toBe(true);
-      if (cid === "rogue")
-        expect(pool.some((s) => s.id === "vanish")).toBe(true);
+      if (cid === "rogue") {
+        expect(pool.some((s) => s.id === "blood-edge")).toBe(true);
+        expect(pool.some((s) => s.id === "vanish")).toBe(false);
+      }
       if (cid === "warrior") {
         expect(pool.some((s) => s.kind === "projectile")).toBe(false);
         expect(pool.some((s) => s.kind === "call")).toBe(false);
@@ -429,11 +445,15 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("judgement").range).toBeGreaterThanOrEqual(10);
     expect(s("judgement").aoeRadius).toBeLessThan(2);
     expect(s("judgement").scatterRadius).toBe(0);
-    expect(s("vanish").inPool).toBe(true);
+    expect(s("vanish").inPool).toBe(false);
     expect(s("vanish").role).toBe("burst");
     expect(s("vanish").stealthDuration).toBeGreaterThan(0);
     expect(s("vanish").nextCrit).toBe(true);
     expect(s("vanish").decoyDuration).toBeGreaterThan(0);
+    expect(s("blood-edge").inPool).toBe(true);
+    expect(s("blood-edge").role).toBe("burst");
+    expect(s("blood-edge").kind).toBe("buff");
+    expect(s("blood-edge").comboConsume).toBe(true);
     expect(s("shadowstep").inPool).toBe(false);
     expect(s("shadow-whip").inPool).toBe(true);
     expect(s("shadow-whip").kind).toBe("beam");
@@ -481,7 +501,9 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("sacred-halo").inPool).toBe(true);
     expect(s("smoke-bomb").slow).toBeUndefined();
     expect(s("fan-of-knives").kind).toBe("nova");
-    expect(s("fan-of-knives").aoeRadius).toBe(5.5);
+    expect(s("fan-of-knives").aoeRadius).toBe(7);
+    expect(s("fan-of-knives").damage).toBeCloseTo(80, 6);
+    expect(s("fan-of-knives").desc).toContain("7 格");
     expect(s("fan-of-knives").energyCost).toBe(80);
     expect(s("eviscerate").kind).toBe("strike");
     expect(s("eviscerate").aoeRadius).toBeGreaterThan(0);
@@ -522,7 +544,29 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("slice-and-dice").comboConsume).toBe(true);
     expect(s("slice-and-dice").atkSpeedPerPoint).toBeCloseTo(0.1);
     expect(s("slice-and-dice").atkSpeedCap).toBe(2);
+    expect(s("blood-edge").basicDmgPerPoint).toBeCloseTo(0.1);
+    expect(s("blood-edge").basicDmgCap).toBe(2);
+    expect(s("blood-edge").basicHealPct).toBeCloseTo(0.1);
+    expect(s("blood-edge").duration).toBe(12);
     expect(getClass("rogue").startSkill.desc).toContain("1 点连击点");
+  });
+
+  it("盗贼技能伤害整体 +10%，刀扇半径 +1.5 且伤害改为 80（含退池技能）", () => {
+    const s = (id: string) => getLearnableSkill(id)!;
+    expect(getClass("rogue").startSkill.damage).toBeCloseTo(48.4, 6);
+    expect(s("smoke-bomb").damage).toBeCloseTo(176, 6);
+    expect(s("smoke-bomb").dotDps).toBeCloseTo(6.6, 6);
+    expect(s("rogue-backlash").damage).toBe(65);
+    expect(s("eviscerate").damage).toBeCloseTo(253, 6);
+    expect(s("vanish").damage).toBeCloseTo(616, 6);
+    expect(s("shadowstep").damage).toBeCloseTo(633.6, 6);
+    expect(s("venom-spray").damage).toBeCloseTo(112.2, 6);
+    expect(s("venom-spray").dotDps).toBeCloseTo(7.7, 6);
+    expect(s("shadow-cross").damage).toBeCloseTo(305.8, 6);
+    expect(s("blade-dance").damage).toBeCloseTo(49.5, 6);
+    const fan = s("fan-of-knives");
+    expect(fan.aoeRadius).toBeCloseTo(5.5 + 1.5, 6);
+    expect(fan.damage).toBe(80);
   });
 });
 

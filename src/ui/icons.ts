@@ -100,6 +100,7 @@ import skillShieldBash from "../assets/icons/skill-shield-bash.svg?raw";
 import skillHammerToss from "../assets/icons/skill-hammer-toss.svg?raw";
 import skillExplosiveShot from "../assets/icons/skill-explosive-shot.svg?raw";
 import skillVanish from "../assets/icons/skill-vanish.svg?raw";
+import skillBloodEdge from "../assets/icons/skill-blood-edge.svg?raw";
 import skillShadowWhip from "../assets/icons/skill-shadow-whip.svg?raw";
 import skillHolySurge from "../assets/icons/skill-holy-surge.svg?raw";
 import skillDevouringPlague from "../assets/icons/skill-devouring-plague.svg?raw";
@@ -278,6 +279,7 @@ export const SKILL_ICON: Record<string, string> = {
   "holy-surge": skillHolySurge,
   "devouring-plague": skillDevouringPlague,
   vanish: skillVanish,
+  "blood-edge": skillBloodEdge,
   "shadow-whip": skillShadowWhip,
 };
 

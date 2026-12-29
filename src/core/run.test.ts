@@ -27,6 +27,9 @@ import {
   addXp,
   applyDamage,
   applyClassPassive,
+  applyBasicAttackLifesteal,
+  basicAttackDamageMul,
+  basicAttackLifestealPct,
   armPerfectDodge,
   attackIntervalOf,
   canPayEnergy,
@@ -360,10 +363,10 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(ROGUE_BLADE_STORM_RADIUS).toBe(6);
     expect(ROGUE_BLADE_STORM_TICK_INTERVAL).toBeCloseTo(0.5);
     expect(ROGUE_BLADE_STORM_TICK_DAMAGE_MUL).toBe(1);
-    expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(44);
+    expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(48.4);
     rogue.modifiers.damageMul = 1.5;
     rogue.modifiers.skillDmgMul = 2;
-    expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(132);
+    expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(145.2);
   });
 
   it("剑刃乱舞脉冲计时：非潜行或未开启大招不计跳并重置，5 秒大招恰好结算 10 跳且结束后清零", () => {
@@ -793,6 +796,41 @@ describe("潜行者终结技增益（切割 / 烟幕 / 暗影步）", () => {
     expect(run.sliceSpeedMul).toBe(1);
     expect(sliceAttackSpeedMul(run)).toBe(1);
     expect(attackIntervalOf(run, run.classDef.startSkill)).toBeCloseTo(base);
+  });
+
+  it("血刃增益：普攻伤害倍率与吸血比例生效，计时到期自动复位", () => {
+    const run = createRun("rogue");
+    expect(basicAttackDamageMul(run)).toBe(1);
+    expect(basicAttackLifestealPct(run)).toBe(0);
+    run.bloodTimer = 12;
+    run.bloodDmgMul = 1.6;
+    run.bloodHealPct = 0.1;
+    expect(basicAttackDamageMul(run)).toBeCloseTo(1.6, 8);
+    expect(basicAttackLifestealPct(run)).toBeCloseTo(0.1, 8);
+    tickCombatBuffs(run, 10);
+    expect(run.bloodTimer).toBeCloseTo(2, 8);
+    expect(basicAttackDamageMul(run)).toBeCloseTo(1.6, 8);
+    tickCombatBuffs(run, 3);
+    expect(run.bloodTimer).toBe(0);
+    expect(run.bloodDmgMul).toBe(1);
+    expect(run.bloodHealPct).toBe(0);
+    expect(basicAttackDamageMul(run)).toBe(1);
+    expect(basicAttackLifestealPct(run)).toBe(0);
+  });
+
+  it("血刃普攻吸血：按实际造成伤害的 10% 回血，满血溢出截断且未生效为 0", () => {
+    const run = createRun("rogue");
+    run.hp = 40;
+    expect(applyBasicAttackLifesteal(run, 100)).toBe(0);
+    run.bloodTimer = 12;
+    run.bloodDmgMul = 1.6;
+    run.bloodHealPct = 0.1;
+    expect(applyBasicAttackLifesteal(run, 100)).toBeCloseTo(10, 8);
+    expect(run.hp).toBeCloseTo(50, 8);
+    run.hp = run.maxHp - 2;
+    expect(applyBasicAttackLifesteal(run, 100)).toBeCloseTo(2, 8);
+    expect(run.hp).toBe(run.maxHp);
+    expect(applyBasicAttackLifesteal(run, 0)).toBe(0);
   });
 
   it("烟幕闪避按概率生效并消费玩法随机流；计时结束后不再生效", () => {

@@ -248,6 +248,7 @@ export function learnableSfx(def: {
     def.id === "thunderclap" ||
     def.id === "eviscerate" ||
     def.id === "slice-and-dice" ||
+    def.id === "blood-edge" ||
     def.id === "hunter-backlash" ||
     def.id === "rogue-backlash"
   )

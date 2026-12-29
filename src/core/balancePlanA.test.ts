@@ -74,7 +74,7 @@ describe("方案 A：职能分桶技能池与平均化预算", () => {
           continue;
         }
         expect(a.cooldown).toBeGreaterThanOrEqual(5.5);
-        expect(a.cooldown).toBeLessThanOrEqual(8);
+        expect(a.cooldown).toBeLessThanOrEqual(a.boomerang ? 10 : 8);
       }
       for (const s of inPool) {
         if ((s.energyCost ?? 0) > 0) expect(s.desc).not.toContain("0 秒");

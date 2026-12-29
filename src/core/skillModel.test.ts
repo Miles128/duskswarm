@@ -284,27 +284,49 @@ describe("统一几何伤害模型（skillModel）与精研跨层契约", () => 
   });
 });
 
-describe("向后甩击模型与风筝定位", () => {
-  it("回身甩击 / 回身甩刃模型对单非零、对群大于对单且对单 DPS 低于常规片伤均值", () => {
+describe("向后甩击与回旋飞刃模型", () => {
+  it("回身甩击（猎人）模型对单非零、对群大于对单且对单 DPS 低于常规片伤均值", () => {
     const aoes = pool.filter((s) => s.role === "aoe");
     const avgSingleDps =
       aoes.reduce(
         (sum, s) => sum + M.estimateLearnableSingleTargetDps(s, 0),
         0,
       ) / aoes.length;
-    for (const id of ["hunter-backlash", "rogue-backlash"]) {
-      const def = getLearnableSkill(id)!;
-      const spec = M.learnableConeSpec(def, false);
-      const parts = computeCastParts(def, "cone", spec);
-      expect(parts.singleDirect).toBeGreaterThan(0);
-      expect(parts.groupDirect).toBeGreaterThan(parts.singleDirect);
-      expect(M.estimateLearnableSingleTargetDps(def, 0)).toBeLessThan(
-        avgSingleDps,
-      );
-      const d0 = estimateLearnableSkillDps(def, 0);
-      const d3 = estimateLearnableSkillDps(def, 3);
-      expect(d3).toBeGreaterThan(d0);
-    }
+    const def = getLearnableSkill("hunter-backlash")!;
+    const spec = M.learnableConeSpec(def, false);
+    const parts = computeCastParts(def, "cone", spec);
+    expect(parts.singleDirect).toBeGreaterThan(0);
+    expect(parts.groupDirect).toBeGreaterThan(parts.singleDirect);
+    expect(M.estimateLearnableSingleTargetDps(def, 0)).toBeLessThan(
+      avgSingleDps,
+    );
+    const d0 = estimateLearnableSkillDps(def, 0);
+    const d3 = estimateLearnableSkillDps(def, 3);
+    expect(d3).toBeGreaterThan(d0);
+  });
+
+  it("回旋飞刃（潜行者回身甩刃）去程/回程各命中，两侧探针非零且群伤高于单伤，觉醒双刃提升覆盖", () => {
+    const def = getLearnableSkill("rogue-backlash")!;
+    expect(def.kind).toBe("projectile");
+    expect(def.boomerang).toBe(true);
+    const baseSpec = M.learnableProjectileSpec(def, false);
+    const awSpec = M.learnableProjectileSpec(def, true);
+    expect(baseSpec.count).toBe(1);
+    expect(awSpec.count).toBe(2);
+    expect(awSpec.spreadRad).toBeCloseTo((20 * Math.PI) / 180, 8);
+    const parts = computeCastParts(def, "projectile", baseSpec);
+    expect(parts.singleDirect).toBeGreaterThan(0);
+    expect(parts.groupDirect).toBeGreaterThan(parts.singleDirect);
+    expect(parts.groupDirect).toBeGreaterThan(def.damage ?? 0);
+    expect(estimateLearnableSkillDps(def, 0)).toBeCloseTo(
+      parts.groupDirect / 10,
+      8,
+    );
+    expect(M.estimateLearnableSingleTargetDps(def, 0)).toBeGreaterThan(0);
+    expect(estimateLearnableSkillDps(def, 3)).toBeGreaterThan(
+      estimateLearnableSkillDps(def, 0),
+    );
+    expect(M.estimateLearnableTargets(def, 0)).toBeGreaterThanOrEqual(1);
   });
 });
 

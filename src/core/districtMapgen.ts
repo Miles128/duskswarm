@@ -7,6 +7,7 @@
  * - 所有随机均由 (seed, 片区坐标, 主题) 哈希决定，不消费战斗 RNG，读取顺序无关。
  */
 import { BALANCE } from "./balance";
+import type { LandmarkKind } from "./landmarks";
 import {
   type MapStructure,
   type MapTheme,
@@ -542,7 +543,7 @@ function verticalEdgeOpen(seed: number, dx: number, dy: number): boolean {
 
 export interface DistrictLandmark {
   id: string;
-  kind: "ruin" | "shrine";
+  kind: LandmarkKind;
   x: number;
   y: number;
 }
@@ -1098,13 +1099,13 @@ class DistrictBuilder {
       this.addLandmark("shrine", D / 2, 24);
       return;
     }
-    // 四个象限各一处：2 灵泉 + 2 藏宝，和当前荒野 POI 密度换算后的目标一致
+    // 四个象限各一处：2 灵泉 + 1 祭坛 + 1 藏宝
     const preferred: ReadonlyArray<{
-      kind: "ruin" | "shrine";
+      kind: LandmarkKind;
       sx: number;
       sy: number;
     }> = [
-      { kind: "ruin", sx: -1, sy: -1 },
+      { kind: "altar", sx: -1, sy: -1 },
       { kind: "shrine", sx: 1, sy: -1 },
       { kind: "shrine", sx: -1, sy: 1 },
       { kind: "ruin", sx: 1, sy: 1 },
@@ -1116,14 +1117,14 @@ class DistrictBuilder {
     }
   }
 
-  private landmarkRadius(kind: "ruin" | "shrine"): number {
+  private landmarkRadius(kind: LandmarkKind): number {
     return kind === "shrine"
       ? Math.max(5, LANDMARK_CLEAR_RADIUS - 2)
       : LANDMARK_CLEAR_RADIUS;
   }
 
   private findLandmarkSpot(
-    kind: "ruin" | "shrine",
+    kind: LandmarkKind,
     baseX: number,
     baseY: number,
   ): void {
@@ -1187,11 +1188,7 @@ class DistrictBuilder {
     this.addLandmark(kind, bx, by);
   }
 
-  private addLandmark(
-    kind: "ruin" | "shrine",
-    cx: number,
-    cy: number,
-  ): boolean {
+  private addLandmark(kind: LandmarkKind, cx: number, cy: number): boolean {
     const R = this.landmarkRadius(kind);
     for (let yy = Math.max(0, cy - R); yy <= Math.min(D - 1, cy + R); yy++) {
       for (let xx = Math.max(0, cx - R); xx <= Math.min(D - 1, cx + R); xx++) {
@@ -1203,9 +1200,9 @@ class DistrictBuilder {
         this.flags[this.i(xx, yy)] = F_LANDMARK;
       }
     }
-    // 地标石环：灵泉外圈 6 根石柱、藏宝遗迹外圈 8 根石柱（藏宝守卫刷在石环内圈）
-    const ringCount = kind === "shrine" ? 6 : 8;
-    const ringRadius = kind === "shrine" ? 5.2 : 7.6;
+    // 地标石环：灵泉 / 祭坛外圈 6 根石柱、藏宝遗迹外圈 8 根石柱（藏宝守卫刷在石环内圈）
+    const ringCount = kind === "ruin" ? 8 : 6;
+    const ringRadius = kind === "shrine" ? 5.2 : kind === "altar" ? 5.8 : 7.6;
     const phase = (hashInt(cx, cy, this.seed ^ 0x5a1e) % 628) / 100;
     for (let k = 0; k < ringCount; k++) {
       const ang = phase + (k / ringCount) * Math.PI * 2;
@@ -2937,7 +2934,7 @@ class DistrictBuilder {
 
 export interface DistrictLandmarkRef {
   id: string;
-  kind: "ruin" | "shrine";
+  kind: LandmarkKind;
   x: number;
   y: number;
 }

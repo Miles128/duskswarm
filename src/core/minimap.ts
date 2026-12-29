@@ -140,7 +140,12 @@ export function compassMarkers(
       distance,
       angleDeg,
       arrow: compassArrow(angleDeg),
-      label: lm.kind === "ruin" ? "古遗迹" : "灵泉石环",
+      label:
+        lm.kind === "ruin"
+          ? "古遗迹"
+          : lm.kind === "altar"
+            ? "古老祭坛"
+            : "灵泉石环",
     });
     if (out.length >= targetCount) break;
   }

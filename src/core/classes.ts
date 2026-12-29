@@ -107,6 +107,8 @@ export interface SkillDef {
   knockback?: number;
   /** 向后甩击：沿角色当前朝向的反方向挥出扇形，不转身、适合风筝（不击退） */
   backSwing?: boolean;
+  /** 回旋飞刃：向身后掷出后自由转向追踪最近敌人、穿透沿途目标，飞出射程或撞墙后折返回自身，去程/回程各命中一次 */
+  boomerang?: boolean;
   /** DoT / 减益在目标死亡时的传染半径（格） */
   dotSpreadRadius?: number;
   /** 易伤比例（0.12 = 目标受到的所有伤害 +12%），与 dotDps 一同施加 */
@@ -154,6 +156,12 @@ export interface SkillDef {
   atkSpeedPerPoint?: number;
   /** 终结技：攻击速度倍率上限（2 = 200% 攻速） */
   atkSpeedCap?: number;
+  /** 终结技：每消耗 1 点连击点提升的普通攻击伤害比例（0.1 = +10%） */
+  basicDmgPerPoint?: number;
+  /** 终结技：普通攻击伤害倍率上限（2 = +100% 伤害） */
+  basicDmgCap?: number;
+  /** 终结技：普通攻击造成伤害回复生命的比例（0.1 = 10% 吸血） */
+  basicHealPct?: number;
 }
 
 /** 职业资源类型：怒气 / 连击点 / 法力 */

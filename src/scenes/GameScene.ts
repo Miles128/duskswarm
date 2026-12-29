@@ -287,6 +287,8 @@ import {
   armPerfectDodge,
   canPayEnergy,
   canPayMana,
+  basicAttackDamageMul,
+  applyBasicAttackLifesteal,
   comboBonus,
   comboMilestone,
   consumeGuaranteedCrit,
@@ -420,6 +422,7 @@ import {
   freezeDurationForTarget,
   canAutoCastStartSkill,
   canSpreadDotDepth,
+  computeBloodEdgeBuff,
   computeSliceBuff,
   pickStartSkillTarget,
   executeDamageMultiplier,
@@ -478,6 +481,7 @@ import {
   type MapSelectionId,
 } from "../core/mapgen";
 import {
+  ALTAR_TRIGGER_RADIUS,
   CACHE_COIN_COUNT,
   CACHE_COIN_VALUE,
   CACHE_REROLL_REWARD,
@@ -489,9 +493,15 @@ import {
   landmarkProgressOf,
   stepCacheFight,
   stepSpring,
+  triggerAltar,
   triggerCache,
   type LandmarkStore,
 } from "../core/landmarks";
+import {
+  markRegionVisited,
+  regionSpawnRateMul,
+  stepRegionDwell,
+} from "../core/regions";
 import { peekNextRewardPrompt } from "../core/rewardQueue";
 import { Ui, type HudData } from "../ui/ui";
 import { ParticleFx } from "./particles";
@@ -516,6 +526,7 @@ import {
   pickDensestBeamAngle,
   projectileFanAngle,
   recordBulletHit,
+  rotateAngleToward,
   moveBackSwingDir,
   pointInCone,
   findSweptBulletTargetIndex,
@@ -942,6 +953,11 @@ interface BulletEntity {
   hitCount: number;
   /** 弹体自转角速度（弧度/秒，战锤/盾类） */
   spin: number;
+  /** 回旋飞刃：去程自由追踪最近敌人、撞墙/到达行程后折返自身，去程/回程各命中一次 */
+  boomerang: boolean;
+  boomPhase: number;
+  boomTravel: number;
+  boomMaxTravel: number;
   /** 专属视觉母题与命中特效风格 */
   motif: string;
   impactStyle: string;
@@ -1567,6 +1583,10 @@ export class GameScene extends Phaser.Scene {
         hitIds: new Int32Array(BULLET_HIT_RECORD_CAPACITY),
         hitCount: 0,
         spin: 0,
+        boomerang: false,
+        boomPhase: 0,
+        boomTravel: 0,
+        boomMaxTravel: 0,
         motif: "",
         impactStyle: "",
         sprite: null,
@@ -1937,6 +1957,7 @@ export class GameScene extends Phaser.Scene {
       this.player.x,
       this.player.y,
       this.run?.landmarks,
+      this.run?.regions,
     );
     this.syncHud();
   }
@@ -2728,6 +2749,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updatePlayer(dt);
+    stepRegionDwell(run.regions, this.player.x, this.player.y, dt);
     this.updateUltAura(dt);
     this.updateFlow(dt);
     this.updateTerrainTick(dt);
@@ -2827,6 +2849,7 @@ export class GameScene extends Phaser.Scene {
         this.player.x,
         this.player.y,
         this.run?.landmarks,
+        this.run?.regions,
       );
     }
   }
@@ -2877,7 +2900,11 @@ export class GameScene extends Phaser.Scene {
       }
       const style = landmarkMarkerStyle(store[lm.id], lm.kind);
       const radius =
-        lm.kind === "shrine" ? SPRING_RADIUS : CACHE_TRIGGER_RADIUS;
+        lm.kind === "shrine"
+          ? SPRING_RADIUS
+          : lm.kind === "altar"
+            ? ALTAR_TRIGGER_RADIUS
+            : CACHE_TRIGGER_RADIUS;
       const s = toScreen(lm.x, lm.y, 0.02);
       const rs = ringScale(radius);
       if (!slot.ring) {
@@ -2938,6 +2965,20 @@ export class GameScene extends Phaser.Scene {
               { z: 0.2 },
             );
           }
+        } else if (lm.kind === "altar") {
+          if (
+            !landmarkProgressOf(run.landmarks, lm.id).altarLit &&
+            run.fxRng.next() < 0.35
+          ) {
+            this.pf.burst(
+              "spark",
+              0xffb347,
+              lm.x + (run.fxRng.next() - 0.5) * 3,
+              lm.y + (run.fxRng.next() - 0.5) * 3,
+              1,
+              { z: 0.3 },
+            );
+          }
         } else if (
           landmarkProgressOf(run.landmarks, lm.id).cacheStatus === "dormant" &&
           run.fxRng.next() < 0.3
@@ -2971,7 +3012,10 @@ export class GameScene extends Phaser.Scene {
             p.springLeftPct > 0 ? "灵泉石环 · 生命回复中" : "灵泉已枯竭",
             "#69e2d2",
           );
-          if (p.springLeftPct > 0) this.audio.sfx.cardPick();
+          if (p.springLeftPct > 0) {
+            markRegionVisited(run.regions, lm.x, lm.y, "shrine", run.time);
+            this.audio.sfx.cardPick();
+          }
         } else if (!inside && wasInside) {
           this.springInsideNow.delete(lm.id);
         }
@@ -2993,6 +3037,32 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
 
+      if (lm.kind === "altar") {
+        if (!p.altarLit && dist <= ALTAR_TRIGGER_RADIUS) {
+          if (triggerAltar(p)) {
+            markRegionVisited(run.regions, lm.x, lm.y, "altar", run.time);
+            this.dropChest(lm.x, lm.y, "silver");
+            this.audio.sfx.combo();
+            this.spawnRing(lm.x, lm.y, 0xffe07a, 4.2, 0.5, 0.85);
+            this.pf.burst("spark", 0xffe07a, lm.x, lm.y, 20, { z: 0.35 });
+            this.spawnFloatLabel(
+              lm.x,
+              lm.y - 0.8,
+              "祭坛点亮 · 宝箱显现",
+              "#ffe07a",
+            );
+            this.ui.showBanner(
+              "古老祭坛已点亮！",
+              "片区已探访并重置刷怪节奏，开启祭坛中央宝箱领取奖励",
+              "#ffe07a",
+            );
+            this.bannerTimer = 3.2;
+            this.syncLandmarkRingVisuals(run.landmarks);
+          }
+        }
+        continue;
+      }
+
       if (p.cacheStatus === "dormant" && dist <= CACHE_TRIGGER_RADIUS) {
         let freeSlots = 0;
         for (const e of this.enemies) if (!e.active) freeSlots++;
@@ -3003,6 +3073,7 @@ export class GameScene extends Phaser.Scene {
             abortCacheSpawn(p);
             continue;
           }
+          markRegionVisited(run.regions, lm.x, lm.y, "ruin", run.time);
           this.audio.sfx.elite();
           this.ui.showBanner(
             "古遗迹守卫苏醒！",
@@ -4375,8 +4446,15 @@ export class GameScene extends Phaser.Scene {
 
     switch (def.kind) {
       case "projectile": {
-        const target =
-          def.role === "burst"
+        const boomerang = def.boomerang === true;
+        const target = boomerang
+          ? this.nearestEnemy(
+              p.x,
+              p.y,
+              def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
+              this.canTargetLineOfSight,
+            )
+          : def.role === "burst"
             ? pickBurstTarget(
                 p.x,
                 p.y,
@@ -4390,7 +4468,7 @@ export class GameScene extends Phaser.Scene {
                 def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
                 this.canTargetLineOfSight,
               );
-        if (!target) return false;
+        if (!boomerang && !target) return false;
         const spec = learnableProjectileSpec(def, awakened);
         const comboMul = def.comboConsume
           ? comboDamageMultiplier(comboPoints, def.comboDmgPerPoint ?? 0.35)
@@ -4398,10 +4476,20 @@ export class GameScene extends Phaser.Scene {
         const prism = relicPrismExtra(run);
         const baseDmg = base * spec.damageMul * comboMul * prism.damageMul;
         this.audio.sfx.skill(sfxKind);
-        const dx = target.x - p.x;
-        const dy = target.y - p.y;
-        const baseAngle = Math.atan2(dy, dx);
-        this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
+        const baseAngle = boomerang
+          ? (() => {
+              const bdir = moveBackSwingDir(
+                run.moveFacingX,
+                run.moveFacingY,
+                this.facing.x,
+                this.facing.y,
+              );
+              return Math.atan2(bdir.y, bdir.x);
+            })()
+          : Math.atan2(target!.y - p.y, target!.x - p.x);
+        if (!boomerang) {
+          this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
+        }
         const count = spec.count + prism.extraProjectiles;
         const spreadRad =
           count === 1
@@ -4420,16 +4508,20 @@ export class GameScene extends Phaser.Scene {
               : "orb");
         const pierce = spec.pierce ?? def.pierce ?? 0;
         const projRadius = def.projRadius * (spec.radiusMul ?? 1);
-        const spin =
-          visual === "hammer"
+        const spin = boomerang
+          ? 12
+          : visual === "hammer"
             ? 14
             : visual === "bomb"
               ? 5
               : visual === "net"
                 ? 2.5
                 : 0;
-        const bulletLife =
-          def.projSpeed > 0
+        const boomMaxTravel =
+          Math.max(1, def.range) * area * BALANCE.combat.boomerangTravelMul;
+        const bulletLife = boomerang
+          ? Math.max(0.5, Math.min(2.5, boomMaxTravel / def.projSpeed))
+          : def.projSpeed > 0
             ? Math.max(
                 0.3,
                 Math.min(
@@ -4466,12 +4558,16 @@ export class GameScene extends Phaser.Scene {
             spin,
             sig.impact,
             dotSpreadRadius,
+            undefined,
+            false,
+            boomerang,
+            boomMaxTravel,
           );
         }
         if (sig.impact === "venom") {
           this.skillFx.spawnSigil(
-            target.x,
-            target.y,
+            target!.x,
+            target!.y,
             1.45,
             "crosshair",
             col,
@@ -5074,6 +5170,47 @@ export class GameScene extends Phaser.Scene {
         return true;
       }
       case "buff": {
+        if ((def.basicDmgPerPoint ?? 0) > 0) {
+          // 血刃：普攻增伤 + 吸血终结技，与切割共用存续拒绝/覆盖倍率规则
+          const decision = computeBloodEdgeBuff(
+            run.bloodTimer,
+            comboPoints,
+            def.basicDmgPerPoint ?? 0.1,
+            def.basicDmgCap ?? 2,
+            masteryMul,
+            def.duration ?? 12,
+          );
+          if (!decision.canCast) return false;
+          const dmgMul = decision.bloodDmgMul;
+          const healPct = def.basicHealPct ?? 0.1;
+          run.bloodTimer = decision.bloodTimer;
+          run.bloodDmgMul = dmgMul;
+          run.bloodHealPct = healPct;
+          this.audio.sfx.skill(sfxKind);
+          this.spawnRing(p.x, p.y, col, 2.2, 0.32, 0.85);
+          this.skillFx.spawnSigil(p.x, p.y, 2.0, sig.sigil, col, 0.55, {
+            alpha: 0.85,
+          });
+          for (let i = 0; i < 5; i++) {
+            const a = (Math.PI * 2 * i) / 5 + run.time;
+            this.fxSprites.spawnSlash(
+              p.x + Math.cos(a) * 0.9,
+              p.y + Math.sin(a) * 0.9,
+              this.screenAngle(Math.cos(a + 1), Math.sin(a + 1)),
+              col,
+              2.0,
+            );
+          }
+          this.pf.burst("spark", col, p.x, p.y, 12, { z: 0.4 });
+          this.pf.burst("heal", 0xf43f5e, p.x, p.y, 6, { z: 0.35 });
+          this.spawnFloatLabel(
+            p.x,
+            p.y - 0.5,
+            `血刃 · 普攻×${dmgMul.toFixed(1)} · 吸血${Math.round(healPct * 100)}%`,
+            "#fb7185",
+          );
+          return true;
+        }
         // 切割：与 computeSliceBuff 共用纯规则；存续期拒绝重复施放（返回 false 不扣连击不进冷却），每次覆盖倍率
         const decision = computeSliceBuff(
           run.sliceTimer,
@@ -6048,7 +6185,11 @@ export class GameScene extends Phaser.Scene {
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
     const tuning = spawnTuning(run.time);
-    this.spawnTimer = tuning.interval;
+    const regionRate = Math.max(
+      0.05,
+      regionSpawnRateMul(run.regions, this.player.x, this.player.y),
+    );
+    this.spawnTimer = tuning.interval / regionRate;
     for (let i = 0; i < tuning.batch; i++) this.spawnEnemy();
   }
 
@@ -6243,7 +6384,8 @@ export class GameScene extends Phaser.Scene {
     const cosHalf = Math.cos(skill.halfAngle);
     const startCard = masteryStartCardId(def.id);
     const awakened = isAwakened(run, startCard);
-    const base = skillBaseDamage(run, skill, startCard);
+    const base =
+      skillBaseDamage(run, skill, startCard) * basicAttackDamageMul(run);
     const dmgBase = awakened
       ? base * startAwakenDamageScale(skill, def.id)
       : base;
@@ -6396,7 +6538,8 @@ export class GameScene extends Phaser.Scene {
     const area = run.modifiers.areaMul;
     const startCard = masteryStartCardId(def.id);
     const awakened = isAwakened(run, startCard);
-    const base = skillBaseDamage(run, skill, startCard);
+    const base =
+      skillBaseDamage(run, skill, startCard) * basicAttackDamageMul(run);
     const dmgBase = awakened
       ? base * startAwakenDamageScale(skill, def.id)
       : base;
@@ -6477,7 +6620,8 @@ export class GameScene extends Phaser.Scene {
 
     const startCard = masteryStartCardId(def.id);
     const awakened = isAwakened(run, startCard);
-    const base = skillBaseDamage(run, skill, startCard);
+    const base =
+      skillBaseDamage(run, skill, startCard) * basicAttackDamageMul(run);
     const dmgBase = awakened
       ? base * startAwakenDamageScale(skill, def.id)
       : base;
@@ -6761,6 +6905,8 @@ export class GameScene extends Phaser.Scene {
     dotSpreadRadius = 0,
     sourceTag?: string,
     forceCrit = false,
+    boomerang = false,
+    boomMaxTravel = 0,
   ): boolean {
     // 满载时回收剩余寿命最短的旧弹体，保证新技能不会因池满而空放
     const acq = acquireRecyclableSlot(this.bullets, (b) => b.life);
@@ -6794,6 +6940,10 @@ export class GameScene extends Phaser.Scene {
     slot.pierceLeft = Math.max(0, Math.floor(pierce));
     slot.hitCount = 0;
     slot.spin = spin;
+    slot.boomerang = boomerang;
+    slot.boomPhase = 0;
+    slot.boomTravel = 0;
+    slot.boomMaxTravel = Math.max(0, boomMaxTravel);
     slot.motif = motif;
     slot.impactStyle = impactStyle;
     let spr = slot.sprite;
@@ -8808,6 +8958,14 @@ export class GameScene extends Phaser.Scene {
         if (run.modifiers.lifestealPct > 0 && !hitTag.startsWith("terrain")) {
           heal(run, dealt * run.modifiers.lifestealPct);
         }
+        if (hitTag === "start") {
+          const healed = applyBasicAttackLifesteal(run, dealt);
+          if (healed > 0) {
+            this.pf.burst("heal", 0xf43f5e, this.player.x, this.player.y, 2, {
+              z: 0.35,
+            });
+          }
+        }
       }
       if (crit && !opts?.isDot) {
         const critHeal = relicCritHealAmount(run);
@@ -9128,6 +9286,187 @@ export class GameScene extends Phaser.Scene {
   /* 弹体、爆炸与区域                                                     */
   /* ------------------------------------------------------------------ */
 
+  private flipBoomerangReturn(b: BulletEntity): void {
+    b.boomPhase = 1;
+    b.hitCount = 0;
+    b.lastHitId = 0;
+    b.life = BALANCE.combat.boomerangReturnLife;
+  }
+
+  private boomerangHitEnemy(
+    b: BulletEntity,
+    e: EnemyEntity,
+    ox: number,
+    oy: number,
+  ): void {
+    const hitId = e.activationId;
+    b.hitCount = recordBulletHit(b.hitIds, b.hitCount, hitId);
+    b.lastHitId = hitId;
+    const roll = this.rollPlayerDamage(b.baseDamage, b.critBonus, b.forceCrit);
+    const sourceTag = b.sourceTag;
+    this.damageEnemy(e, roll.amount, roll.crit, true, {
+      sourceTag,
+      sourceX: ox,
+      sourceY: oy,
+    });
+    if (isSameActiveTarget(e, hitId)) {
+      this.applySlow(e, b.slowPct, b.slowDur);
+      this.applyDot(
+        e,
+        b.dotDps,
+        b.dotDur,
+        b.dotSpreadRadius,
+        0,
+        0,
+        0,
+        sourceTag,
+      );
+    }
+    this.fxSprites.spawnSlash(
+      e.x,
+      e.y,
+      this.screenAngle(b.vx, b.vy) + 60,
+      b.color,
+      1.5,
+    );
+    this.pf.burst("spark", b.color, e.x, e.y, 4, { z: 0.5 });
+    this.skillFx.spawnSigil(e.x, e.y, 0.7, "slash", b.color, 0.28, {
+      alpha: 0.8,
+    });
+  }
+
+  /** 回旋飞刃：去程向身后甩出后自由转向追踪最近敌人并穿透，飞出射程/撞墙折返，回程追回玩家并再穿透一次 */
+  private updateBoomerangBullet(
+    b: BulletEntity,
+    dt: number,
+    _run: RunState,
+  ): void {
+    const p = this.player;
+    const speed = Math.hypot(b.vx, b.vy) || 10;
+    let angle = Math.atan2(b.vy, b.vx);
+    const turn = BALANCE.combat.boomerangTurnRate * dt;
+    if (b.boomPhase === 0) {
+      if (b.life <= 0) {
+        this.flipBoomerangReturn(b);
+        return;
+      }
+      let best: EnemyEntity | null = null;
+      let bestD = Number.POSITIVE_INFINITY;
+      const seek = BALANCE.combat.boomerangSeekRadius;
+      const seekSq = seek * seek;
+      for (const e of this.enemies) {
+        if (!e.active) continue;
+        let seen = false;
+        for (let k = 0; k < b.hitCount; k++) {
+          if (b.hitIds[k] === e.activationId) {
+            seen = true;
+            break;
+          }
+        }
+        if (seen) continue;
+        const dpx = e.x - p.x;
+        const dpy = e.y - p.y;
+        if (dpx * dpx + dpy * dpy > seekSq) continue;
+        const d2 = (e.x - b.x) ** 2 + (e.y - b.y) ** 2;
+        if (d2 < bestD) {
+          bestD = d2;
+          best = e;
+        }
+      }
+      if (best) {
+        angle = rotateAngleToward(
+          angle,
+          Math.atan2(best.y - b.y, best.x - b.x),
+          turn,
+        );
+      }
+      b.vx = Math.cos(angle) * speed;
+      b.vy = Math.sin(angle) * speed;
+      const ox = b.x;
+      const oy = b.y;
+      const endX = ox + b.vx * dt;
+      const endY = oy + b.vy * dt;
+      const wallT = firstProjectileBlockT(this.map, ox, oy, endX, endY);
+      if (wallT >= 0) {
+        firstProjectileBlockPoint(
+          this.map,
+          ox,
+          oy,
+          endX,
+          endY,
+          this.bulletWallScratch,
+        );
+        b.x = this.bulletWallScratch.x;
+        b.y = this.bulletWallScratch.y;
+        this.flipBoomerangReturn(b);
+        this.syncBulletSprite(b, dt);
+        return;
+      }
+      b.x = endX;
+      b.y = endY;
+      b.boomTravel += speed * dt;
+      const hitIdx = findSweptBulletTargetIndex(
+        ox,
+        oy,
+        b.x,
+        b.y,
+        -1,
+        b.radius,
+        b.lastHitId,
+        b.hitIds,
+        b.hitCount,
+        this.enemies,
+      );
+      if (hitIdx >= 0) {
+        const e = this.enemies[hitIdx];
+        if (e) this.boomerangHitEnemy(b, e, ox, oy);
+      }
+      if (b.boomPhase === 0 && b.boomTravel >= b.boomMaxTravel) {
+        this.flipBoomerangReturn(b);
+      }
+      this.syncBulletSprite(b, dt);
+      return;
+    }
+    const dx = p.x - b.x;
+    const dy = p.y - b.y;
+    const dist = Math.hypot(dx, dy);
+    const catchR = BALANCE.combat.boomerangCatchRadius;
+    if (b.life <= 0 || dist <= catchR) {
+      this.deactivateBullet(b);
+      return;
+    }
+    angle = rotateAngleToward(angle, Math.atan2(dy, dx), turn);
+    b.vx = Math.cos(angle) * speed;
+    b.vy = Math.sin(angle) * speed;
+    const ox = b.x;
+    const oy = b.y;
+    const endX = ox + b.vx * dt;
+    const endY = oy + b.vy * dt;
+    b.x = endX;
+    b.y = endY;
+    const hitIdx = findSweptBulletTargetIndex(
+      ox,
+      oy,
+      b.x,
+      b.y,
+      -1,
+      b.radius,
+      b.lastHitId,
+      b.hitIds,
+      b.hitCount,
+      this.enemies,
+    );
+    if (hitIdx >= 0) {
+      const e = this.enemies[hitIdx];
+      if (e) this.boomerangHitEnemy(b, e, ox, oy);
+    }
+    if (Math.hypot(p.x - b.x, p.y - b.y) <= catchR) {
+      this.deactivateBullet(b);
+      return;
+    }
+    this.syncBulletSprite(b, dt);
+  }
+
   private updateBullets(dt: number): void {
     const run = this.run;
     if (!run) return;
@@ -9161,6 +9500,10 @@ export class GameScene extends Phaser.Scene {
         } else {
           this.pf.emit("trail", b.color, b.x, b.y, 0.55);
         }
+      }
+      if (b.boomerang) {
+        this.updateBoomerangBullet(b, dt, run);
+        continue;
       }
       if (b.life <= 0) {
         this.deactivateBullet(b);
@@ -11481,6 +11824,9 @@ export class GameScene extends Phaser.Scene {
       finisherFlash: finisherFlashRatio(run),
       sliceTimer: run.sliceTimer,
       sliceSpeedMul: run.sliceSpeedMul,
+      bloodTimer: run.bloodTimer,
+      bloodDmgMul: run.bloodDmgMul,
+      bloodHealPct: run.bloodHealPct,
       stealthTimer: run.stealthTimer,
       evasionTimer: run.evasionTimer,
       dashCooldown: run.dashCooldown,

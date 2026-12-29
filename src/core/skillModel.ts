@@ -8,6 +8,7 @@
 import { BALANCE } from "./balance";
 import type { SkillKind } from "./classes";
 import {
+  computeBloodEdgeBuff,
   computeSliceBuff,
   splashDamageRatio,
   SLICE_BUFF_DURATION,
@@ -23,6 +24,7 @@ import {
   orbitSweepHitsPoint,
   callStrikeSplashRule,
   pointInCone,
+  rotateAngleToward,
   projectileFanAngle,
   SKILL_ACQUIRE_RANGE_BONUS,
 } from "./skillPatterns";
@@ -46,6 +48,10 @@ const ORBIT_PROBE_HALF_WIDTH = BALANCE.skillModel.orbitProbeHalfWidth;
 const REF_TARGET_RADIUS = BALANCE.skillModel.refTargetRadius;
 const REF_TARGET_HP = BALANCE.skillModel.refTargetHp;
 const SLICE_MODEL_AUTO_DPS = BALANCE.skillModel.sliceModelAutoDps;
+const BOOMERANG_TURN_RATE = BALANCE.combat.boomerangTurnRate;
+const BOOMERANG_RETURN_LIFE = BALANCE.combat.boomerangReturnLife;
+const BOOMERANG_CATCH_RADIUS = BALANCE.combat.boomerangCatchRadius;
+const BOOMERANG_TRAVEL_MUL = BALANCE.combat.boomerangTravelMul;
 
 /** 结构式输入：全部字段可选，兼容完整技能表与测试中的局部参数对象 */
 export interface SkillModelDef {
@@ -83,10 +89,14 @@ export interface SkillModelDef {
   moveBleedDur?: number;
   atkSpeedPerPoint?: number;
   atkSpeedCap?: number;
+  basicDmgPerPoint?: number;
+  basicDmgCap?: number;
+  basicHealPct?: number;
   dotSplashRadius?: number;
   dotSplashMax?: number;
   dotSplashScale?: number;
   backSwing?: boolean;
+  boomerang?: boolean;
 }
 
 /** 各 learnable*Spec 返回形状的公共结构视图（多出的专属字段不读取） */
@@ -297,6 +307,10 @@ interface SimBullet {
   pierceLeft: number;
   hitIds: number[];
   lastHitIdx: number;
+  boomerang?: boolean;
+  boomPhase?: number;
+  boomTravel?: number;
+  boomMaxTravel?: number;
 }
 
 interface SimZone {
@@ -459,6 +473,8 @@ function simulateOneCast(
     bounceMul: number,
     pierce: number,
     lastHitIdx: number,
+    boomerang = false,
+    boomMaxTravel = 0,
   ): void => {
     bullets.push({
       active: true,
@@ -476,9 +492,13 @@ function simulateOneCast(
       splashMul,
       bounceMul,
       bouncesLeft: Math.max(0, Math.floor(bounces)),
-      pierceLeft: Math.max(0, Math.floor(pierce)),
+      pierceLeft: boomerang ? 999 : Math.max(0, Math.floor(pierce)),
       hitIds: [],
       lastHitIdx,
+      boomerang,
+      boomPhase: 0,
+      boomTravel: 0,
+      boomMaxTravel,
     });
   };
 
@@ -519,22 +539,29 @@ function simulateOneCast(
     case "projectile": {
       const range = def.range ?? 8;
       const speed = Math.max(0.5, def.projSpeed ?? 10);
+      const boomerang = def.boomerang === true;
       const maxD = range * area + SKILL_ACQUIRE_RANGE_BONUS;
-      const targetIdx =
-        def.role === "burst"
+      const targetIdx = boomerang
+        ? nearestIdx(layout, px, py, maxD)
+        : def.role === "burst"
           ? burstIdx(layout, px, py, maxD)
           : nearestIdx(layout, px, py, maxD);
-      if (targetIdx < 0) break;
+      if (!boomerang && targetIdx < 0) break;
       const count = Math.max(1, Math.floor(shape.count ?? def.count ?? 1));
       const spreadRad =
         count === 1 ? 0 : (shape.spreadRad ?? degToRad(def.spread ?? 0));
       const aoeRadius = (shape.aoeRadius ?? def.aoeRadius ?? 0) * area;
-      const bulletLife = Math.max(
-        0.3,
-        Math.min(2.2, (Math.max(1, range) * area * 1.25) / speed),
-      );
-      const target = layout[targetIdx]!;
-      const baseAngle = Math.atan2(target.y - py, target.x - px);
+      const boomMaxTravel = Math.max(1, range) * area * BOOMERANG_TRAVEL_MUL;
+      const bulletLife = boomerang
+        ? Math.max(0.5, Math.min(2.5, boomMaxTravel / speed))
+        : Math.max(
+            0.3,
+            Math.min(2.2, (Math.max(1, range) * area * 1.25) / speed),
+          );
+      const target = targetIdx >= 0 ? layout[targetIdx]! : null;
+      const baseAngle = boomerang
+        ? Math.PI
+        : Math.atan2(target!.y - py, target!.x - px);
       for (let i = 0; i < count; i++) {
         const ang = projectileFanAngle(baseAngle, spreadRad, count, i);
         spawnBullet(
@@ -553,6 +580,8 @@ function simulateOneCast(
           def.bounceDamageMul ?? BOUNCE_DAMAGE_MUL,
           shape.pierce ?? def.pierce ?? 0,
           -1,
+          boomerang,
+          boomMaxTravel,
         );
       }
       break;
@@ -929,6 +958,55 @@ function simulateOneCast(
     for (let bi = 0; bi < bulletCountAtStart; bi++) {
       const b = bullets[bi]!;
       if (!b.active) continue;
+      if (b.boomerang) {
+        const angle = Math.atan2(b.vy, b.vx);
+        let desired = angle;
+        if ((b.boomPhase ?? 0) === 0) {
+          let bestI = -1;
+          let bestD = Number.POSITIVE_INFINITY;
+          const seekRange = Math.max(1, (def.range ?? 8) * area + 1.5);
+          const seekSq = seekRange * seekRange;
+          for (let i = 0; i < layout.length; i++) {
+            if (i === b.lastHitIdx || b.hitIds.includes(i)) continue;
+            const lt = layout[i]!;
+            if (lt.x * lt.x + lt.y * lt.y > seekSq) continue;
+            const d2 = (lt.x - b.x) ** 2 + (lt.y - b.y) ** 2;
+            if (d2 < bestD) {
+              bestD = d2;
+              bestI = i;
+            }
+          }
+          if (bestI >= 0) {
+            desired = Math.atan2(
+              layout[bestI]!.y - b.y,
+              layout[bestI]!.x - b.x,
+            );
+          }
+        } else {
+          const d0 = Math.hypot(b.x, b.y);
+          if (d0 <= BOOMERANG_CATCH_RADIUS + b.speed * SIM_DT) {
+            b.active = false;
+            continue;
+          }
+          desired = Math.atan2(-b.y, -b.x);
+        }
+        const nextAngle = rotateAngleToward(
+          angle,
+          desired,
+          BOOMERANG_TURN_RATE * SIM_DT,
+        );
+        b.vx = Math.cos(nextAngle) * b.speed;
+        b.vy = Math.sin(nextAngle) * b.speed;
+        if ((b.boomPhase ?? 0) === 0) {
+          b.boomTravel = (b.boomTravel ?? 0) + b.speed * SIM_DT;
+          if (b.boomTravel >= (b.boomMaxTravel ?? 0)) {
+            b.boomPhase = 1;
+            b.life = BOOMERANG_RETURN_LIFE;
+            b.hitIds = [];
+            b.lastHitIdx = -1;
+          }
+        }
+      }
       const ox = b.x;
       const oy = b.y;
       b.x += b.vx * SIM_DT;
@@ -936,6 +1014,14 @@ function simulateOneCast(
       b.life -= SIM_DT;
       if (b.life <= 0) {
         b.active = false; // 寿命耗尽直接消失，不爆炸（与场景一致）
+        continue;
+      }
+      if (
+        b.boomerang &&
+        (b.boomPhase ?? 0) === 1 &&
+        Math.hypot(b.x, b.y) <= BOOMERANG_CATCH_RADIUS
+      ) {
+        b.active = false;
         continue;
       }
 
@@ -1325,17 +1411,34 @@ export function computeCastParts(
   const critMul = opts?.critMultiplier ?? 1;
 
   if (kind === "buff") {
-    const decision = computeSliceBuff(
-      0,
-      comboPoints,
-      def.atkSpeedPerPoint ?? 0.1,
-      def.atkSpeedCap ?? 2,
-      1,
-      def.duration ?? SLICE_BUFF_DURATION,
-    );
-    const speedBonus = decision.canCast ? decision.sliceSpeedMul - 1 : 0;
-    const perWindow =
-      SLICE_MODEL_AUTO_DPS * speedBonus * (def.duration ?? SLICE_BUFF_DURATION);
+    let perWindow = 0;
+    if ((def.basicDmgPerPoint ?? 0) > 0) {
+      const decision = computeBloodEdgeBuff(
+        0,
+        comboPoints,
+        def.basicDmgPerPoint ?? 0.1,
+        def.basicDmgCap ?? 2,
+        1,
+        def.duration ?? SLICE_BUFF_DURATION,
+      );
+      const dmgBonus = decision.canCast ? decision.bloodDmgMul - 1 : 0;
+      perWindow =
+        SLICE_MODEL_AUTO_DPS * dmgBonus * (def.duration ?? SLICE_BUFF_DURATION);
+    } else {
+      const decision = computeSliceBuff(
+        0,
+        comboPoints,
+        def.atkSpeedPerPoint ?? 0.1,
+        def.atkSpeedCap ?? 2,
+        1,
+        def.duration ?? SLICE_BUFF_DURATION,
+      );
+      const speedBonus = decision.canCast ? decision.sliceSpeedMul - 1 : 0;
+      perWindow =
+        SLICE_MODEL_AUTO_DPS *
+        speedBonus *
+        (def.duration ?? SLICE_BUFF_DURATION);
+    }
     return {
       singleDirect: perWindow,
       singleDot: 0,

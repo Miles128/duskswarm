@@ -244,13 +244,40 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
       throw new Error(`技能 ${s.id}: 增益类终结技不应有直接伤害`);
     if (!s.comboConsume)
       throw new Error(`技能 ${s.id}: 增益类终结技必须消耗连击点`);
-    if (!(s.atkSpeedPerPoint && s.atkSpeedPerPoint > 0))
-      throw new Error(`技能 ${s.id}: 增益类终结技缺少 atkSpeedPerPoint`);
-    if (!(s.atkSpeedCap && s.atkSpeedCap >= 1))
-      throw new Error(`技能 ${s.id}: 增益类终结技缺少 atkSpeedCap`);
+    const hasAtkSpeed =
+      (s.atkSpeedPerPoint ?? 0) > 0 || s.atkSpeedCap !== undefined;
+    const hasBasicDmg =
+      (s.basicDmgPerPoint ?? 0) > 0 || s.basicDmgCap !== undefined;
+    if (!hasAtkSpeed && !hasBasicDmg)
+      throw new Error(
+        `技能 ${s.id}: 增益类终结技缺少 atkSpeedPerPoint 或 basicDmgPerPoint`,
+      );
+    if (hasAtkSpeed) {
+      if (!(s.atkSpeedPerPoint && s.atkSpeedPerPoint > 0))
+        throw new Error(`技能 ${s.id}: 增益类终结技缺少 atkSpeedPerPoint`);
+      if (!(s.atkSpeedCap && s.atkSpeedCap >= 1))
+        throw new Error(`技能 ${s.id}: 增益类终结技缺少 atkSpeedCap`);
+    }
+    if (hasBasicDmg) {
+      if (!(s.basicDmgPerPoint && s.basicDmgPerPoint > 0))
+        throw new Error(`技能 ${s.id}: 增益类终结技缺少 basicDmgPerPoint`);
+      if (!(s.basicDmgCap && s.basicDmgCap >= 1))
+        throw new Error(`技能 ${s.id}: 增益类终结技缺少 basicDmgCap`);
+      if (!(s.basicHealPct && s.basicHealPct > 0 && s.basicHealPct <= 1))
+        throw new Error(`技能 ${s.id}: 普攻增益终结技缺少basicHealPct（0–1）`);
+    }
     if (!(s.duration && s.duration > 0))
       throw new Error(`技能 ${s.id}: 增益类终结技缺少 duration`);
   }
+  if (s.basicDmgPerPoint !== undefined && !(s.basicDmgPerPoint > 0))
+    throw new Error(`技能 ${s.id}: basicDmgPerPoint 必须大于 0`);
+  if (s.basicDmgCap !== undefined && !(s.basicDmgCap >= 1))
+    throw new Error(`技能 ${s.id}: basicDmgCap 必须不小于 1`);
+  if (
+    s.basicHealPct !== undefined &&
+    !(s.basicHealPct > 0 && s.basicHealPct <= 1)
+  )
+    throw new Error(`技能 ${s.id}: basicHealPct 应在 (0, 1] 之间`);
   if (s.knockback !== undefined && !(s.knockback > 0))
     throw new Error(`技能 ${s.id}: knockback 必须大于 0`);
   validateProjectilePierce(s);
@@ -258,6 +285,18 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     throw new Error(`技能 ${s.id}: backSwing 向后甩击仅支持 cone 扇形`);
   if (s.backSwing && s.knockback)
     throw new Error(`技能 ${s.id}: 向后甩击不应配置击退 knockback`);
+  if (s.boomerang !== undefined) {
+    if (typeof s.boomerang !== "boolean")
+      throw new Error(`技能 ${s.id}: boomerang 必须为布尔值`);
+    if (s.boomerang && s.kind !== "projectile")
+      throw new Error(`技能 ${s.id}: boomerang 回旋飞刃仅支持 projectile`);
+    if (s.boomerang && (s.aoeRadius ?? 0) > 0)
+      throw new Error(`技能 ${s.id}: boomerang 回旋飞刃不应配置爆炸半径`);
+    if (s.boomerang && (s.pierce ?? 0) > 0)
+      throw new Error(
+        `技能 ${s.id}: boomerang 回旋飞刃自带穿透，无需配置 pierce`,
+      );
+  }
   if (s.dotSpreadRadius !== undefined && !(s.dotSpreadRadius > 0))
     throw new Error(`技能 ${s.id}: dotSpreadRadius 必须大于 0`);
   if (s.vulnAmp !== undefined && !(s.vulnAmp > 0 && s.vulnAmp <= 1))
@@ -340,7 +379,11 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     if (!isEnergySkill) {
       if (s.role === "burst" && (s.cooldown < 8 || s.cooldown > 14))
         throw new Error(`技能 ${s.id}: 高单伤技能冷却应在 8–14 秒长冷却区间`);
-      if (s.role === "aoe" && (s.cooldown < 5.5 || s.cooldown > 8))
+      if (
+        s.role === "aoe" &&
+        (s.cooldown < 5.5 || s.cooldown > 8) &&
+        !s.boomerang
+      )
         throw new Error(
           `技能 ${s.id}: 高片伤技能冷却应在 5.5–8 秒中长冷却区间`,
         );
