@@ -9,6 +9,7 @@ import { isRerollHotkey, levelUpHotkeyIndex, ultButtonState } from "./hudState";
 import {
   CLASS_ICON,
   CLASS_PORTRAIT,
+  CLASS_SKILL_ICON,
   DASH_ICON,
   SKILL_ICON,
   START_SKILL_ICON,
@@ -41,6 +42,8 @@ export interface UiCallbacks {
   onCastSkill(slotIndex: number): void;
   onUlt(): void;
   onDash(): void;
+  /** 施放固定职业主动技能（法师唤醒） */
+  onClassSkill(): void;
   onPauseToggle(): void;
   onResume(): void;
   onRestartSame(): void;
@@ -66,11 +69,19 @@ export interface HudData {
   /** 第二资源：能量（潜行者） */
   energy: number;
   energyMax: number;
+  /** 当前实际每秒回蓝（含冷却缩放与回蓝宝珠加成） */
+  manaRegen: number;
   ultCooldown: number;
   ultCooldownMax: number;
   ultActive: boolean;
   /** 持续型大招剩余增益秒数（瞬发大招为 0） */
   ultRemaining: number;
+  /** 固定职业主动技能（法师唤醒）冷却 / 持续 / 受击减半状态 */
+  classSkillCooldown: number;
+  classSkillCooldownMax: number;
+  classSkillActive: boolean;
+  classSkillRemaining: number;
+  classSkillHalved: boolean;
   /** 最近一次终结技触发后的 HUD 闪光强度（0–1） */
   finisherFlash: number;
   /** 潜行者切割增益：剩余秒数与普攻攻速倍率（未生效为 0 / 1） */
@@ -221,6 +232,10 @@ export class Ui {
   private readonly hudUltLabel: HTMLElement;
   private readonly hudDash: HTMLButtonElement;
   private readonly hudDashCd: HTMLElement;
+  private readonly hudClassSkill: HTMLButtonElement;
+  private readonly hudClassSkillIcon: HTMLElement;
+  private readonly hudClassSkillLabel: HTMLElement;
+  private readonly hudClassSkillCd: HTMLElement;
   private readonly hudSkillsEl: HTMLElement;
   private skillKey = "";
   private readonly skillEls = new Map<
@@ -315,20 +330,26 @@ export class Ui {
 
     const ult = this.hudEl.querySelector("#hud-ult");
     const dash = this.hudEl.querySelector("#hud-dash");
+    const classSkill = this.hudEl.querySelector("#hud-class-skill");
     const audioBtn = this.hudEl.querySelector("#hud-audio");
     if (
       !(ult instanceof HTMLButtonElement) ||
       !(dash instanceof HTMLButtonElement) ||
+      !(classSkill instanceof HTMLButtonElement) ||
       !(audioBtn instanceof HTMLButtonElement)
     )
       throw new Error("HUD 按钮缺失");
     this.hudUlt = ult;
     this.hudDash = dash;
+    this.hudClassSkill = classSkill;
     this.hudAudio = audioBtn;
     this.hudUltCd = $("#hud-ult-cd", this.hudEl);
     this.hudUltIcon = $("#hud-ult-icon", this.hudEl);
     this.hudUltLabel = $("#hud-ult-label", this.hudEl);
     this.hudDashCd = $("#hud-dash-cd", this.hudEl);
+    this.hudClassSkillIcon = $("#hud-class-skill-icon", this.hudEl);
+    this.hudClassSkillLabel = $("#hud-class-skill-label", this.hudEl);
+    this.hudClassSkillCd = $("#hud-class-skill-cd", this.hudEl);
     this.hudSkillsEl = $("#hud-skills", this.hudEl);
 
     this.bossClearEl = $("#boss-clear", this.root);
@@ -445,6 +466,11 @@ export class Ui {
             <span class="ability-cd" id="hud-dash-cd"></span>
           </button>
           <div class="skill-slots" id="hud-skills"></div>
+          <button class="ability-btn class-skill" id="hud-class-skill" type="button" title="职业主动技能（F）">
+            <span class="ability-icon" id="hud-class-skill-icon"></span>
+            <span class="ability-label" id="hud-class-skill-label">唤醒</span>
+            <span class="ability-cd" id="hud-class-skill-cd"></span>
+          </button>
           <button class="ability-btn ult" id="hud-ult" type="button" title="大招（Q）">
             <span class="ability-icon" id="hud-ult-icon">${icon(ULT_ICON.warrior)}</span>
             <span class="ability-label" id="hud-ult-label">大招</span>
@@ -452,7 +478,7 @@ export class Ui {
           </button>
         </div>
 
-        <div class="hud-hint">WASD 移动 · 自动普攻 · 1–6 职业技能 · 空格 冲刺 · Q 大招 · Esc 暂停 · M 音乐开关</div>
+        <div class="hud-hint">WASD 移动 · 自动普攻 · 1–6 职业技能 · 空格 冲刺 · Q 大招 · F 唤醒 · Esc 暂停 · M 音乐开关</div>
       </div>
 
       <div id="start-screen" class="overlay">
@@ -586,6 +612,7 @@ export class Ui {
 
     this.hudUlt.addEventListener("click", () => this.cb.onUlt());
     this.hudDash.addEventListener("click", () => this.cb.onDash());
+    this.hudClassSkill.addEventListener("click", () => this.cb.onClassSkill());
     this.hudSkillsEl.addEventListener("click", (ev) => {
       const btn = (ev.target as HTMLElement | null)?.closest(
         "[data-skill-index]",
@@ -868,6 +895,14 @@ export class Ui {
         : icon(CLASS_ICON[c.id]);
       this.hudUltIcon.innerHTML = icon(ULT_ICON[c.id]);
       this.hudUltLabel.textContent = c.ultimate.name;
+      const cs = c.classSkill;
+      this.hudClassSkill.style.display = cs ? "flex" : "none";
+      if (cs) {
+        const csIcon = CLASS_SKILL_ICON[c.id] ?? CLASS_ICON[c.id];
+        this.hudClassSkillIcon.innerHTML = icon(csIcon);
+        this.hudClassSkillLabel.textContent = cs.name;
+        this.hudClassSkill.title = `${cs.name}（F）：${cs.desc}`;
+      }
     }
     this.hudClassName.textContent = c.name;
     this.hudClassRole.textContent = c.role;
@@ -937,7 +972,11 @@ export class Ui {
     this.hudResFill.style.width = `${resPct}%`;
     this.hudResName.textContent = c.resource.name;
     if (isMana) {
-      this.hudResNext.textContent = `每秒回复 ${c.resource.regen ?? 0} 法力`;
+      const regenText = Number(d.manaRegen.toFixed(1));
+      const mechanic = c.resource.mechanicDesc
+        ? ` · ${c.resource.mechanicDesc}`
+        : "";
+      this.hudResNext.textContent = `每秒回复 ${regenText} 法力${mechanic}`;
       this.hudResFill.classList.remove("finisher-flash");
     } else if (c.resource.kind === "combo") {
       const buffs: string[] = [];
@@ -998,6 +1037,30 @@ export class Ui {
     this.hudUlt.classList.toggle("active", ult.active);
     this.hudUlt.style.setProperty("--cd", ult.progressPct.toFixed(1));
     this.hudUltCd.textContent = ult.text;
+
+    const cs = c.classSkill;
+    if (cs) {
+      const classSkill = ultButtonState({
+        cooldown: d.classSkillCooldown,
+        cooldownMax: d.classSkillCooldownMax,
+        activeRemaining: d.classSkillActive ? d.classSkillRemaining : 0,
+      });
+      this.hudClassSkill.classList.toggle("ready", classSkill.ready);
+      this.hudClassSkill.classList.toggle("cooling", classSkill.cooling);
+      this.hudClassSkill.classList.toggle("active", classSkill.active);
+      this.hudClassSkill.classList.toggle(
+        "halved",
+        classSkill.active && d.classSkillHalved,
+      );
+      this.hudClassSkill.style.setProperty(
+        "--cd",
+        classSkill.progressPct.toFixed(1),
+      );
+      this.hudClassSkillCd.textContent =
+        classSkill.active && d.classSkillHalved
+          ? `${classSkill.text}½`
+          : classSkill.text;
+    }
 
     const dashReady = d.dashCooldown <= 0;
     this.hudDash.classList.toggle("cooling", !dashReady);

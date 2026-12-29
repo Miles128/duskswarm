@@ -92,8 +92,8 @@ describe("升级卡牌基础规则", () => {
     expect(run.hp).toBeCloseTo(50 + (run.maxHp - 90) + run.maxHp * 0.15);
   });
 
-  it("5 张宝箱属性卡不进升级池，效果与 10 层上限符合设计", () => {
-    expect(CHEST_CARD_IDS).toHaveLength(5);
+  it("6 张宝箱属性卡不进升级池，效果与 10 层上限符合设计", () => {
+    expect(CHEST_CARD_IDS).toHaveLength(6);
     expect(CHEST_CARD_MAX_STACKS).toBe(10);
     const run = createRun("warrior");
     const baseHp = run.baseHp;
@@ -118,6 +118,10 @@ describe("升级卡牌基础规则", () => {
     expect(run.modifiers.damageMul).toBeCloseTo(1.08);
     pickChestCard(run, "chest-regen");
     expect(run.modifiers.regen).toBeCloseTo(0.5);
+    pickChestCard(run, "chest-mana-orb");
+    expect(run.modifiers.manaRegenAdd).toBeCloseTo(1);
+    expect(run.modifiers.rageRegenAdd).toBeCloseTo(1);
+    expect(run.modifiers.energyRegenAdd).toBeCloseTo(1);
 
     // 血量卡按基础值线性叠加 10 层：基础生命 × 2.0，不滚雪球
     for (let i = 1; i < 10; i++) pickChestCard(run, "chest-hp");

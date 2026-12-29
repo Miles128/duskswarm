@@ -32,6 +32,15 @@ import {
   canPayEnergy,
   canPayMana,
   canPayRage,
+  canStartClassSkill,
+  classSkillRateMul,
+  noteClassSkillPlayerHit,
+  paladinBasicAttackManaGain,
+  PALADIN_BASIC_ATTACK_MANA_GAIN,
+  rageRegenOf,
+  regenRage,
+  startClassSkill,
+  tickClassSkill,
   comboBonus,
   comboMilestone,
   consumeGuaranteedCrit,
@@ -320,18 +329,16 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(ULT_WARRIOR_SLOW_RADIUS).toBe(6);
   });
 
-  it("暴风雪跳伤为基础 DPS（22 / 0.4）的 1.5 倍并吃伤害修饰器，持续时长读职业配置 5 秒", () => {
+  it("暴风雪每 0.4 秒跳伤 45 并吃伤害修饰器，持续时长读职业配置 5 秒", () => {
     const run = createRun("mage");
     expect(run.classDef.ultimate.duration).toBe(5);
     expect(ULT_MAGE_TICK_INTERVAL).toBeCloseTo(0.4);
-    expect(ULT_MAGE_TICK_DAMAGE).toBeCloseTo(33);
-    expect(ultMageTickDamage(run)).toBeCloseTo(33);
-    expect(ultMageTickDamage(run) / ULT_MAGE_TICK_INTERVAL).toBeCloseTo(
-      (22 / 0.4) * 1.5,
-    );
+    expect(ULT_MAGE_TICK_DAMAGE).toBeCloseTo(45);
+    expect(ultMageTickDamage(run)).toBeCloseTo(45);
+    expect(ultMageTickDamage(run) / ULT_MAGE_TICK_INTERVAL).toBeCloseTo(112.5);
     run.modifiers.damageMul = 2;
     run.modifiers.skillDmgMul = 1.5;
-    expect(ultMageTickDamage(run)).toBeCloseTo(99);
+    expect(ultMageTickDamage(run)).toBeCloseTo(135);
   });
 
   it("牧师大招改为噬灵瘟疫：半径 9、基础 35 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
@@ -500,10 +507,11 @@ describe("法力条与主动技能冷却", () => {
 
   it("回蓝按职业每秒回复量推进并夹紧到上限；非法力职业不受影响", () => {
     const mage = createRun("mage");
-    expect(manaRegenOf(mage)).toBe(mage.classDef.resource.regen);
+    expect(manaRegenOf(mage)).toBe(5);
+    expect(mage.classDef.resource.regen).toBe(5);
     mage.resource = 10;
     regenMana(mage, 2);
-    expect(mage.resource).toBeCloseTo(10 + mage.classDef.resource.regen! * 2);
+    expect(mage.resource).toBeCloseTo(10 + 5 * 2);
     regenMana(mage, 999);
     expect(mage.resource).toBe(mage.classDef.resource.max);
     regenMana(mage, -1);
@@ -514,6 +522,34 @@ describe("法力条与主动技能冷却", () => {
     regenMana(warrior, 3);
     expect(warrior.resource).toBe(30);
     expect(manaRegenOf(warrior)).toBe(0);
+  });
+
+  it("回蓝宝珠加成：法力/怒气/能量每秒额外 +1，不受冷却缩放放大", () => {
+    const mage = createRun("mage");
+    mage.modifiers.cooldownMul = 0.8;
+    mage.modifiers.manaRegenAdd = 1;
+    expect(manaRegenOf(mage)).toBeCloseTo(5 / 0.8 + 1);
+
+    const rogue = createRun("rogue");
+    expect(energyRegenOf(rogue)).toBe(20);
+    rogue.energy = 0;
+    rogue.modifiers.energyRegenAdd = 1;
+    expect(energyRegenOf(rogue)).toBe(21);
+    regenEnergy(rogue, 1);
+    expect(rogue.energy).toBeCloseTo(21);
+
+    const warrior = createRun("warrior");
+    expect(rageRegenOf(warrior)).toBe(0);
+    expect(regenRage(warrior, 1)).toBe(false);
+    warrior.modifiers.rageRegenAdd = 1;
+    expect(rageRegenOf(warrior)).toBe(1);
+    warrior.resource = 0;
+    expect(regenRage(warrior, 1)).toBe(false);
+    expect(warrior.resource).toBeCloseTo(1);
+    warrior.resource = warrior.classDef.resource.max - 0.5;
+    expect(regenRage(warrior, 1)).toBe(true);
+    expect(warrior.resource).toBe(warrior.classDef.resource.max);
+    expect(regenRage(warrior, 1)).toBe(false);
   });
 
   it("技能法力消耗：法力职业扣蓝且蓝不足时拒绝；非法力职业恒为 0", () => {
@@ -619,6 +655,113 @@ describe("法力条与主动技能冷却", () => {
     expect(startSkillCooldownOf(hunter)).toBeCloseTo(
       hunter.classDef.startSkill.cooldown / 2,
     );
+  });
+});
+
+describe("职业回蓝机制（唤醒 / 圣骑士普攻 / 牧师溢出治疗 / 回蓝宝珠）", () => {
+  it("法师唤醒：施放进入 10 秒持续与 30 秒冷却，每秒回复 10% 最大生命与法力", () => {
+    const run = createRun("mage");
+    expect(canStartClassSkill(run)).toBe(true);
+    run.hp = 10;
+    run.resource = 0;
+    expect(startClassSkill(run)).toBe(true);
+    expect(run.classSkillTimer).toBe(10);
+    expect(run.classSkillCooldown).toBeCloseTo(30);
+    expect(canStartClassSkill(run)).toBe(false);
+    expect(startClassSkill(run)).toBe(false);
+    tickClassSkill(run, 1);
+    expect(run.hp).toBeCloseTo(10 + run.maxHp * 0.1);
+    expect(run.resource).toBeCloseTo(run.classDef.resource.max * 0.1);
+    expect(run.classSkillTimer).toBeCloseTo(9);
+    tickClassSkill(run, 9);
+    expect(run.hp).toBeCloseTo(run.maxHp);
+    expect(run.resource).toBeCloseTo(run.classDef.resource.max);
+    expect(run.classSkillTimer).toBe(0);
+    expect(classSkillRateMul(run)).toBe(1);
+  });
+
+  it("法师唤醒被攻击后 2 秒内效果减半，重复受击刷新，结束后恢复全速", () => {
+    const run = createRun("mage");
+    run.hp = 10;
+    run.resource = 0;
+    startClassSkill(run);
+    expect(noteClassSkillPlayerHit(run)).toBe(true);
+    expect(run.classSkillHalvedTimer).toBe(2);
+    expect(classSkillRateMul(run)).toBeCloseTo(0.5);
+    tickClassSkill(run, 1);
+    expect(run.hp).toBeCloseTo(10 + run.maxHp * 0.05);
+    expect(run.resource).toBeCloseTo(run.classDef.resource.max * 0.05);
+    expect(run.classSkillHalvedTimer).toBeCloseTo(1);
+    // 再次受击刷新为 2 秒并返回 false（不是首次进入减半）
+    tickClassSkill(run, 0.5);
+    expect(noteClassSkillPlayerHit(run)).toBe(false);
+    expect(run.classSkillHalvedTimer).toBeCloseTo(2);
+    // 走过 2 秒减半窗口后的 1 秒按全速回复
+    const hpBefore = run.hp;
+    const manaBefore = run.resource;
+    tickClassSkill(run, 2);
+    expect(run.classSkillHalvedTimer).toBeCloseTo(0);
+    tickClassSkill(run, 1);
+    expect(run.hp - hpBefore).toBeGreaterThan(run.maxHp * 0.05);
+    expect(run.resource - manaBefore).toBeGreaterThan(
+      run.classDef.resource.max * 0.05,
+    );
+    expect(classSkillRateMul(run)).toBe(1);
+    tickClassSkill(run, 10);
+    expect(run.classSkillTimer).toBe(0);
+    expect(noteClassSkillPlayerHit(run)).toBe(false);
+  });
+
+  it("唤醒为法师专属：其他职业无法施放，且冷却吃 cooldownMul", () => {
+    const hunter = createRun("hunter");
+    expect(canStartClassSkill(hunter)).toBe(false);
+    expect(startClassSkill(hunter)).toBe(false);
+    tickClassSkill(hunter, 1);
+    expect(noteClassSkillPlayerHit(hunter)).toBe(false);
+
+    const mage = createRun("mage");
+    mage.modifiers.cooldownMul = 0.8;
+    expect(startClassSkill(mage)).toBe(true);
+    expect(mage.classSkillCooldown).toBeCloseTo(30 * 0.8);
+  });
+
+  it("圣骑士普通攻击每次回复 5 点法力，夹紧上限；其他职业为 0", () => {
+    expect(PALADIN_BASIC_ATTACK_MANA_GAIN).toBe(5);
+    const paladin = createRun("paladin");
+    paladin.resource = 10;
+    expect(paladinBasicAttackManaGain(paladin)).toBe(5);
+    expect(paladin.resource).toBe(15);
+    paladin.resource = paladin.classDef.resource.max - 2;
+    expect(paladinBasicAttackManaGain(paladin)).toBe(2);
+    expect(paladin.resource).toBe(paladin.classDef.resource.max);
+    const mage = createRun("mage");
+    mage.resource = 10;
+    expect(paladinBasicAttackManaGain(mage)).toBe(0);
+    expect(mage.resource).toBe(10);
+  });
+
+  it("牧师溢出治疗按 100% 转化为法力，非牧师不转化；实际回复量仍计入 totalHealed", () => {
+    const priest = createRun("priest");
+    priest.hp = priest.maxHp - 10;
+    priest.resource = 20;
+    const healed = heal(priest, 35);
+    expect(healed).toBe(10);
+    expect(priest.hp).toBe(priest.maxHp);
+    expect(priest.resource).toBeCloseTo(45);
+    expect(priest.totalHealed).toBeCloseTo(10);
+    // 满血时任何治疗全额转蓝
+    heal(priest, 12);
+    expect(priest.resource).toBeCloseTo(57);
+    // 法力上限夹紧
+    priest.resource = priest.classDef.resource.max - 3;
+    heal(priest, 100);
+    expect(priest.resource).toBe(priest.classDef.resource.max);
+
+    const mage = createRun("mage");
+    mage.hp = mage.maxHp;
+    mage.resource = 20;
+    heal(mage, 50);
+    expect(mage.resource).toBe(20);
   });
 });
 

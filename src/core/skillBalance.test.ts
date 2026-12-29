@@ -5,7 +5,6 @@ import {
   LEARNABLE_SKILLS,
   poolSkillsOf,
   novaAllowsEmptyCast,
-  skillCooldownTotal,
   type LearnableSkillDef,
 } from "./skills";
 import {
@@ -38,12 +37,14 @@ import {
   orbitSweepHitsPoint,
 } from "./skillPatterns";
 import {
-  canPayMana,
   createRun,
+  energyRegenOf,
+  heal,
   manaRegenOf,
-  payMana,
-  regenMana,
-  skillManaCostOf,
+  noteClassSkillPlayerHit,
+  paladinBasicAttackManaGain,
+  startClassSkill,
+  tickClassSkill,
   tickRogueBladeStorm,
   ultPriestPlagueImpactDamage,
 } from "./run";
@@ -128,6 +129,15 @@ describe("觉醒归一修复回归（同点比较、dotMul 不被覆盖、逐点
     ).toBeCloseTo(1.15, 6);
   });
 
+  it("火球齐射基础 4 颗且觉醒 Lv3/Lv2 群伤贴合平滑成长（无跳变）", () => {
+    const flame = getLearnableSkill("flame-volley")!;
+    expect(flame.count).toBe(4);
+    expect(learnableProjectileSpec(flame, true).count).toBe(5);
+    expect(
+      estimateLearnableSkillDps(flame, 3) / estimateLearnableSkillDps(flame, 2),
+    ).toBeCloseTo(1.25, 2);
+  });
+
   it("estimate* 支持可选期望暴击倍率且直伤放大而 DoT 不暴击", () => {
     const f = getLearnableSkill("fan-of-knives")!;
     const plain = estimateLearnableSkillDps(f, 0);
@@ -204,99 +214,67 @@ describe("初始技能觉醒主伤害不缩放、单刷全距离正增长", () =
   });
 });
 
-describe("法力经济与全组合 burst 施放不锁死", () => {
+describe("法力经济与职业回蓝机制", () => {
   const manaClassIds: ClassId[] = ["mage", "hunter", "priest", "paladin"];
 
-  it("全部法力组合无修饰蓝耗需求与基础回蓝比在 0.88–1.12 内，回蓝随冷却恢复缩放", () => {
+  it("法力职业基础回蓝统一 5/秒，满池技能蓝耗需求高于基础回蓝（保留蓝荒压力）", () => {
     for (const cid of manaClassIds) {
       const cls = CLASSES.find((c) => c.id === cid)!;
-      const regen = cls.resource.regen!;
-      const burst = poolSkillsOf(cid).find((s) => s.role === "burst")!;
-      const aoes = poolSkillsOf(cid).filter((s) => s.role === "aoe");
-      const allTriples: string[][] = [];
-      for (let i = 0; i < aoes.length; i++)
-        for (let j = i + 1; j < aoes.length; j++)
-          for (let k = j + 1; k < aoes.length; k++)
-            allTriples.push([aoes[i]!.id, aoes[j]!.id, aoes[k]!.id]);
-      for (const trio of allTriples) {
-        const raw =
-          burst.manaCost! / burst.cooldown +
-          trio.reduce((acc, id) => {
-            const d = getLearnableSkill(id)!;
-            return acc + d.manaCost! / d.cooldown;
-          }, 0);
-        expect(raw / regen, `${cid}:${trio.join("+")}`).toBeGreaterThanOrEqual(
-          0.88,
-        );
-        expect(raw / regen, `${cid}:${trio.join("+")}`).toBeLessThanOrEqual(
-          1.12,
-        );
-      }
-      const run = createRun(cid);
-      const r0 = manaRegenOf(run);
-      pickCard(run, "haste");
-      pickCard(run, "haste");
-      expect(manaRegenOf(run)).toBeGreaterThan(r0);
-      expect(manaRegenOf(run)).toBeCloseTo(r0 / run.modifiers.cooldownMul, 6);
+      expect(cls.resource.regen, cid).toBe(5);
+      const pool = poolSkillsOf(cid);
+      const drain = pool.reduce((acc, s) => acc + s.manaCost! / s.cooldown, 0);
+      expect(drain, cid).toBeGreaterThan(5);
     }
   });
 
-  it("真实 RunState 法力状态下 burst 优先或末位尝试均不蓝耗锁死（burst 与 AOE 顺序无关）", () => {
+  it("回蓝随冷却恢复缩放，回蓝宝珠 +1/秒不被缩放放大", () => {
     for (const cid of manaClassIds) {
-      const burst = poolSkillsOf(cid).find((s) => s.role === "burst")!;
-      const aoes = poolSkillsOf(cid).filter((s) => s.role === "aoe");
-      for (let i = 0; i < aoes.length; i++)
-        for (let j = i + 1; j < aoes.length; j++)
-          for (let k = j + 1; k < aoes.length; k++) {
-            const ids = [burst.id, aoes[i]!.id, aoes[j]!.id, aoes[k]!.id];
-            for (const cards of [{}, { haste: 3, focus: 3 }]) {
-              for (const burstFirst of [true, false]) {
-                const run = createRun(cid, 1234);
-                for (const [cidCard, n] of Object.entries(cards)) {
-                  for (let s = 0; s < n; s++) pickCard(run, cidCard);
-                }
-                for (const id of ids) run.skillCooldowns[id] = 0;
-                const order = burstFirst ? ids : [...ids.slice(1), ids[0]!];
-                const casts: Record<string, number> = {};
-                for (const id of ids) casts[id] = 0;
-                const T = 60;
-                const dt = 1 / 60;
-                let starveTime = 0;
-                for (let step = 0; step < T / dt; step++) {
-                  regenMana(run, dt);
-                  for (const id of ids) {
-                    const rem = run.skillCooldowns[id] ?? 0;
-                    if (rem > 0) run.skillCooldowns[id] = Math.max(0, rem - dt);
-                  }
-                  let anyStarve = false;
-                  for (const id of order) {
-                    if ((run.skillCooldowns[id] ?? 0) > 0) continue;
-                    const def = getLearnableSkill(id)!;
-                    const cost = skillManaCostOf(run, def);
-                    if (canPayMana(run, cost)) {
-                      payMana(run, cost);
-                      run.skillCooldowns[id] = skillCooldownTotal(run, def);
-                      casts[id] = (casts[id] ?? 0) + 1;
-                    } else {
-                      anyStarve = true;
-                    }
-                  }
-                  if (anyStarve) starveTime += dt;
-                }
-                const burstIdeal = T / skillCooldownTotal(run, burst);
-                const tag = `${cid}:${ids.join("+")}:${burstFirst}:${JSON.stringify(cards)}`;
-                expect(
-                  casts[burst.id]! / burstIdeal,
-                  `${tag} burst兑现率`,
-                ).toBeGreaterThanOrEqual(0.9);
-                expect(
-                  starveTime / T,
-                  `${tag} 蓝荒时间占比`,
-                ).toBeLessThanOrEqual(0.2);
-              }
-            }
-          }
+      const run = createRun(cid);
+      expect(manaRegenOf(run)).toBe(5);
+      pickCard(run, "haste");
+      pickCard(run, "haste");
+      expect(run.modifiers.cooldownMul).toBeLessThan(1);
+      expect(manaRegenOf(run)).toBeCloseTo(5 / run.modifiers.cooldownMul, 6);
+      run.modifiers.manaRegenAdd = 1;
+      expect(manaRegenOf(run)).toBeCloseTo(
+        5 / run.modifiers.cooldownMul + 1,
+        6,
+      );
     }
+  });
+
+  it("法师唤醒：10 秒内每秒回复 10%，受击 2 秒期间减半（全程回复 90%）", () => {
+    const run = createRun("mage");
+    run.hp = 10;
+    run.resource = 0;
+    expect(startClassSkill(run)).toBe(true);
+    tickClassSkill(run, 1);
+    expect(run.resource).toBeCloseTo(run.classDef.resource.max * 0.1);
+    expect(run.hp).toBeCloseTo(10 + run.maxHp * 0.1);
+    noteClassSkillPlayerHit(run);
+    tickClassSkill(run, 2);
+    expect(run.resource).toBeCloseTo(run.classDef.resource.max * (0.1 + 0.1));
+    tickClassSkill(run, 7);
+    expect(run.resource).toBeCloseTo(run.classDef.resource.max * 0.9);
+    expect(run.hp).toBeCloseTo(run.maxHp);
+    expect(run.classSkillTimer).toBe(0);
+  });
+
+  it("圣骑士普攻回 5 蓝、牧师满血溢出治疗转蓝、潜行者能量吃回蓝宝珠 +1/秒", () => {
+    const paladin = createRun("paladin");
+    paladin.resource = 20;
+    expect(paladinBasicAttackManaGain(paladin)).toBe(5);
+    expect(paladin.resource).toBe(25);
+
+    const priest = createRun("priest");
+    priest.hp = priest.maxHp;
+    priest.resource = 0;
+    heal(priest, 30);
+    expect(priest.resource).toBeCloseTo(30);
+
+    const rogue = createRun("rogue");
+    rogue.modifiers.energyRegenAdd = 1;
+    expect(energyRegenOf(rogue)).toBe(21);
   });
 });
 

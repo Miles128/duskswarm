@@ -70,6 +70,7 @@ export const CHEST_CARD_IDS = [
   "chest-attack-speed",
   "chest-damage",
   "chest-regen",
+  "chest-mana-orb",
 ] as const;
 export type ChestCardId = (typeof CHEST_CARD_IDS)[number];
 export const CHEST_CARD_MAX_STACKS = BALANCE.cards.chestCardMaxStacks;
@@ -122,6 +123,7 @@ const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
   "chest-attack-speed",
   "chest-damage",
   "chest-regen",
+  "chest-mana-orb",
   "lethal",
   "expanse",
   "swift",
@@ -171,6 +173,7 @@ const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
   "chest-attack-speed": ["speedBonus"],
   "chest-damage": ["damageMul"],
   "chest-regen": ["regen"],
+  "chest-mana-orb": ["manaPerSec", "ragePerSec", "energyPerSec"],
   lethal: ["critDmgAdd"],
   expanse: ["areaAdd"],
   swift: ["speedAdd"],
@@ -375,6 +378,11 @@ function applyCardEffect(
     case "chest-regen":
     case "regen":
       run.modifiers.regen += p.regen!;
+      break;
+    case "chest-mana-orb":
+      run.modifiers.manaRegenAdd += p.manaPerSec!;
+      run.modifiers.rageRegenAdd += p.ragePerSec!;
+      run.modifiers.energyRegenAdd += p.energyPerSec!;
       break;
     case "lethal":
       run.modifiers.critDmgMul += p.critDmgAdd!;

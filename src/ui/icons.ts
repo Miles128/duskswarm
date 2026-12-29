@@ -55,7 +55,9 @@ import cardHeal from "../assets/icons/card-heal.svg?raw";
 import cardCorpseBlast from "../assets/icons/card-corpse-blast.svg?raw";
 import cardRicochet from "../assets/icons/card-ricochet.svg?raw";
 import cardChainLightning from "../assets/icons/card-chain-lightning.svg?raw";
+import cardManaOrb from "../assets/icons/card-mana-orb.svg?raw";
 import uiDash from "../assets/icons/ui-dash.svg?raw";
+import uiWake from "../assets/icons/ui-wake.svg?raw";
 
 import skillMeteor from "../assets/icons/skill-meteor.svg?raw";
 import skillStormOrb from "../assets/icons/skill-storm-orb.svg?raw";
@@ -181,6 +183,7 @@ export const CARD_ICON: Record<string, string> = {
   "chest-attack-speed": cardHaste,
   "chest-damage": cardBlade,
   "chest-regen": cardRegen,
+  "chest-mana-orb": cardManaOrb,
   "talent-warrior-flurry": cardHaste,
   "talent-warrior-titans-grip": cardBlade,
   "talent-warrior-blood-craze": cardVitality,
@@ -208,6 +211,11 @@ export const CARD_ICON: Record<string, string> = {
 };
 
 export const DASH_ICON: string = uiDash;
+
+/** 固定职业主动技能图标（按职业映射；目前仅法师「唤醒」） */
+export const CLASS_SKILL_ICON: Partial<Record<ClassId, string>> = {
+  mage: uiWake,
+};
 
 /** 特殊地形图标（键为 TileKind，floor / wall 等不显示） */
 export const TERRAIN_ICON: Record<string, string> = {

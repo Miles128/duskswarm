@@ -1,6 +1,6 @@
 /**
- * 差异化技能形态纯逻辑：直线光束 / 十字斩几何、坠落轰炸散布与延迟、环绕武器角度、穿透弹命中记录。
- * 零 Phaser / DOM 依赖，场景层直接调用。
+ * 差异化技能形态纯逻辑：直线光束 / 十字斩几何与密集方向瞄准、坠落轰炸散布与延迟、环绕武器角度、
+ * 投射物扇形角（偶数发内侧收紧）、穿透弹命中记录。零 Phaser / DOM 依赖，场景层直接调用。
  */
 import { BALANCE } from "./balance";
 import { segmentCircleFirstHit } from "./collision";
@@ -204,6 +204,134 @@ export function beamAngleAt(
 ): number {
   if (count <= 1) return baseAngle;
   return baseAngle + (index - (count - 1) / 2) * (spreadRad / (count - 1));
+}
+
+/**
+ * 投射物扇形角：
+ * - 奇数发按 spreadRad 均分且必含中心瞄准弹；
+ * - 偶数发关于瞄准线对称，但内侧两发收紧到贴近瞄准线，保证至少两发能直击锁定目标，
+ *   外侧仍展开到 ±spreadRad/2（4 发时即 外/内/内/外）。
+ */
+export function projectileFanAngle(
+  baseAngle: number,
+  spreadRad: number,
+  count: number,
+  index: number,
+): number {
+  if (count <= 1) return baseAngle;
+  if (count % 2 === 1) {
+    return baseAngle + (index - (count - 1) / 2) * (spreadRad / (count - 1));
+  }
+  const halfSpread = spreadRad / 2;
+  if (count === 2) {
+    return baseAngle + (index - 0.5) * spreadRad;
+  }
+  const half = count / 2;
+  const innerOffset = Math.min(spreadRad * 0.04, 0.04);
+  const positive: number[] = [];
+  for (let k = 0; k < half; k++) {
+    const frac = k / (half - 1);
+    positive.push(innerOffset + (halfSpread - innerOffset) * frac);
+  }
+  const offsets: number[] = [];
+  for (let k = half - 1; k >= 0; k--) offsets.push(-positive[k]!);
+  for (let k = 0; k < half; k++) offsets.push(positive[k]!);
+  return baseAngle + (offsets[index] ?? 0);
+}
+
+export interface BeamAimTarget {
+  x: number;
+  y: number;
+  radius: number;
+  active?: boolean;
+}
+
+function normalizeAngle(angle: number): number {
+  const twoPi = Math.PI * 2;
+  let r = angle % twoPi;
+  if (r <= -Math.PI) r += twoPi;
+  if (r > Math.PI) r -= twoPi;
+  return r;
+}
+
+/**
+ * 选择让单条光束命中最多敌人的方向（怪物最密集方向）。
+ * 同命中数时保留最近敌人的方向（候选顺序从最近目标开始，严格大于才替换）。
+ */
+export function pickDensestBeamAngle(
+  ox: number,
+  oy: number,
+  targets: readonly BeamAimTarget[],
+  length: number,
+  halfWidth: number,
+): number | null {
+  interface Reachable {
+    x: number;
+    y: number;
+    radius: number;
+    dist: number;
+    angle: number;
+  }
+  const reachable: Reachable[] = [];
+  let nearest: { angle: number; dist: number } | null = null;
+  for (const t of targets) {
+    if (t.active === false) continue;
+    const dx = t.x - ox;
+    const dy = t.y - oy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > length + halfWidth + Math.max(0, t.radius) + 1e-6) continue;
+    const angle = Math.atan2(dy, dx);
+    reachable.push({ x: t.x, y: t.y, radius: t.radius, dist, angle });
+    if (!nearest || dist < nearest.dist) nearest = { angle, dist };
+  }
+  if (!nearest) return null;
+  const bestAvailable = nearest;
+  const candidates: number[] = [normalizeAngle(bestAvailable.angle)];
+  const pushCandidate = (a: number) => candidates.push(normalizeAngle(a));
+  const events: { angle: number; delta: number }[] = [];
+  for (const t of reachable) {
+    pushCandidate(t.angle);
+    const reach = halfWidth + Math.max(0, t.radius);
+    if (t.dist <= reach) continue;
+    const alpha = Math.asin(Math.min(1, reach / t.dist));
+    const start = normalizeAngle(t.angle - alpha);
+    const end = normalizeAngle(t.angle + alpha);
+    if (start <= end) {
+      events.push({ angle: start, delta: 1 }, { angle: end, delta: -1 });
+    } else {
+      events.push(
+        { angle: start, delta: 1 },
+        { angle: Math.PI, delta: -1 },
+        { angle: -Math.PI, delta: 1 },
+        { angle: end, delta: -1 },
+      );
+    }
+  }
+  events.sort((a, b) => a.angle - b.angle || a.delta - b.delta);
+  for (let i = 0; i < events.length; i++) {
+    const next =
+      i + 1 < events.length
+        ? events[i + 1]!.angle
+        : events[0]!.angle + Math.PI * 2;
+    if (next > events[i]!.angle + 1e-6) {
+      pushCandidate(events[i]!.angle + (next - events[i]!.angle) * 0.5);
+    }
+  }
+  let bestAngle = normalizeAngle(bestAvailable.angle);
+  let bestHits = -1;
+  for (const angle of candidates) {
+    const ex = ox + Math.cos(angle) * length;
+    const ey = oy + Math.sin(angle) * length;
+    let hits = 0;
+    for (const t of reachable) {
+      if (pointInBand(t.x, t.y, ox, oy, ex, ey, halfWidth, t.radius)) hits++;
+    }
+    if (hits > bestHits) {
+      bestHits = hits;
+      bestAngle = angle;
+    }
+  }
+  return bestAngle;
 }
 
 export function callStrikeOffset(

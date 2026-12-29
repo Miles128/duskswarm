@@ -857,6 +857,43 @@ body {
   filter: saturate(0.35) brightness(0.8);
 }
 
+.ability-btn.class-skill {
+  display: none;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  border-color: #5ba8ff;
+}
+
+.ability-btn.class-skill.ready {
+  box-shadow:
+    0 0 0 3px rgba(91, 168, 255, 0.22),
+    0 0 18px rgba(91, 168, 255, 0.45);
+}
+
+.ability-btn.class-skill.active {
+  border-color: #9bd1ff;
+  box-shadow:
+    0 0 0 3px rgba(91, 168, 255, 0.3),
+    0 0 20px rgba(91, 168, 255, 0.55);
+}
+
+.ability-btn.class-skill.active .ability-cd {
+  background: rgba(91, 168, 255, 0.16);
+  color: #d8efff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.ability-btn.class-skill.cooling {
+  filter: saturate(0.35) brightness(0.8);
+  border-color: var(--line);
+}
+
+.ability-btn.class-skill.halved {
+  border-color: #9aa7c7;
+  filter: saturate(0.65);
+}
+
 .ability-icon {
   display: inline-flex;
   align-items: center;
@@ -1510,6 +1547,11 @@ body {
   .ability-btn.dash {
     width: 46px;
     height: 46px;
+  }
+
+  .ability-btn.class-skill {
+    width: 48px;
+    height: 48px;
   }
 
   #start-screen .start-panel {
@@ -2892,6 +2934,12 @@ body {
   .ability-btn.dash {
     width: 50px;
     height: 50px;
+    margin-bottom: 0;
+  }
+
+  .ability-btn.class-skill {
+    width: 48px;
+    height: 48px;
     margin-bottom: 0;
   }
 

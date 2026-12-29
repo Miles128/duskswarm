@@ -82,12 +82,11 @@ describe("宝箱属性卡三选一", () => {
 
   it("属性卡满 10 层后移出候选，可用性不足时用圣遗物补满", () => {
     const run = createRun("warrior");
-    for (const id of CHEST_CARD_IDS.slice(0, 4)) {
+    const lastChestCard = CHEST_CARD_IDS[CHEST_CARD_IDS.length - 1];
+    for (const id of CHEST_CARD_IDS.slice(0, -1)) {
       run.cardStacks[id] = 10;
     }
-    expect(chestCardCandidates(run).map((c) => c.id)).toEqual([
-      CHEST_CARD_IDS[4],
-    ]);
+    expect(chestCardCandidates(run).map((c) => c.id)).toEqual([lastChestCard]);
     const mixed = rollChestOffers(
       run,
       rngOf([0, 0, 0.5, 0.5, 0.5, 0.5]),

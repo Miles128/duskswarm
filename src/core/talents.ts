@@ -2,7 +2,7 @@
  * 职业被动天赋卡（致敬 WoW 经典被动天赋）的纯逻辑运行时辅助。
  * 数值全部由 cards.json → Modifiers 提供，这里只负责规则推导与状态推进。
  */
-import type { RunState } from "./run";
+import { heal, type RunState } from "./run";
 
 /* ----------------------------- 战士 ----------------------------- */
 
@@ -259,21 +259,18 @@ export function applySurgeOfLight(run: RunState): {
   mana: number;
 } {
   if (run.modifiers.surgeOfLightChance <= 0) return { healed: 0, mana: 0 };
-  const beforeHp = run.hp;
-  run.hp = Math.min(
-    run.maxHp,
-    run.hp + run.maxHp * Math.max(0, run.modifiers.surgeOfLightHealPct),
+  const beforeMana = run.resource;
+  const healed = heal(
+    run,
+    run.maxHp * Math.max(0, run.modifiers.surgeOfLightHealPct),
   );
-  const healed = run.hp - beforeHp;
-  run.totalHealed += healed;
   let mana = 0;
   if (run.classDef.resource.kind === "mana") {
-    const before = run.resource;
     run.resource = Math.min(
       run.classDef.resource.max,
       run.resource + Math.max(0, run.modifiers.surgeOfLightMana),
     );
-    mana = run.resource - before;
+    mana = run.resource - beforeMana;
   }
   return { healed, mana };
 }
