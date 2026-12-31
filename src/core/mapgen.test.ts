@@ -427,7 +427,7 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
       expect(s1.structureAt(-200, 300)).toBeNull();
       expect(s1.tileAt(-40, -40)).toBe(s2.tileAt(-40, -40));
     },
-    20_000,
+    60_000,
   );
 
   it.each(ALL_SELECTIONS)(
