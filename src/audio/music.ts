@@ -59,6 +59,7 @@ export class MusicDirector {
 
   private layerGains: Record<LayerName, GainNode> | null = null;
   private duckGain: GainNode | null = null;
+  private transportGain: GainNode | null = null;
   private targets: MusicIntensity = {
     combat: 0,
     elite: 0,
@@ -77,6 +78,7 @@ export class MusicDirector {
   playTitle(): void {
     if (!this.ensureNodes()) return;
     this.mode = "title";
+    this.startTransport();
     this.resetTransport(TITLE_BPM);
     this.applyLayerGains(1, 0, 0, 0, 0.4);
     this.setDuck(1);
@@ -90,6 +92,7 @@ export class MusicDirector {
     this.targets = { combat: 0, elite: 0, boss: false, calm: 0 };
     this.combatPerc = combatPercussion(0);
     this.elitePerc = elitePercussion(0);
+    this.startTransport();
     this.resetTransport(RUN_BPM);
     this.applyLayerGains(1, 0, 0, 0, 0.4);
     this.setDuck(1);
@@ -136,24 +139,53 @@ export class MusicDirector {
     const ctx = this.core.context;
     const bus = this.core.musicBus;
     if (!ctx || !bus) return false;
-    if (this.layerGains && this.duckGain) return true;
-    const duck = ctx.createGain();
-    duck.gain.value = this.duck;
-    duck.connect(bus);
+    if (!this.duckGain) {
+      const duck = ctx.createGain();
+      duck.gain.value = this.duck;
+      duck.connect(bus);
+      this.duckGain = duck;
+    }
+    return true;
+  }
+
+  /**
+   * 为当前曲目建立独立 transport 总线并淡出旧 transport：
+   * 已提前调度的旧曲振荡器仍连在旧层增益 → 旧 transport 上，切歌时整体静音并断开，
+   * 避免标题曲 pad/低音盖进局内开头。
+   */
+  private startTransport(): void {
+    const ctx = this.core.context;
+    const duck = this.duckGain;
+    if (!ctx || !duck) return;
+    const oldTransport = this.transportGain;
+    if (oldTransport) {
+      const now = ctx.currentTime;
+      oldTransport.gain.cancelScheduledValues(now);
+      oldTransport.gain.setTargetAtTime(0, now, 0.03);
+      window.setTimeout(() => {
+        try {
+          oldTransport.disconnect();
+        } catch {
+          // 节点可能已随上下文关闭
+        }
+      }, 220);
+    }
+    const transport = ctx.createGain();
+    transport.gain.value = 1;
+    transport.connect(duck);
     const make = (v: number): GainNode => {
       const g = ctx.createGain();
       g.gain.value = v;
-      g.connect(duck);
+      g.connect(transport);
       return g;
     };
+    this.transportGain = transport;
     this.layerGains = {
       explore: make(1),
       combat: make(0),
       elite: make(0),
       boss: make(0),
     };
-    this.duckGain = duck;
-    return true;
   }
 
   private applyLayerGains(

@@ -9,6 +9,8 @@ import type { Rng } from "./rng";
 const FLAME_WALL = BALANCE.fieldEvents.flameWall;
 const MINE = BALANCE.fieldEvents.minefield;
 const SUPPLY = BALANCE.fieldEvents.supplyDrop;
+const METEOR = BALANCE.fieldEvents.meteorRain;
+const BLIGHT = BALANCE.fieldEvents.blightPools;
 
 export const FLAME_WALL_WARN_TIME = FLAME_WALL.warnTime;
 export const FLAME_WALL_BURN_TIME = FLAME_WALL.burnTime;
@@ -39,6 +41,30 @@ export const SUPPLY_LIFETIME = SUPPLY.lifetime;
 export const SUPPLY_PICKUP_RADIUS = SUPPLY.pickupRadius;
 export const SUPPLY_SPAWN_MIN_DIST = SUPPLY.spawnMinDist;
 export const SUPPLY_SPAWN_MAX_DIST = SUPPLY.spawnMaxDist;
+
+export const METEOR_WARN_TIME = METEOR.warnTime;
+export const METEOR_SPAWN_INTERVAL = METEOR.spawnInterval;
+export const METEOR_SPAWN_MIN_DIST = METEOR.spawnMinDist;
+export const METEOR_SPAWN_MAX_DIST = METEOR.spawnMaxDist;
+export const METEOR_RADIUS = METEOR.radius;
+export const METEOR_MONSTER_DAMAGE = METEOR.monsterDamage;
+export const METEOR_PLAYER_DAMAGE = METEOR.playerDamage;
+export const METEOR_DOT_DPS = METEOR.dotDps;
+export const METEOR_DOT_DURATION = METEOR.dotDuration;
+export const METEOR_KNOCKBACK = METEOR.knockback;
+
+export const BLIGHT_POOL_COUNT = BLIGHT.poolCount;
+export const BLIGHT_POOL_LIFE = BLIGHT.poolLife;
+export const BLIGHT_RADIUS = BLIGHT.radius;
+export const BLIGHT_TICK_INTERVAL = BLIGHT.tickInterval;
+export const BLIGHT_SPAWN_MIN_DIST = BLIGHT.spawnMinDist;
+export const BLIGHT_SPAWN_MAX_DIST = BLIGHT.spawnMaxDist;
+export const BLIGHT_MONSTER_DAMAGE = BLIGHT.monsterDamage;
+export const BLIGHT_PLAYER_DAMAGE = BLIGHT.playerDamage;
+export const BLIGHT_SLOW_PCT = BLIGHT.slowPct;
+export const BLIGHT_SLOW_DURATION = BLIGHT.slowDuration;
+export const BLIGHT_DOT_DPS = BLIGHT.dotDps;
+export const BLIGHT_DOT_DURATION = BLIGHT.dotDuration;
 
 export interface FlameWallLayout {
   x1: number;
@@ -212,6 +238,85 @@ export function pickSpotAround(
     if (isAllowed(x, y)) return { x, y };
   }
   return null;
+}
+
+/** 陨石雨落点状态机：预警 → 落地冲击 → 失效 */
+export interface MeteorStrikeState {
+  active: boolean;
+  warnTimer: number;
+  impacted: boolean;
+}
+
+export function resetMeteorStrike(strike: MeteorStrikeState): void {
+  strike.active = true;
+  strike.warnTimer = METEOR_WARN_TIME;
+  strike.impacted = false;
+}
+
+export type MeteorStepResult = "idle" | "impact";
+
+/** 推进一颗陨石预警；预警归零时返回 impact 并立即失效（由场景结算范围伤害） */
+export function stepMeteorStrike(
+  strike: MeteorStrikeState,
+  dt: number,
+): MeteorStepResult {
+  if (!strike.active || strike.impacted || dt <= 0) return "idle";
+  strike.warnTimer -= dt;
+  if (strike.warnTimer > 0) return "idle";
+  strike.warnTimer = 0;
+  strike.impacted = true;
+  strike.active = false;
+  return "impact";
+}
+
+/** 腐蚀毒池状态机：持续存在并按 tick 结算范围伤害与减速 */
+export interface BlightPoolState {
+  active: boolean;
+  life: number;
+  tickTimer: number;
+}
+
+export function resetBlightPool(
+  pool: BlightPoolState,
+  life = BLIGHT_POOL_LIFE,
+): void {
+  pool.active = true;
+  pool.life = Math.max(0, life);
+  pool.tickTimer = BLIGHT_TICK_INTERVAL;
+}
+
+export type BlightStepResult = "idle" | "tick" | "expired";
+
+export function stepBlightPool(
+  pool: BlightPoolState,
+  dt: number,
+): BlightStepResult {
+  if (!pool.active || dt <= 0) return "idle";
+  pool.life -= dt;
+  if (pool.life <= 0) {
+    pool.life = 0;
+    pool.active = false;
+    return "expired";
+  }
+  pool.tickTimer -= dt;
+  if (pool.tickTimer <= 0) {
+    pool.tickTimer += BLIGHT_TICK_INTERVAL;
+    if (pool.tickTimer <= 0) pool.tickTimer = BLIGHT_TICK_INTERVAL;
+    return "tick";
+  }
+  return "idle";
+}
+
+/** 目标是否位于圆形毒池范围内（含目标半径） */
+export function insideBlightPool(
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  radius = BLIGHT_RADIUS,
+  extraRadius = 0,
+): boolean {
+  return Math.hypot(px - cx, py - cy) <= radius + Math.max(0, extraRadius);
 }
 
 export interface SupplyReward {

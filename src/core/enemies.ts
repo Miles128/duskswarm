@@ -15,7 +15,8 @@ export type EnemyKindId =
   | "nightwing"
   | "gargoyle"
   | "hurler"
-  | "butcher";
+  | "butcher"
+  | "archer";
 export type EnemyRole =
   | "chaser"
   | "spitter"
@@ -29,7 +30,8 @@ export type EnemyRole =
   | "nightwing"
   | "gargoyle"
   | "hurler"
-  | "butcher";
+  | "butcher"
+  | "archer";
 
 export interface EnemyAbilitySpec {
   cooldown?: number;
@@ -107,6 +109,7 @@ const ENEMY_IDS: readonly EnemyKindId[] = [
   "gargoyle",
   "hurler",
   "butcher",
+  "archer",
 ];
 const ENEMY_ROLES: readonly EnemyRole[] = [
   "chaser",
@@ -122,6 +125,7 @@ const ENEMY_ROLES: readonly EnemyRole[] = [
   "gargoyle",
   "hurler",
   "butcher",
+  "archer",
 ];
 
 const REQUIRED_ABILITY_KEYS: Partial<
@@ -239,6 +243,17 @@ const REQUIRED_ABILITY_KEYS: Partial<
     "attackRange",
     "damageMul",
     "pullDistance",
+    "projSpeed",
+    "projLife",
+  ],
+  archer: [
+    "cooldown",
+    "windup",
+    "recover",
+    "minKeepDist",
+    "maxKeepDist",
+    "attackRange",
+    "damageMul",
     "projSpeed",
     "projLife",
   ],

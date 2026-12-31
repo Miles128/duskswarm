@@ -9,14 +9,27 @@ import type { Rng } from "./rng";
 
 export const HP_GROWTH_LINEAR = BALANCE.spawn.hpGrowthLinear;
 export const HP_GROWTH_QUADRATIC = BALANCE.spawn.hpGrowthQuadratic;
-/** 刷怪速率倍率（1 = 原始节奏；砍半后间隔翻倍、批量不变） */
+/** 刷怪速率曲线倍率（仅参与推导每秒刷怪速率，不影响固定 tick 间隔） */
 export const SPAWN_RATE_MUL = BALANCE.spawn.spawnRateMul;
+/** 大关 Boss 存活期间普通刷怪速率倍率 */
+export const BOSS_ALIVE_SPAWN_RATE_MUL = BALANCE.spawn.bossAliveSpawnRateMul;
+
+/** Boss 存活时普通刷怪速率额外倍率（不存活为 1） */
+export function bossAliveSpawnRateMul(bossAlive: boolean): number {
+  return bossAlive ? BOSS_ALIVE_SPAWN_RATE_MUL : 1;
+}
+/** 固定刷怪检查间隔（秒）：永远不变，与刷怪速率无关 */
+export const SPAWN_TICK_INTERVAL = BALANCE.spawn.spawnTickInterval;
+/** 开局预填的刷怪累加量，保证首次 tick 立即刷怪 */
+export const SPAWN_INITIAL_BUDGET = BALANCE.spawn.spawnInitialBudget;
 export const SPAWN_INTERVAL_START = BALANCE.spawn.spawnIntervalStart;
 export const SPAWN_INTERVAL_MIN = BALANCE.spawn.spawnIntervalMin;
 
 export interface SpawnTuning {
+  /** 固定刷怪检查间隔（秒），恒为 SPAWN_TICK_INTERVAL */
   interval: number;
-  batch: number;
+  /** 每秒期望刷怪数（不含片区与 Boss 倍率） */
+  rate: number;
   hpMul: number;
   dmgMul: number;
 }
@@ -25,9 +38,15 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-export function spawnTuning(time: number): SpawnTuning {
+/** 敌人伤害的统一时间倍率：小怪 / 精英 / 巨型精英 / Boss 共用同一条成长曲线 */
+export function enemyDamageScale(time: number): number {
+  return 1 + Math.max(0, time) * BALANCE.spawn.dmgGrowthLinear;
+}
+
+/** 基准每秒刷怪速率（由旧版批量 / 间隔曲线换算，时间上单调不减） */
+export function spawnRatePerSecond(time: number): number {
   const t = Math.max(0, time);
-  const interval = clamp(
+  const pacingInterval = clamp(
     SPAWN_INTERVAL_START -
       t * BALANCE.spawn.intervalDecayRaw * (1 / SPAWN_RATE_MUL),
     SPAWN_INTERVAL_MIN,
@@ -37,10 +56,37 @@ export function spawnTuning(time: number): SpawnTuning {
     BALANCE.spawn.batchMax,
     BALANCE.spawn.batchBase + Math.floor(t / BALANCE.spawn.batchStepSeconds),
   );
+  return batch / pacingInterval;
+}
+
+export function spawnTuning(time: number): SpawnTuning {
+  const t = Math.max(0, time);
+  const rate = spawnRatePerSecond(t);
   const hpMul =
     1 + t * HP_GROWTH_LINEAR + Math.pow(t / 60, 2) * HP_GROWTH_QUADRATIC;
-  const dmgMul = 1 + t * BALANCE.spawn.dmgGrowthLinear;
-  return { interval, batch, hpMul, dmgMul };
+  const dmgMul = enemyDamageScale(t);
+  return { interval: SPAWN_TICK_INTERVAL, rate, hpMul, dmgMul };
+}
+
+export interface SpawnTickResult {
+  count: number;
+  accumulator: number;
+}
+
+/**
+ * 固定 tick 的刷怪累加器：每 tick 按 `ratePerSec × tickInterval` 累加期望生成数，
+ * 取整得到本次生成数，小数余量留到后续 tick。速率只改生成数量，不改 tick 间隔。
+ */
+export function stepSpawnBudget(
+  accumulator: number,
+  ratePerSec: number,
+  tickInterval: number = SPAWN_TICK_INTERVAL,
+): SpawnTickResult {
+  const total =
+    Math.max(0, accumulator) +
+    Math.max(0, ratePerSec) * Math.max(0, tickInterval);
+  const count = Math.floor(total + 1e-9);
+  return { count, accumulator: Math.max(0, total - count) };
 }
 
 export const FIRST_WAVE_ENEMY_IDS: readonly EnemyKindId[] = [
@@ -54,6 +100,7 @@ export const FIRST_WAVE_ENEMY_IDS: readonly EnemyKindId[] = [
   "hurler",
   "gargoyle",
   "butcher",
+  "archer",
 ];
 
 export interface NewEnemySpawnProfile {
@@ -62,7 +109,7 @@ export interface NewEnemySpawnProfile {
   cap: number;
 }
 
-/** 扩充怪（第一批 6 种 + 第二批 4 种）的解锁时间、内部基础权重与同屏软上限 */
+/** 扩充怪（第一批 6 种 + 第二批 4 种 + 弓弩手）的解锁时间、内部基础权重与同屏软上限 */
 export const FIRST_WAVE_ENEMY_SPAWN: Readonly<
   Partial<Record<EnemyKindId, NewEnemySpawnProfile>>
 > = {
@@ -76,6 +123,7 @@ export const FIRST_WAVE_ENEMY_SPAWN: Readonly<
   hurler: { unlockTime: 55, baseWeight: 10, cap: 6 },
   gargoyle: { unlockTime: 70, baseWeight: 7, cap: 5 },
   butcher: { unlockTime: 85, baseWeight: 8, cap: 6 },
+  archer: { unlockTime: 45, baseWeight: 12, cap: 8 },
 };
 
 const FIRST_WAVE_THEME_MUL: Readonly<
@@ -92,6 +140,7 @@ const FIRST_WAVE_THEME_MUL: Readonly<
     hurler: 1.3,
     gargoyle: 0.6,
     butcher: 0.9,
+    archer: 1.5,
   },
   dungeon: {
     bulwark: 1.6,
@@ -104,6 +153,7 @@ const FIRST_WAVE_THEME_MUL: Readonly<
     hurler: 0.8,
     gargoyle: 1.7,
     butcher: 1.5,
+    archer: 1.1,
   },
   forge: {
     bulwark: 0.9,
@@ -116,6 +166,7 @@ const FIRST_WAVE_THEME_MUL: Readonly<
     hurler: 1.5,
     gargoyle: 1.1,
     butcher: 1.3,
+    archer: 0.9,
   },
   frost: {
     bulwark: 1.4,
@@ -128,6 +179,7 @@ const FIRST_WAVE_THEME_MUL: Readonly<
     hurler: 0.6,
     gargoyle: 1.4,
     butcher: 1,
+    archer: 0.7,
   },
 };
 
@@ -160,6 +212,7 @@ const PICK_KIND_SLOTS: Array<[EnemyKindId, number]> = [
   ["hurler", 0],
   ["gargoyle", 0],
   ["butcher", 0],
+  ["archer", 0],
 ];
 
 /** 单次刷怪选种：保留旧 5 种内部比例，新怪按份额分配；每次只消费 1 次 rng */
@@ -336,6 +389,7 @@ export function rollElite(
 export const MINI_BOSS_FIRST_TIME = BALANCE.spawn.miniBossFirstTime;
 export const MINI_BOSS_INTERVAL = BALANCE.spawn.miniBossInterval;
 export const MINI_BOSS_HP_MUL = BALANCE.spawn.miniBossHpMul;
+export const MINI_BOSS_DAMAGE_MUL = BALANCE.spawn.miniBossDamageMul;
 export const MINI_BOSS_RADIUS_MUL = BALANCE.spawn.miniBossRadiusMul;
 export const MINI_BOSS_SCALE = BALANCE.spawn.miniBossScale;
 export const MINI_BOSS_XP = BALANCE.spawn.miniBossXp;

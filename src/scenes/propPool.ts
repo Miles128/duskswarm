@@ -3,6 +3,7 @@
  * 平铺在场景显示列表并参与 depthOf 排序（不放进 Container），按玩家周围邻域刷新。
  */
 import type Phaser from "phaser";
+import { BALANCE } from "../core/balance";
 import { depthOf, ISO_K } from "../core/iso";
 import {
   blocksProjectile,
@@ -23,7 +24,7 @@ import {
   PROP_PILLAR_ORIGIN_Y,
 } from "./BootScene";
 
-const MAX_MAP_PROPS = 1200;
+const MAX_MAP_PROPS = BALANCE.scene.maxMapProps;
 const PROP_SCAN_RADIUS = 26;
 const REFRESH_CELL_STRIDE = 2;
 
@@ -249,7 +250,7 @@ export class MapPropPool {
           .setVisible(true)
           .setActive(true);
       } else {
-        const key = treeTextureKey(h, this.art);
+        const key = treeTextureKey(h, this.art, map.theme);
         const sizeClass = (h >>> 4) % 10;
         const grow =
           sizeClass < 2
@@ -264,7 +265,9 @@ export class MapPropPool {
           .setOrigin(0.5, NATURE_PROP_ORIGIN_Y)
           .setScale(scale)
           .setFlipX((h & 0x100) !== 0)
-          .setTint(treeTints[h % treeTints.length] ?? 0xffffff)
+          .setTint(
+            wilds ? (treeTints[h % treeTints.length] ?? 0xffffff) : 0xffffff,
+          )
           .setAlpha(1)
           .setPosition(sx, sy)
           .setDepth(depthOf(cx, cy))

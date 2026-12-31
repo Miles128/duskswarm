@@ -22,6 +22,7 @@ import {
 } from "./terrain";
 import { FLOW_UNVISITED, FlowField } from "./flowField";
 import { Rng } from "./rng";
+import { wallCellsEncloseRegion } from "./districtMapgen";
 
 const THEME_OF: Record<MapSelectionId, MapTheme> = {
   "wilds-infinite": "wilds",
@@ -466,10 +467,10 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
         expect(a.openSmallCount).toBeGreaterThan(5);
         expect(a.openTinyCount).toBeGreaterThan(5);
       }
-      // 宽路（≥4 格）与窄巷（≤2 格）同时存在，宽路显著多于窄巷
+      // 宽路（≥4 格）与窄巷（≤2 格）同时存在；复杂化后窄巷/支路更密，宽路仍显著多于窄巷
       expect(a.wideRoadCells).toBeGreaterThan(1000);
       expect(a.narrowRoadCells).toBeGreaterThan(200);
-      expect(a.wideRoadCells).toBeGreaterThan(a.narrowRoadCells * 2);
+      expect(a.wideRoadCells).toBeGreaterThan(a.narrowRoadCells * 1.5);
       // 水域 / 木桥 / 森林平衡：荒野每片水域配桥且林地占 4%–10%，地牢有带桥水域
       if (THEME_OF[sel] === "wilds") {
         expect(a.treeRatio).toBeGreaterThan(0.04);
@@ -553,11 +554,11 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
     },
   );
 
-  it("建筑元数据与地块一致：封闭建筑全占地可碰撞，开放建筑有 2 格门洞", () => {
+  it("建筑元数据与地块一致：屋顶小屋可进入且室内有宝箱位，开放建筑有 2 格门洞", () => {
     const map = buildMapForSelection("dungeon-infinite", 777);
     const D = MAP_DISTRICT_SIZE;
     const structures = listStructuresInRect(map, -D, -D, 2 * D - 1, 2 * D - 1);
-    let sealed = 0;
+    let houses = 0;
     let open = 0;
     for (const s of structures) {
       let tagged = 0;
@@ -568,18 +569,28 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
       }
       expect(tagged).toBeGreaterThan(0);
       if (s.roofed) {
-        sealed++;
-        expect(s.role).toBe("sealed");
-        expect(s.doors.length).toBe(0);
-        for (let yy = 0; yy < s.h; yy++) {
-          for (let xx = 0; xx < s.w; xx++) {
-            const tx = s.x + xx;
-            const ty = s.y + yy;
-            expect(structureAt(map, tx, ty)?.id).toBe(s.id);
-            expect(tileAt(map, tx, ty)).toBe("wall");
-            expect(blocksProjectile(tileAt(map, tx, ty))).toBe(true);
-          }
+        houses++;
+        expect(s.role).toBe("house");
+        expect(s.chestSpot).toBeDefined();
+        expect(s.doors.length).toBeGreaterThanOrEqual(2);
+        for (const d of s.doors) {
+          expect(tileAt(map, Math.floor(d.x), Math.floor(d.y))).toBe("floor");
+          expect(structureAt(map, Math.floor(d.x), Math.floor(d.y))?.id).toBe(
+            s.id,
+          );
         }
+        const cs = s.chestSpot!;
+        expect(cs.x).toBeGreaterThan(s.x);
+        expect(cs.y).toBeGreaterThan(s.y);
+        expect(cs.x).toBeLessThan(s.x + s.w);
+        expect(cs.y).toBeLessThan(s.y + s.h);
+        expect(tileAt(map, Math.floor(cs.x), Math.floor(cs.y))).toBe("floor");
+        expect(structureAt(map, Math.floor(cs.x), Math.floor(cs.y))?.id).toBe(
+          s.id,
+        );
+        // 小屋更紧凑：不再是旧版 8–10 格宽的大封闭盒子
+        expect(s.w).toBeLessThanOrEqual(7);
+        expect(s.h).toBeLessThanOrEqual(7);
       } else {
         open++;
         expect(s.doors.length).toBeGreaterThanOrEqual(2);
@@ -591,8 +602,50 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
         }
       }
     }
-    expect(sealed).toBeGreaterThan(10);
+    expect(houses).toBeGreaterThan(10);
     expect(open).toBeGreaterThan(10);
+    // 保留下来的墙体仍参与弹道阻挡
+    let wallProbes = 0;
+    for (let y = -D; y < 2 * D && wallProbes < 20; y += 3) {
+      for (let x = -D; x < 2 * D && wallProbes < 20; x += 3) {
+        if (tileAt(map, x, y) === "wall") {
+          expect(blocksProjectile("wall")).toBe(true);
+          wallProbes++;
+        }
+      }
+    }
+    expect(wallProbes).toBeGreaterThan(0);
+  });
+
+  it("开放残墙几何判定：环形/回字墙视为包围形状，直线、弧线、折角与人字墙不包围", () => {
+    const ring: { x: number; y: number }[] = [];
+    for (let i = -2; i <= 2; i++) {
+      ring.push(
+        { x: i, y: -2 },
+        { x: i, y: 2 },
+        { x: -2, y: i },
+        { x: 2, y: i },
+      );
+    }
+    expect(wallCellsEncloseRegion(ring)).toBe(true);
+    expect(
+      wallCellsEncloseRegion([
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 2, y: 0 },
+        { x: 3, y: 0 },
+        { x: 4, y: 0 },
+      ]),
+    ).toBe(false);
+    expect(
+      wallCellsEncloseRegion([
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+        { x: 2, y: 2 },
+        { x: 3, y: 1 },
+        { x: 4, y: 0 },
+      ]),
+    ).toBe(false);
   });
 
   it.each(["wilds", "dungeon", "forge", "frost"] as const)(
@@ -696,6 +749,36 @@ describe("流式无限地图生成器（片区蓝图版）", () => {
         }
       }
     }
+  });
+
+  it("荒野散树高概率成对相邻分布，提升两棵树与地形形成阻挡的可能", () => {
+    const map = buildMapForSelection("wilds-infinite", 777);
+    const D = MAP_DISTRICT_SIZE;
+    let trees = 0;
+    let paired = 0;
+    for (let y = -D; y < 2 * D; y++) {
+      for (let x = -D; x < 2 * D; x++) {
+        const k = tileAt(map, x, y);
+        if (k !== "tree") continue;
+        trees++;
+        if (
+          tileAt(map, x + 1, y) === "tree" ||
+          tileAt(map, x, y + 1) === "tree"
+        ) {
+          paired++;
+        }
+      }
+    }
+    expect(trees).toBeGreaterThan(3000);
+    expect(paired / trees).toBeGreaterThan(0.35);
+    const dungeon = buildMapForSelection("dungeon-infinite", 777);
+    let pillars = 0;
+    for (let y = -D; y < 2 * D; y++) {
+      for (let x = -D; x < 2 * D; x++) {
+        if (tileAt(dungeon, x, y) === "pillar") pillars++;
+      }
+    }
+    expect(pillars).toBeGreaterThan(1000);
   });
 
   it("listLandmarks 仅对无限地图返回地标，半径过滤与排序稳定", () => {

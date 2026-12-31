@@ -35,6 +35,13 @@ KEYS = [
     "enemy-gargoyle",
     "enemy-hurler",
     "enemy-butcher",
+    "enemy-archer",
+    "hero-shaman",
+    "hero-demon-hunter",
+    "hero-monk",
+    "boss-warden",
+    "boss-magma-lord",
+    "boss-frost-lich",
 ]
 
 ANCHOR_X, ANCHOR_Y = 64.0, 124.0

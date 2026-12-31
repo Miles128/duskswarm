@@ -215,6 +215,16 @@ export const SKILL_SIGNATURES: Readonly<Record<string, SkillSignatureSpec>> = {
     impact: "arrow-rain",
     callBody: "arrow",
   },
+  "piercing-shot": {
+    skillId: "piercing-shot",
+    owner: "hunter",
+    motif: "hunter-piercing-shot-line",
+    signatureTag: "projectile-pierce-piercing-shot-arrow",
+    accent: "#b8e986",
+    sigil: "crosshair",
+    impact: "wind",
+    bulletVisual: "gale-lance",
+  },
   "wind-piercer": {
     skillId: "wind-piercer",
     owner: "hunter",
@@ -423,11 +433,10 @@ export const SKILL_SIGNATURES: Readonly<Record<string, SkillSignatureSpec>> = {
     skillId: "hammer-toss",
     owner: "paladin",
     motif: "paladin-divine-hammer-storm",
-    signatureTag: "orbit-holy-hammer-storm",
+    signatureTag: "cone-holy-hammer-storm-sweep",
     accent: "#ffd75e",
     sigil: "holy-seal",
-    impact: "consecration",
-    orbitBody: "hammer",
+    impact: "sweep-cone",
   },
   "consecration-wave": {
     skillId: "consecration-wave",
@@ -437,6 +446,16 @@ export const SKILL_SIGNATURES: Readonly<Record<string, SkillSignatureSpec>> = {
     accent: "#ffca3a",
     sigil: "holy-seal",
     impact: "consecration",
+  },
+  "holy-beacon": {
+    skillId: "holy-beacon",
+    owner: "paladin",
+    motif: "paladin-holy-beacon-bombardment",
+    signatureTag: "call-barrage-holy-beacon-light-bombs",
+    accent: "#ffd75e",
+    sigil: "holy-seal",
+    impact: "light-pillar",
+    callBody: "light-pillar",
   },
   "holy-lance": {
     skillId: "holy-lance",
@@ -542,6 +561,146 @@ export const SKILL_SIGNATURES: Readonly<Record<string, SkillSignatureSpec>> = {
     sigil: "venom",
     impact: "curse",
   },
+  "thunder-chain": {
+    skillId: "thunder-chain",
+    owner: "shaman",
+    motif: "shaman-storm-arc-javelin",
+    signatureTag: "projectile-burst-chain-lightning-arc",
+    accent: "#4cc9f0",
+    sigil: "star",
+    impact: "thunder",
+    bulletVisual: "ice-lance",
+  },
+  earthquake: {
+    skillId: "earthquake",
+    owner: "shaman",
+    motif: "shaman-tectonic-earth-quake",
+    signatureTag: "nova-aoe-earthquake-fissure-knockback",
+    accent: "#d8a45b",
+    sigil: "fissure",
+    impact: "fissure",
+  },
+  "magma-totem": {
+    skillId: "magma-totem",
+    owner: "shaman",
+    motif: "shaman-magma-totem-ember",
+    signatureTag: "nova-ground-zone-magma-totem-lava",
+    accent: "#ff7b39",
+    sigil: "rune",
+    impact: "fire",
+  },
+  "arc-chain": {
+    skillId: "arc-chain",
+    owner: "shaman",
+    motif: "shaman-volt-arc-lattice",
+    signatureTag: "projectile-aoe-arc-chain-bounce",
+    accent: "#62e6ff",
+    sigil: "rune",
+    impact: "thunder",
+    bulletVisual: "ice-lance",
+  },
+  "thunder-beam": {
+    skillId: "thunder-beam",
+    owner: "shaman",
+    motif: "shaman-sky-thunder-lance",
+    signatureTag: "beam-linear-thunder-bolt-pierce",
+    accent: "#4cc9f0",
+    sigil: "star",
+    impact: "thunder",
+    beamStyle: "arcane",
+  },
+  "eye-beam": {
+    skillId: "eye-beam",
+    owner: "demon-hunter",
+    motif: "demon-hunter-fel-eye-ray",
+    signatureTag: "beam-burst-eye-beam-fel-ray",
+    accent: "#8be84a",
+    sigil: "dark-eye",
+    impact: "fire",
+    beamStyle: "arcane",
+  },
+  "glaive-toss": {
+    skillId: "glaive-toss",
+    owner: "demon-hunter",
+    motif: "demon-hunter-fel-crescent-glaive",
+    signatureTag: "projectile-bounce-crescent-warglaive",
+    accent: "#8be84a",
+    sigil: "slash",
+    impact: "crescent",
+    bulletVisual: "crescent",
+  },
+  "immolation-aura": {
+    skillId: "immolation-aura",
+    owner: "demon-hunter",
+    motif: "demon-hunter-immolation-ring",
+    signatureTag: "nova-burst-immolation-fel-ring",
+    accent: "#a4f249",
+    sigil: "rune",
+    impact: "fire",
+  },
+  "fel-rush": {
+    skillId: "fel-rush",
+    owner: "demon-hunter",
+    motif: "demon-hunter-fel-rush-trail",
+    signatureTag: "dash-burst-fel-rush-slam",
+    accent: "#7bd948",
+    sigil: "slash",
+    impact: "charge",
+  },
+  "warglaive-sweep": {
+    skillId: "warglaive-sweep",
+    owner: "demon-hunter",
+    motif: "demon-hunter-twin-blade-arc",
+    signatureTag: "cone-cleave-warglaive-sweep-arc",
+    accent: "#b0ff6b",
+    sigil: "slash",
+    impact: "sweep-cone",
+  },
+  "crushing-blow": {
+    skillId: "crushing-blow",
+    owner: "monk",
+    motif: "monk-vermilion-crushing-fist",
+    signatureTag: "strike-burst-crushing-blow-chi-fist",
+    accent: "#ff6b4a",
+    sigil: "rune",
+    impact: "cleave",
+  },
+  "whirl-kick": {
+    skillId: "whirl-kick",
+    owner: "monk",
+    motif: "monk-cyclone-spinning-kick",
+    signatureTag: "nova-channel-whirl-kick-cyclone",
+    accent: "#f27d42",
+    sigil: "slash",
+    impact: "sweep-cone",
+  },
+  "palm-wave": {
+    skillId: "palm-wave",
+    owner: "monk",
+    motif: "monk-golden-palm-tide",
+    signatureTag: "cone-pull-palm-wave-vortex",
+    accent: "#ffcf70",
+    sigil: "halo",
+    impact: "sweep-cone",
+  },
+  "flying-kick": {
+    skillId: "flying-kick",
+    owner: "monk",
+    motif: "monk-gale-flying-kick",
+    signatureTag: "dash-aoe-flying-kick-impact",
+    accent: "#e2543e",
+    sigil: "slash",
+    impact: "charge",
+  },
+  "chi-burst": {
+    skillId: "chi-burst",
+    owner: "monk",
+    motif: "monk-diamond-chi-detonation",
+    signatureTag: "nova-aoe-chi-burst-knockback",
+    accent: "#ffd166",
+    sigil: "halo",
+    impact: "fissure",
+  },
 };
 
 export function skillSignatureFor(skillId: string): SkillSignatureSpec {
@@ -576,4 +735,135 @@ export function orbitBodyTextureKey(body: SkillOrbitBody): string {
   if (body === "knife") return "fx-sig-body-knife";
   if (body === "hammer") return "fx-sig-body-hammer";
   return "fx-sig-body-holy-cross";
+}
+
+/* ------------------------------------------------------------------ */
+/* 普攻/近战攻击的职业技能化刀光映射（纯逻辑，供场景与测试共用）             */
+/* ------------------------------------------------------------------ */
+
+export interface BasicAttackVisual {
+  /** v2 刀光贴图 key（由 skillSignatureTextures 烘焙的白色剪影，场景按职业色染色） */
+  slashKey: string;
+  /** 职业专属普攻地面纹章贴图 key（与法印家族联动，区分九职业普攻签名） */
+  sealKey: string;
+  /** 刀光存续时长（秒） */
+  duration: number;
+  /** 刀光扫掠角度（度） */
+  spinDeg: number;
+  /** 是否追加第二道反向刀光 */
+  second: boolean;
+  secondColor: number;
+  /** 第二刀相对主方向的偏移角（度） */
+  secondOffsetDeg: number;
+  /** 刀光跨度缩放（乘在攻击距离上） */
+  spanMul: number;
+}
+
+const BASIC_ATTACK_VISUALS: Readonly<Record<string, BasicAttackVisual>> = {
+  warrior: {
+    slashKey: "fx-slash-heavy",
+    sealKey: "fx-class-seal-warrior",
+    duration: 0.21,
+    spinDeg: 64,
+    second: false,
+    secondColor: 0xffd8a8,
+    secondOffsetDeg: 0,
+    spanMul: 1.02,
+  },
+  paladin: {
+    slashKey: "fx-slash-heavy",
+    sealKey: "fx-class-seal-paladin",
+    duration: 0.19,
+    spinDeg: 58,
+    second: true,
+    secondColor: 0xffe9a8,
+    secondOffsetDeg: 90,
+    spanMul: 0.96,
+  },
+  rogue: {
+    slashKey: "fx-slash-dual",
+    sealKey: "fx-class-seal-rogue",
+    duration: 0.14,
+    spinDeg: 68,
+    second: false,
+    secondColor: 0xe9d5ff,
+    secondOffsetDeg: 0,
+    spanMul: 0.9,
+  },
+  hunter: {
+    slashKey: "fx-slash-feather",
+    sealKey: "fx-class-seal-hunter",
+    duration: 0.16,
+    spinDeg: 46,
+    second: true,
+    secondColor: 0x7ef0c8,
+    secondOffsetDeg: -18,
+    spanMul: 0.92,
+  },
+  "demon-hunter": {
+    slashKey: "fx-slash-crescent",
+    sealKey: "fx-class-seal-demon-hunter",
+    duration: 0.18,
+    spinDeg: 62,
+    second: true,
+    secondColor: 0xa4f249,
+    secondOffsetDeg: 18,
+    spanMul: 0.98,
+  },
+  monk: {
+    slashKey: "fx-slash-fist",
+    sealKey: "fx-class-seal-monk",
+    duration: 0.15,
+    spinDeg: 22,
+    second: false,
+    secondColor: 0xffd166,
+    secondOffsetDeg: 0,
+    spanMul: 0.86,
+  },
+  shaman: {
+    slashKey: "fx-slash-bolt",
+    sealKey: "fx-class-seal-shaman",
+    duration: 0.16,
+    spinDeg: 34,
+    second: true,
+    secondColor: 0x9fe4ff,
+    secondOffsetDeg: 26,
+    spanMul: 0.94,
+  },
+  mage: {
+    slashKey: "fx-slash-arcane",
+    sealKey: "fx-class-seal-mage",
+    duration: 0.17,
+    spinDeg: 52,
+    second: false,
+    secondColor: 0x8b5cf6,
+    secondOffsetDeg: 0,
+    spanMul: 0.95,
+  },
+  priest: {
+    slashKey: "fx-slash-halo",
+    sealKey: "fx-class-seal-priest",
+    duration: 0.18,
+    spinDeg: 42,
+    second: true,
+    secondColor: 0xffe9a8,
+    secondOffsetDeg: 90,
+    spanMul: 0.95,
+  },
+};
+
+/** 各职业普攻刀光参数；未知职业回落到通用弧形刀光 */
+export function basicAttackVisualFor(classId: string): BasicAttackVisual {
+  return (
+    BASIC_ATTACK_VISUALS[classId] ?? {
+      slashKey: "fx-vfx-slash",
+      sealKey: "fx-class-seal-warrior",
+      duration: 0.17,
+      spinDeg: 52,
+      second: false,
+      secondColor: 0xffd8a8,
+      secondOffsetDeg: 0,
+      spanMul: 0.85,
+    }
+  );
 }

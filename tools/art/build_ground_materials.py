@@ -118,27 +118,62 @@ def stone_brick_material(
     stagger: float = 0.5,
     seam_w: float = 0.032,
     seed: int = 1,
+    wear: float = 1.0,
 ) -> np.ndarray:
-    """世界坐标错缝矩形石板 → 2:1 等距石砖。周期满足 8 格整倍数偏移。"""
+    """世界坐标错缝矩形石板 → 2:1 等距石砖。
+
+    在错缝骨架上叠加：逐砖色差/崩角/裂纹、砖缝内阴影、统一的左上受光切边高光、
+    以及低频潮湿磨损斑（与运行时宏遮罩叠加形成双尺度质感）。
+    """
     row_f = wy / brick_h
     row = np.floor(row_f)
     offset = ((row % 2.0) * stagger) % brick_w
     col_f = (wx + offset) / brick_w
     col = np.floor(col_f)
-    # 到砖缝的距离（单位：格）
-    du = np.minimum(col_f - np.floor(col_f), 1.0 - (col_f - np.floor(col_f))) * brick_w
-    dv = np.minimum(row_f - row, 1.0 - (row_f - row)) * brick_h
+    col_frac = col_f - col
+    row_frac = row_f - row
+    du = np.minimum(col_frac, 1.0 - col_frac) * brick_w
+    dv = np.minimum(row_frac, 1.0 - row_frac) * brick_h
     dist_edge = np.minimum(du, dv)
     seam = np.clip(1.0 - (dist_edge - seam_w * 0.45) / (seam_w * 0.85), 0.0, 1.0)
-    # 每块砖确定性明度微差
+    # 每块砖确定性明度微差 + 间或偏暖/偏冷的色差砖
     hsh = np.sin(col * 127.1 + row * 311.7 + seed * 17.3) * 43758.5453
-    brick_var = (hsh - np.floor(hsh) - 0.5) * 10.0
-    # 砖面内侧微高光（让石砖有切边厚度但不闪）
-    bevel = np.clip((dist_edge - seam_w) / 0.06, 0.0, 1.0) * 3.5 - 3.5
-    g = (grain - 0.5) * 22.0
-    body = np.array(base_rgb, dtype=np.float64)[None, None, :] + (brick_var + bevel + g)[..., None]
+    h01 = hsh - np.floor(hsh)
+    brick_var = (h01 - 0.5) * 14.0
+    hsh2 = np.sin(col * 269.5 + row * 183.3 + seed * 7.7) * 24634.6345
+    hue_t = (hsh2 - np.floor(hsh2) - 0.5) * 0.05
+    # 左上受光切边：低 wx（col_frac 小）或低 wy（row_frac 小）一侧亮，背光侧暗
+    edge_d = dist_edge
+    band = np.exp(-((edge_d - seam_w * 1.35) / 0.032) ** 2)
+    lit_side = np.where(col_frac < 0.5, 1.0, 0.0) + np.where(row_frac < 0.5, 1.0, 0.0)
+    lit_side = np.clip(lit_side - 0.65, -0.65, 1.0)
+    bevel = band * lit_side * 15.0
+    # 砖缝内阴影：紧贴砖缝的一圈偏暗，增强砖块厚度
+    inner_shadow = np.clip(1.0 - (edge_d - seam_w) / 0.075, 0.0, 1.0) * (1.0 - seam) * -9.0
+    # 逐砖崩角/短裂纹：每块砖用自身哈希决定是否出现
+    crack_sel = (
+        (np.sin(col * 41.3 + row * 97.1 + seed * 3.1) * 15731.743) % 1.0
+    )
+    crack_line = np.abs(
+        (col_frac - 0.5) * 1.2 + (row_frac - 0.5) * 0.5
+        + (wrap_noise(wx, wy, 5.0, seed * 13 + 5) - 0.5) * 0.35
+    )
+    crack = np.clip(1.0 - crack_line / 0.035, 0.0, 1.0) * (crack_sel > 0.82)
+    # 低频磨损/潮湿斑（比宏遮罩更细一层，打破砖面均匀感）
+    wear_n = wrap_noise(wx, wy, 1.25, seed * 31 + 11) * 0.6 + wrap_noise(
+        wx, wy, 3.0, seed * 17 + 23
+    ) * 0.4
+    wear_mul = 1.0 + (wear_n - 0.5) * 0.16 * wear
+    g = (grain - 0.5) * 24.0
+    body = np.array(base_rgb, dtype=np.float64)[None, None, :] * wear_mul[..., None]
+    body = body * (1.0 + hue_t[..., None] * np.array([1.0, 0.55, -0.7])[None, None, :])
+    body = body + (brick_var + bevel + inner_shadow + g)[..., None]
     seam_c = np.array(seam_rgb, dtype=np.float64)[None, None, :]
-    return np.clip(body * (1 - seam[..., None]) + seam_c * seam[..., None], 0, 255)
+    merged = body * (1 - seam[..., None]) + seam_c * seam[..., None]
+    merged = merged * (1.0 - crack[..., None] * 0.55) + np.array([48.0, 44.0, 52.0]) * (
+        crack[..., None] * 0.55
+    )
+    return np.clip(merged, 0, 255)
 
 
 def build_materials() -> dict[str, Image.Image]:
@@ -171,14 +206,34 @@ def build_materials() -> dict[str, Image.Image]:
     )
     mats["mat-floor-frost"] = Image.fromarray(np.uint8(floor_fr))
 
-    # 荒野普通草甸：草叶笔触调柔和暖橄榄绿，无规则波纹
-    meadow_g = grade_towards(grass_tex, (126, 126, 76), 0.85, sat=0.3)
-    meadow_mod = (wrap_noise(wx, wy, 0.5, 71) - 0.5) * 12.0
-    meadow = np.clip(meadow_g + meadow_mod[..., None], 0, 255)
+    # 荒野普通草甸：草叶笔触调柔和暖橄榄绿；叠加大中小三层明暗/暖冷斑块，打散均匀噪点
+    meadow_g = grade_towards(grass_tex, (124, 124, 74), 0.9, sat=0.3)
+    meadow_mod = (
+        (wrap_noise(wx, wy, 0.5, 71) - 0.5) * 15.0
+        + (wrap_noise(wx, wy, 1.5, 73) - 0.5) * 9.0
+        + (wrap_noise(wx, wy, 4.0, 79) - 0.5) * 6.0
+    )
+    meadow_tint = (wrap_noise(wx, wy, 0.75, 89) - 0.5) * 12.0
+    meadow = np.clip(
+        meadow_g
+        + meadow_mod[..., None]
+        + meadow_tint[..., None] * np.array([0.9, 0.35, -0.5])[None, None, :],
+        0,
+        255,
+    )
     mats["mat-meadow-wilds"] = Image.fromarray(np.uint8(meadow))
 
-    # 荒野高草丛：浓郁草绿笔触，草丛团块清晰但去荧光
-    gr = grade_towards(grass_tex, (62, 106, 46), 1.15, sat=0.32)
+    # 荒野高草丛：浓郁草绿笔触，草丛团块清晰但去荧光；加细碎亮草尖与深色丛心
+    gr = grade_towards(grass_tex, (58, 102, 44), 1.25, sat=0.32)
+    blade_hi = wrap_noise(wx, wy, 9.0, 103)
+    blade_lo = wrap_noise(wx, wy, 3.5, 107)
+    gr = np.clip(
+        gr
+        + ((blade_hi - 0.62) * 55.0).clip(0, 26)[..., None] * np.array([0.55, 0.95, 0.3])[None, None, :]
+        - ((blade_lo - 0.55) * 40.0).clip(0, 18)[..., None] * np.array([0.8, 0.5, 0.4])[None, None, :],
+        0,
+        255,
+    )
     mats["mat-grass-wilds"] = Image.fromarray(np.uint8(gr))
 
     # 荒野土路：温润赭土棕 + 极低对比泥土肌理，不龟裂
@@ -210,7 +265,9 @@ def build_materials() -> dict[str, Image.Image]:
     an2 = wrap_noise(wx, wy, 2.0, 149)
     an3 = wrap_noise(wx, wy, 7.0, 151)
     abyss = mix((44, 49, 62), (68, 74, 90), an1 * 0.5 + an2 * 0.35 + an3 * 0.15)
-    mats["mat-abyss"] = Image.fromarray(np.uint8(abyss))
+    strata = np.sin(wx * 2.4 + wy * 1.2 + wrap_noise(wx, wy, 0.75, 157) * 4.0) * 0.5 + 0.5
+    abyss = abyss * (0.92 + strata[..., None] * 0.14)
+    mats["mat-abyss"] = Image.fromarray(np.uint8(np.clip(abyss, 0, 255)))
 
     # 熔岩：域扭曲 Voronoi 细弯裂纹网 + 局部熔岩亮池（金芯/橙流/红热边/暗红棕壳四层过渡）
     tx_w = wx + (wrap_noise(wx, wy, 0.75, 501) - 0.5) * 2.2 + (wrap_noise(wx, wy, 1.8, 503) - 0.5) * 0.8
@@ -245,6 +302,11 @@ def build_materials() -> dict[str, Image.Image]:
     lava = shell * (1 - core_t[..., None]) + np.array([255.0, 194.0, 70.0]) * core_t[..., None]
     hot_t = np.clip(1.0 - edge / 0.015, 0, 1)
     lava = lava * (1 - hot_t[..., None] * 0.85) + np.array([255.0, 234.0, 166.0]) * (hot_t[..., None] * 0.85)
+    # 冷却壳板块压暗 + 零星未熄火星，让岩浆面有“壳-缝-芯”三层纵深
+    plate = wrap_noise(wx, wy, 2.6, 557)
+    lava = lava * (1.0 - np.clip(plate - 0.55, 0.0, 1.0)[..., None] * 0.55)
+    ember_mask = (wrap_noise(wx, wy, 11.0, 563) > 0.86) & (core_t < 0.15)
+    lava = np.where(ember_mask[..., None], np.array([255.0, 150.0, 52.0]), lava)
     mats["mat-lava"] = Image.fromarray(np.uint8(np.clip(lava, 0, 255)))
 
     # 冰面：清透冰川蓝 + 长条冰晶棱线 + 白霜薄雾
@@ -269,6 +331,11 @@ def build_materials() -> dict[str, Image.Image]:
     edge_lo = np.clip(1.0 - iedge / 0.12, 0, 1) * (1 - edge_hi)
     ice = base_ice * (1 - edge_lo[..., None] * 0.55) + np.array([196.0, 232.0, 248.0]) * (edge_lo[..., None] * 0.55)
     ice = ice * (1 - edge_hi[..., None]) + np.array([236.0, 250.0, 255.0]) * edge_hi[..., None]
+    # 深层冰脉（低频暗蓝网）与霜粒亮点，避免冰面只剩白线显得发空
+    deep_n = wrap_noise(wx, wy, 1.6, 811) * 0.65 + wrap_noise(wx, wy, 4.0, 823) * 0.35
+    ice = ice * (0.9 + deep_n[..., None] * 0.18)
+    frost = wrap_noise(wx, wy, 12.0, 829)
+    ice = np.where((frost > 0.78)[..., None], ice * 0.72 + np.array([236.0, 248.0, 255.0]) * 0.28, ice)
     ice_im = Image.fromarray(np.uint8(np.clip(ice, 0, 255))).convert("RGBA")
     iov = Image.new("RGBA", (MAT_W, MAT_H), (0, 0, 0, 0))
     idr = ImageDraw.Draw(iov)
@@ -281,21 +348,31 @@ def build_materials() -> dict[str, Image.Image]:
     ice_im = Image.alpha_composite(ice_im, iov).convert("RGB")
     mats["mat-ice"] = ice_im
 
-    # 深水：深青蓝沉静水色 + 周期椭圆涟漪短线
-    wn = wrap_noise(wx, wy, 1.0, 91) * 0.7 + wrap_noise(wx, wy, 2.5, 97) * 0.3
-    water = mix((26, 76, 106), (44, 108, 140), wn)
+    # 深水：深青蓝沉静水色（低频深度渐变）+ 焦散亮纹 + 周期椭圆涟漪短线
+    wn = wrap_noise(wx, wy, 1.0, 91) * 0.6 + wrap_noise(wx, wy, 2.5, 97) * 0.4
+    depth = wrap_noise(wx, wy, 0.75, 109)
+    water = mix((20, 64, 94), (42, 108, 142), np.clip(wn * 0.65 + depth * 0.55, 0, 1))
+    caustic_a = np.sin(wx * 5.2 + wrap_noise(wx, wy, 1.5, 113) * 5.5)
+    caustic_b = np.sin(wy * 6.4 + wrap_noise(wx, wy, 1.25, 127) * 5.0)
+    caustic = np.clip(1.0 - np.abs(caustic_a + caustic_b) * 1.2, 0, 1) ** 3
+    water = np.clip(
+        water + caustic[..., None] * 22.0 * np.array([0.55, 0.9, 1.0])[None, None, :],
+        0,
+        255,
+    )
     water_im = Image.fromarray(np.uint8(water)).convert("RGBA")
     overlay = Image.new("RGBA", (MAT_W, MAT_H), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
-    wave_spots = [(70, 60), (230, 40), (410, 70), (560, 45), (140, 170), (330, 190), (510, 175), (60, 265), (260, 280), (450, 268), (600, 285)]
+    wave_spots = [(70, 60), (230, 40), (410, 70), (560, 45), (140, 170), (330, 190), (510, 175), (60, 265), (260, 280), (450, 268), (600, 285), (350, 110), (500, 250), (150, 85)]
     for cx, cy in wave_spots:
         for ox in (-MAT_W, 0, MAT_W):
             for oy in (-MAT_H, 0, MAT_H):
                 x = cx + ox
                 y = cy + oy
                 if -60 <= x <= MAT_W + 60 and -40 <= y <= MAT_H + 40:
-                    od.arc([x - 26, y - 10, x + 26, y + 10], start=200, end=335, fill=(148, 214, 234, 120), width=2)
-                    od.arc([x - 14, y - 5, x + 14, y + 5], start=20, end=150, fill=(130, 200, 224, 90), width=2)
+                    od.arc([x - 26, y - 10, x + 26, y + 10], start=200, end=335, fill=(148, 214, 234, 140), width=2)
+                    od.arc([x - 14, y - 5, x + 14, y + 5], start=20, end=150, fill=(130, 200, 224, 100), width=2)
+                    od.arc([x - 36, y - 14, x + 36, y + 14], start=210, end=300, fill=(110, 186, 214, 70), width=1)
     water_im = Image.alpha_composite(water_im, overlay.filter(ImageFilter.GaussianBlur(0.5))).convert("RGB")
     mats["mat-water"] = water_im
 
@@ -469,6 +546,344 @@ def build_bridge_plank() -> Image.Image:
     return Image.fromarray(rgba)
 
 
+def build_macro_overlay() -> Image.Image:
+    """1280×640 世界低频宏变化贴图（soft-light 中性灰叠加）：打破 640×320 底材的短周期重复。
+
+    周期 = 2×2 分块（世界 8×8 格），RGB 以 128 为中性：亮/暗云斑 + 轻微暖冷色偏 + 污渍暗斑。
+    """
+    w, h = 1280, 640
+    rng = np.random.default_rng(20261231)
+
+    def periodic_noise(gx: int, gy: int) -> np.ndarray:
+        grid = rng.random((gy + 1, gx + 1))
+        grid[-1, :] = grid[0, :]
+        grid[:, -1] = grid[:, 0]
+        xs = np.linspace(0, gx, w, endpoint=False)
+        ys = np.linspace(0, gy, h, endpoint=False)
+        x0 = np.floor(xs).astype(np.int64)
+        y0 = np.floor(ys).astype(np.int64)
+        tx = xs - x0
+        ty = ys - y0
+        tx = tx * tx * (3 - 2 * tx)
+        ty = ty * ty * (3 - 2 * ty)
+        x1 = (x0 + 1) % gx
+        y1 = (y0 + 1) % gy
+        a = grid[np.ix_(y0, x0)]
+        b = grid[np.ix_(y0, x1)]
+        c = grid[np.ix_(y1, x0)]
+        d = grid[np.ix_(y1, x1)]
+        return (a * (1 - tx[None, :]) + b * tx[None, :]) * (1 - ty[:, None]) + (
+            c * (1 - tx[None, :]) + d * tx[None, :]
+        ) * ty[:, None]
+
+    cloud = periodic_noise(6, 3) * 0.55 + periodic_noise(13, 7) * 0.3 + periodic_noise(29, 15) * 0.15
+    stain = periodic_noise(9, 5)
+    warm = periodic_noise(5, 3)
+    lum = 128.0 + (cloud - 0.5) * 52.0 - np.clip(stain - 0.62, 0.0, 1.0) * 46.0
+    rgb = np.stack(
+        [
+            lum + (warm - 0.5) * 14.0,
+            lum + (warm - 0.5) * 2.0,
+            lum - (warm - 0.5) * 12.0,
+        ],
+        axis=-1,
+    )
+    return Image.fromarray(np.uint8(np.clip(rgb, 0, 255)))
+
+
+def build_terrain_fx_textures() -> dict[str, Image.Image]:
+    """P1 动态地形叠加层的共享小贴图（白/灰形状 + alpha，运行时按主题 tint）。"""
+    out: dict[str, Image.Image] = {}
+    # 径向柔光（岩浆脉动/符文呼吸/水光）
+    n = 128
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float64)
+    cx = cy = (n - 1) / 2.0
+    r = np.sqrt((xs - cx) ** 2 + (ys - cy) ** 2) / (n * 0.5)
+    glow_a = np.clip(1.0 - r, 0.0, 1.0) ** 2.1
+    glow = np.zeros((n, n, 4), dtype=np.uint8)
+    glow[..., :3] = 255
+    glow[..., 3] = np.uint8(glow_a * 255)
+    out["fx-ground-glow"] = Image.fromarray(glow)
+
+    # 水面涟漪：2:1 椭圆双弧 + 柔边
+    W, H = 128, 64
+    rw, rh = W * 2, H * 2
+    im = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    ccx, ccy = rw / 2, rh / 2
+    for scale, alpha, width in [(0.86, 150, 4), (0.56, 105, 3), (0.3, 60, 2)]:
+        rx, ry = rw * 0.4 * scale, rh * 0.36 * scale
+        d.arc([ccx - rx, ccy - ry, ccx + rx, ccy + ry], start=188, end=352, fill=(255, 255, 255, alpha), width=width)
+        d.arc([ccx - rx, ccy - ry, ccx + rx, ccy + ry], start=8, end=172, fill=(255, 255, 255, alpha // 2), width=max(2, width - 2))
+    out["fx-ground-ripple"] = im.resize((W, H), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(0.6))
+
+    # 毒沼气泡：2:1 泡环 + 内部高光点
+    bw, bh = 64, 32
+    rw, rh = bw * 2, bh * 2
+    bub = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bub)
+    bd.ellipse([rw * 0.14, rh * 0.14, rw * 0.86, rh * 0.86], outline=(255, 255, 255, 190), width=5)
+    bd.ellipse([rw * 0.24, rh * 0.24, rw * 0.76, rh * 0.76], outline=(255, 255, 255, 70), width=3)
+    bd.ellipse([rw * 0.32, rh * 0.28, rw * 0.46, rh * 0.4], fill=(255, 255, 255, 160))
+    out["fx-ground-bubble"] = bub.resize((bw, bh), Image.Resampling.LANCZOS)
+
+    # 冰面闪光：四角星
+    sw = 96
+    ss = 2
+    rw = sw * ss
+    sp = Image.new("RGBA", (rw, rw), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sp)
+    c = rw / 2
+    for mul, alpha in [(1.0, 150), (0.55, 210), (0.24, 255)]:
+        arm = rw * 0.44 * mul
+        waist = max(2, rw * 0.055 * mul)
+        pts = [(c, c - arm), (c + waist, c - waist), (c + arm, c), (c + waist, c + waist),
+               (c, c + arm), (c - waist, c + waist), (c - arm, c), (c - waist, c - waist)]
+        sd.polygon(pts, fill=(255, 255, 255, alpha))
+    out["fx-ground-sparkle"] = sp.resize((sw, sw), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(0.5))
+    return out
+
+
+def build_procedural_decals() -> None:
+    """纯代码程序化原创主题地面贴花（96×96，锚点 y=88 → originY≈0.9167，无第三方素材）。"""
+    S = 96
+    SS = 2
+    W = S * SS
+    anchor_y = 88 * SS
+
+    def new_canvas() -> tuple[Image.Image, ImageDraw.ImageDraw]:
+        im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+        return im, ImageDraw.Draw(im)
+
+    def soft_shadow(im: Image.Image, cx: float, cy: float, rx: float, ry: float, alpha: int = 80) -> None:
+        sh = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        sd.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(10, 12, 16, alpha))
+        sh = sh.filter(ImageFilter.GaussianBlur(W * 0.035))
+        im.alpha_composite(sh)
+
+    decals: dict[str, Image.Image] = {}
+
+    def save(key: str, im: Image.Image) -> None:
+        decals[key] = im.resize((S, S), Image.Resampling.LANCZOS)
+
+    # 1) 骨堆 A：长骨 + 短骨
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.82, W * 0.3, W * 0.08)
+    d = ImageDraw.Draw(im)
+    for x0, y0, x1, y1, wdt in [(W * 0.24, W * 0.76, W * 0.66, W * 0.66, W * 0.055),
+                                (W * 0.44, W * 0.84, W * 0.76, W * 0.78, W * 0.045)]:
+        d.line([x0, y0, x1, y1], fill=(228, 219, 196, 245), width=int(wdt))
+        for px, py in [(x0, y0), (x1, y1)]:
+            r = wdt * 0.85
+            for ox, oy in [(-r * 0.5, -r * 0.4), (r * 0.5, -r * 0.4), (-r * 0.4, r * 0.5), (r * 0.4, r * 0.5)]:
+                d.ellipse([px + ox - r * 0.56, py + oy - r * 0.56, px + ox + r * 0.56, py + oy + r * 0.56], fill=(228, 219, 196, 245))
+    d.line([W * 0.24, W * 0.77, W * 0.66, W * 0.67], fill=(150, 140, 120, 150), width=int(W * 0.014))
+    save("gd-bone-a", im)
+
+    # 2) 骨堆 B：碎骨与半埋头骨
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.82, W * 0.3, W * 0.09)
+    d = ImageDraw.Draw(im)
+    d.ellipse([W * 0.36, W * 0.56, W * 0.62, W * 0.82], fill=(222, 212, 188, 245))
+    d.ellipse([W * 0.42, W * 0.64, W * 0.48, W * 0.71], fill=(38, 34, 32, 235))
+    d.ellipse([W * 0.52, W * 0.65, W * 0.58, W * 0.72], fill=(38, 34, 32, 235))
+    d.rectangle([W * 0.46, W * 0.78, W * 0.56, W * 0.84], fill=(210, 200, 176, 240))
+    d.line([W * 0.68, W * 0.82, W * 0.82, W * 0.74], fill=(224, 214, 190, 230), width=int(W * 0.04))
+    save("gd-bone-b", im)
+
+    # 3) 苔藓斑块
+    im, d = new_canvas()
+    rng = np.random.default_rng(301)
+    for _ in range(16):
+        cx = W * rng.uniform(0.3, 0.7)
+        cy = W * rng.uniform(0.62, 0.84)
+        rx = W * rng.uniform(0.05, 0.12)
+        ry = rx * rng.uniform(0.45, 0.65)
+        col = (74, 112, 58, int(rng.uniform(110, 170)))
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=col)
+    for _ in range(22):
+        cx = W * rng.uniform(0.26, 0.74)
+        cy = W * rng.uniform(0.58, 0.86)
+        r = W * rng.uniform(0.012, 0.028)
+        d.ellipse([cx - r, cy - r * 0.6, cx + r, cy + r * 0.6], fill=(122, 160, 76, 180))
+    save("gd-moss-patch", im.filter(ImageFilter.GaussianBlur(0.6)))
+
+    # 4) 地面裂纹
+    im, d = new_canvas()
+    rng = np.random.default_rng(311)
+    def branch(x: float, y: float, ang: float, length: float, depth: int) -> None:
+        if depth <= 0 or length < W * 0.03:
+            return
+        x2 = x + math.cos(ang) * length
+        y2 = y + math.sin(ang) * length * 0.55
+        d.line([x, y, x2, y2], fill=(26, 24, 30, 190), width=max(2, int(W * 0.014 * (0.5 + depth * 0.25))))
+        if depth > 1 and rng.random() < 0.85:
+            branch(x2, y2, ang + rng.uniform(-0.7, 0.7), length * rng.uniform(0.5, 0.75), depth - 1)
+        if rng.random() < 0.5:
+            branch(x + (x2 - x) * 0.55, y + (y2 - y) * 0.55, ang + rng.choice([-1, 1]) * rng.uniform(0.5, 1.0), length * 0.45, depth - 1)
+    branch(W * 0.5, W * 0.78, -1.2, W * 0.22, 4)
+    branch(W * 0.5, W * 0.78, -1.9, W * 0.18, 3)
+    save("gd-crack-a", im)
+
+    # 5) 小水洼
+    im, d = new_canvas()
+    d.ellipse([W * 0.20, W * 0.60, W * 0.80, W * 0.86], fill=(32, 58, 76, 175))
+    d.ellipse([W * 0.27, W * 0.63, W * 0.73, W * 0.82], fill=(46, 82, 104, 150))
+    d.arc([W * 0.30, W * 0.66, W * 0.52, W * 0.78], start=200, end=310, fill=(168, 220, 238, 150), width=int(W * 0.014))
+    d.arc([W * 0.52, W * 0.70, W * 0.68, W * 0.80], start=20, end=130, fill=(140, 196, 220, 110), width=int(W * 0.012))
+    save("gd-puddle-a", im.filter(ImageFilter.GaussianBlur(0.8)))
+
+    # 6) 积雪堆
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.52, W * 0.82, W * 0.3, W * 0.08, 70)
+    d = ImageDraw.Draw(im)
+    d.ellipse([W * 0.2, W * 0.64, W * 0.8, W * 0.86], fill=(226, 238, 248, 235))
+    d.ellipse([W * 0.3, W * 0.6, W * 0.68, W * 0.78], fill=(240, 248, 255, 240))
+    d.ellipse([W * 0.38, W * 0.62, W * 0.58, W * 0.72], fill=(255, 255, 255, 225))
+    d.arc([W * 0.24, W * 0.68, W * 0.76, W * 0.88], start=10, end=170, fill=(150, 178, 206, 160), width=int(W * 0.018))
+    save("gd-snow-pile", im)
+
+    # 7) 冰棱碎晶
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.84, W * 0.26, W * 0.06, 70)
+    d = ImageDraw.Draw(im)
+    for bx, bw, bh in [(0.36, 0.12, 0.3), (0.5, 0.16, 0.44), (0.64, 0.1, 0.26)]:
+        x = W * bx
+        y = W * 0.84
+        d.polygon([(x - W * bw * 0.5, y), (x, y - W * bh), (x + W * bw * 0.5, y)], fill=(176, 226, 248, 235))
+        d.line([x, y - W * bh, x, y], fill=(236, 250, 255, 220), width=int(W * 0.02))
+        d.line([x - W * bw * 0.5, y, x, y - W * bh], fill=(240, 252, 255, 170), width=int(W * 0.014))
+    save("gd-ice-shard", im)
+
+    # 8) 矿渣堆（暗块 + 余烬）
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.83, W * 0.28, W * 0.08, 90)
+    d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(331)
+    for _ in range(10):
+        cx = W * rng.uniform(0.28, 0.72)
+        cy = W * rng.uniform(0.66, 0.84)
+        rx = W * rng.uniform(0.05, 0.11)
+        ry = rx * rng.uniform(0.5, 0.75)
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(58, 48, 44, 235))
+    for _ in range(5):
+        cx = W * rng.uniform(0.3, 0.7)
+        cy = W * rng.uniform(0.68, 0.84)
+        r = W * rng.uniform(0.012, 0.024)
+        d.ellipse([cx - r, cy - r * 0.7, cx + r, cy + r * 0.7], fill=(255, 152, 56, 230))
+    save("gd-slag-pile", im)
+
+    # 9) 煤堆
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.83, W * 0.26, W * 0.08, 80)
+    d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(337)
+    for _ in range(9):
+        cx = W * rng.uniform(0.3, 0.7)
+        cy = W * rng.uniform(0.68, 0.84)
+        r = W * rng.uniform(0.045, 0.085)
+        d.ellipse([cx - r, cy - r * 0.62, cx + r, cy + r * 0.62], fill=(34, 32, 36, 238))
+        d.arc([cx - r * 0.8, cy - r * 0.5, cx + r * 0.4, cy + r * 0.2], start=190, end=290, fill=(108, 104, 112, 170), width=int(W * 0.012))
+    save("gd-coal-a", im)
+
+    # 10) 焦痕
+    im, d = new_canvas()
+    sh = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    rng = np.random.default_rng(347)
+    for _ in range(14):
+        cx = W * rng.uniform(0.3, 0.7)
+        cy = W * rng.uniform(0.58, 0.84)
+        rx = W * rng.uniform(0.1, 0.22)
+        ry = rx * 0.5
+        sd.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(20, 17, 16, 70))
+    sh = sh.filter(ImageFilter.GaussianBlur(W * 0.04))
+    save("gd-soot-patch", sh)
+
+    # 11) 蘑菇丛
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.84, W * 0.2, W * 0.05, 60)
+    d = ImageDraw.Draw(im)
+    for cx, cy, r, col in [(0.44, 0.74, 0.085, (176, 66, 52)), (0.58, 0.79, 0.065, (196, 96, 64)), (0.34, 0.8, 0.055, (206, 172, 128))]:
+        d.rectangle([W * (cx - r * 0.28), W * cy, W * (cx + r * 0.28), W * (cy + r * 1.15)], fill=(226, 208, 178, 240))
+        d.ellipse([W * (cx - r), W * (cy - r * 0.65), W * (cx + r), W * (cy + r * 0.45)], fill=(*col, 245))
+        d.ellipse([W * (cx - r * 0.5), W * (cy - r * 0.5), W * (cx - r * 0.15), W * (cy - r * 0.15)], fill=(246, 232, 206, 210))
+    save("gd-mushroom-a", im)
+
+    # 12) 落叶堆
+    im, d = new_canvas()
+    rng = np.random.default_rng(353)
+    leaves = [(206, 132, 54), (168, 98, 44), (126, 128, 58), (190, 86, 50)]
+    for _ in range(9):
+        cx = W * rng.uniform(0.26, 0.74)
+        cy = W * rng.uniform(0.64, 0.84)
+        rx = W * rng.uniform(0.035, 0.065)
+        ry = rx * rng.uniform(0.4, 0.6)
+        col = leaves[int(rng.integers(0, len(leaves)))]
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(*col, int(rng.uniform(185, 235))))
+        d.line([cx - rx * 0.7, cy, cx + rx * 0.7, cy], fill=(70, 48, 30, 130), width=int(W * 0.008))
+    save("gd-leaves-a", im)
+
+    # 13) 车辙
+    im, d = new_canvas()
+    for off in (-W * 0.075, W * 0.075):
+        pts = []
+        for k in range(17):
+            t = k / 16.0
+            x = W * (0.14 + t * 0.72)
+            y = W * 0.74 + math.sin(t * math.pi * 2.0 + off * 0.02) * W * 0.035 + off
+            pts.append((x, y))
+        d.line(pts, fill=(92, 68, 48, 150), width=int(W * 0.028))
+        d.line(pts, fill=(58, 42, 30, 110), width=int(W * 0.01))
+    save("gd-wheel-rut-a", im.filter(ImageFilter.GaussianBlur(0.7)))
+
+    # 14) 锁链
+    im, d = new_canvas()
+    for k in range(5):
+        t = k / 4.0
+        cx = W * (0.24 + t * 0.52)
+        cy = W * 0.8 - math.sin(t * math.pi) * W * 0.08
+        rx, ry = W * (0.065 if k % 2 == 0 else 0.045), W * (0.04 if k % 2 == 0 else 0.028)
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=(86, 82, 86, 225), width=int(W * 0.022))
+        d.arc([cx - rx, cy - ry, cx + rx, cy + ry], start=190, end=290, fill=(146, 140, 140, 190), width=int(W * 0.012))
+    save("gd-chain-a", im)
+
+    # 15) 碎石堆
+    im, d = new_canvas()
+    soft_shadow(im, W * 0.5, W * 0.83, W * 0.25, W * 0.07, 70)
+    d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(359)
+    for _ in range(7):
+        cx = W * rng.uniform(0.28, 0.72)
+        cy = W * rng.uniform(0.68, 0.84)
+        rx = W * rng.uniform(0.04, 0.085)
+        ry = rx * rng.uniform(0.45, 0.65)
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(116, 112, 112, 225))
+        d.arc([cx - rx, cy - ry, cx + rx, cy + ry], start=195, end=300, fill=(168, 162, 158, 170), width=int(W * 0.012))
+    save("gd-pebble-a", im)
+
+    # 16) 紫白小花
+    im, d = new_canvas()
+    rng = np.random.default_rng(367)
+    for _ in range(5):
+        cx = W * rng.uniform(0.28, 0.72)
+        cy = W * rng.uniform(0.66, 0.84)
+        col = (196, 168, 224) if rng.random() < 0.5 else (238, 232, 208)
+        for k in range(4):
+            ang = k * math.pi / 2 + rng.uniform(-0.3, 0.3)
+            px = cx + math.cos(ang) * W * 0.022
+            py = cy + math.sin(ang) * W * 0.014
+            d.ellipse([px - W * 0.022, py - W * 0.014, px + W * 0.022, py + W * 0.014], fill=(*col, 228))
+        d.ellipse([cx - W * 0.012, cy - W * 0.008, cx + W * 0.012, cy + W * 0.008], fill=(236, 202, 96, 240))
+    save("gd-flower-b", im)
+
+    for key, im in decals.items():
+        path = OUT_DIR / f"{key}.webp"
+        im.save(path, "WEBP", quality=88, method=6)
+        print(f"{path.name}: {path.stat().st_size / 1024:.1f} KB")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     mats = build_materials()
@@ -482,8 +897,17 @@ def main() -> None:
     rpath = OUT_DIR / "rune-mandala.webp"
     rune.save(rpath, "WEBP", quality=90, method=6)
     print(f"{rpath.name}: {rpath.stat().st_size / 1024:.1f} KB")
+    macro_path = OUT_DIR / "mat-macro-overlay.webp"
+    build_macro_overlay().save(macro_path, "WEBP", quality=72, method=6)
+    print(f"{macro_path.name}: {macro_path.stat().st_size / 1024:.1f} KB")
+    for key, im in build_terrain_fx_textures().items():
+        path = OUT_DIR / f"{key}.webp"
+        im.save(path, "WEBP", quality=88, method=6)
+        print(f"{path.name}: {path.stat().st_size / 1024:.1f} KB")
     build_ground_decals()
     print("ground decals done")
+    build_procedural_decals()
+    print("procedural decals done")
 
 
 if __name__ == "__main__":

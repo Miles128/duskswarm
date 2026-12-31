@@ -358,3 +358,36 @@ export function tryArdentDefender(run: RunState): boolean {
   );
   return true;
 }
+
+/* ------------------------- 恶魔猎手 ------------------------- */
+
+/** 噬魂 / 不倦追猎：击杀触发回血并缩短大招冷却（由场景在普通怪击杀时调用） */
+export function applyDemonHunterKillTalents(run: RunState): {
+  healed: number;
+  ultCdCut: number;
+} {
+  let healed = 0;
+  if (run.modifiers.dhKillHealPct > 0) {
+    healed = heal(run, run.maxHp * run.modifiers.dhKillHealPct);
+  }
+  let ultCdCut = 0;
+  if (run.modifiers.dhKillUltCdCut > 0 && run.ultCooldown > 0) {
+    const before = run.ultCooldown;
+    run.ultCooldown = Math.max(
+      0,
+      run.ultCooldown - run.modifiers.dhKillUltCdCut,
+    );
+    ultCdCut = before - run.ultCooldown;
+  }
+  return { healed, ultCdCut };
+}
+
+/* ------------------------- 武僧 ------------------------- */
+
+/** 吐纳：消耗真气时按点数回复最大生命 */
+export function applyMonkComboHeal(run: RunState, points: number): number {
+  const p = Math.max(0, Math.floor(points));
+  const pct = run.modifiers.monkComboHealPct;
+  if (p <= 0 || pct <= 0) return 0;
+  return heal(run, run.maxHp * pct * p);
+}

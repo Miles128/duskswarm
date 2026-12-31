@@ -9,6 +9,7 @@ export const ROOF_SIZES: readonly (readonly [number, number])[] = [
   [4, 4],
   [5, 4],
   [6, 4],
+  [5, 5],
   [6, 5],
   [7, 5],
   [8, 5],
@@ -61,26 +62,46 @@ function buildRoofModel(w: number, h: number): RoofModel {
   const lines: { pts: Pt[]; width: number; stroke: string }[] = [];
   let ridge: [Pt, Pt];
   const addCourses = (eaveA: Pt, eaveB: Pt, ridgeA: Pt, ridgeB: Pt) => {
-    for (let k = 1; k <= 3; k++) {
-      const t = k / 4;
+    // 5 道横向瓦垄：每道主缝 + 受光侧细高光，形成屋面瓦片节奏
+    for (let k = 1; k <= 5; k++) {
+      const t = k / 6;
       lines.push({
         pts: [lerp(eaveA, ridgeA, t), lerp(eaveB, ridgeB, t)],
         width: 1.1,
-        stroke: "rgba(24,22,20,0.24)",
+        stroke: "rgba(24,22,20,0.25)",
+      });
+      const th = Math.min(0.96, t + 0.035);
+      lines.push({
+        pts: [lerp(eaveA, ridgeA, th), lerp(eaveB, ridgeB, th)],
+        width: 0.9,
+        stroke: "rgba(252,250,244,0.16)",
       });
     }
-    // 两条错缝：给坡面一点瓦片节奏
-    for (let k = 0; k < 2; k++) {
-      const t = 0.28 + k * 0.38;
-      const off = k === 0 ? 0.33 : 0.62;
-      const p0 = lerp(lerp(eaveA, ridgeA, t), lerp(eaveB, ridgeB, t), off);
-      const p1 = lerp(
-        lerp(eaveA, ridgeA, t + 0.14),
-        lerp(eaveB, ridgeB, t + 0.14),
-        off,
-      );
-      lines.push({ pts: [p0, p1], width: 1, stroke: "rgba(24,22,20,0.16)" });
+    // 错缝瓦缝：每层 2 条短竖缝，随层左右错开
+    for (let k = 0; k < 5; k++) {
+      const t = (k + 0.5) / 6.1;
+      const offs = [0.22 + (k % 2) * 0.09, 0.66 - (k % 3) * 0.05];
+      for (const off of offs) {
+        const p0 = lerp(lerp(eaveA, ridgeA, t), lerp(eaveB, ridgeB, t), off);
+        const p1 = lerp(
+          lerp(eaveA, ridgeA, t + 0.1),
+          lerp(eaveB, ridgeB, t + 0.1),
+          off + 0.012,
+        );
+        lines.push({
+          pts: [p0, p1],
+          width: 1,
+          stroke: "rgba(24,22,20,0.17)",
+        });
+      }
     }
+    // 檐口内侧落影：屋檐下方压一道柔和暗带
+    const tShadow = 0.11;
+    lines.push({
+      pts: [lerp(eaveA, ridgeA, tShadow), lerp(eaveB, ridgeB, tShadow)],
+      width: 3.4,
+      stroke: "rgba(20,18,16,0.14)",
+    });
   };
 
   if (w >= h) {

@@ -3,6 +3,7 @@ import "./style.css";
 import { BootScene } from "./scenes/BootScene";
 import { GameScene } from "./scenes/GameScene";
 import {
+  PAGE_SCALE,
   TOUCH_DEVICE_MEDIA_QUERY,
   resolveRenderViewport,
   type RenderViewport,
@@ -73,6 +74,13 @@ function lockPageZoom(): void {
 }
 
 lockPageZoom();
+
+// DOM 覆盖层与 CSS 视口单位共用同一页面放大倍率（#ui 以 1/PAGE_SCALE 布局后整体缩放）
+document.documentElement.style.setProperty("--page-scale", String(PAGE_SCALE));
+document.documentElement.style.setProperty(
+  "--page-inv",
+  String(1 / PAGE_SCALE),
+);
 
 const initialViewport = readViewport();
 

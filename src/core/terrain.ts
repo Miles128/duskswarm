@@ -20,15 +20,16 @@ export type TileKind =
 export type MapTheme = "dungeon" | "wilds" | "forge" | "frost";
 export type MapMode = "bounded" | "infinite";
 
-/** 建筑用途：封闭体（阻挡+屋顶）/ 可进入开放建筑 / 单口宝库 / 地标建筑 / 纯装饰 */
-export type StructureRole = "sealed" | "open" | "vault" | "landmark" | "decor";
+/** 建筑用途：封闭体（保留兼容）/ 可进入开放建筑 / 可进入小屋 / 单口宝库 / 地标建筑 / 纯装饰 */
+export type StructureRole =
+  "sealed" | "open" | "house" | "vault" | "landmark" | "decor";
 
 /** 单个建筑/结构的多格元数据（同一建筑所有格共享同一对象） */
 export interface MapStructure {
   id: string;
   kind: string;
   role: StructureRole;
-  /** 是否绘制屋顶（封闭体为 true，开放建筑/残垣为 false） */
+  /** 是否绘制屋顶（封闭体与可进入小屋为 true，开放建筑/残垣为 false） */
   roofed: boolean;
   /** 世界格包围盒（左下角为最小坐标） */
   x: number;
@@ -42,6 +43,8 @@ export interface MapStructure {
   variant: number;
   /** 可进入建筑的门格（世界格坐标，门宽 2 格） */
   doors: readonly { readonly x: number; readonly y: number }[];
+  /** 可进入小屋的室内宝箱落点（世界格中心坐标） */
+  chestSpot?: { readonly x: number; readonly y: number };
 }
 
 export interface InfiniteTileSource {
@@ -215,6 +218,29 @@ export function listStructuresInRect(
     Math.floor(maxTx),
     Math.floor(maxTy),
   );
+}
+
+/** 点（世界格坐标）是否位于建筑包围盒内部（用于判断玩家进入小屋） */
+export function structureContainsPoint(
+  structure: MapStructure,
+  x: number,
+  y: number,
+): boolean {
+  return (
+    x >= structure.x &&
+    y >= structure.y &&
+    x < structure.x + structure.w &&
+    y < structure.y + structure.h
+  );
+}
+
+/** 小屋宝箱档次：大一点的小屋每 5 座有 1 座出黄金宝箱，其余为白银宝箱 */
+export function houseChestTierFor(structure: MapStructure): "silver" | "gold" {
+  return structure.role === "house" &&
+    structure.w * structure.h >= 30 &&
+    structure.variant % 5 === 0
+    ? "gold"
+    : "silver";
 }
 
 export function inPlayableBounds(

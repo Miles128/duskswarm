@@ -15,10 +15,10 @@
     "startSkill": {
       "kind": "cone",
       "name": "顺劈斩",
-      "desc": "自动连续施放：向前方扇形挥出 3.6 格宽距剑斩，靠近敌人即可命中，命中积攒怒气。",
+      "desc": "自动连续施放：向前方扇形挥出 3.5 格宽距剑斩，靠近敌人即可命中，命中积攒怒气。",
       "cooldown": 1.6,
       "damage": 48,
-      "range": 3.6,
+      "range": 3.5,
       "halfAngle": 0.95,
       "projSpeed": 0,
       "projRadius": 0,
@@ -29,13 +29,13 @@
       "name": "怒气",
       "max": 100,
       "finisherName": "狂怒旋风",
-      "finisherDesc": "怒气攒满后自动释放狂怒旋风斩，对周围敌人造成高额伤害。"
+      "finisherDesc": "怒气攒满后自动释放狂怒旋风斩，对周围 8 格内敌人造成一次武器伤害并消耗 40 点怒气，冷却 10 秒。"
     },
     "ultimate": {
       "name": "盾墙",
-      "desc": "5 秒内受到的伤害降低 70%，开启时获得 20% 最大生命护盾（持续 5 秒），并使周围 6 格敌人减速 50%（3 秒）。",
-      "cooldown": 30,
-      "duration": 5
+      "desc": "8 秒内受到的伤害降低 70%，开启时获得 20% 最大生命护盾（持续 8 秒），并使周围 6 格敌人减速 50%（3 秒）。",
+      "cooldown": 40,
+      "duration": 8
     },
     "startAwaken": {
       "name": "回旋剑气",
@@ -76,9 +76,9 @@
     },
     "ultimate": {
       "name": "暴风雪",
-      "desc": "在最近敌人处降下 5 秒暴风雪，每 0.4 秒造成 45 点基础伤害并减速 40%。",
-      "cooldown": 30,
-      "duration": 5
+      "desc": "在最近敌人处降下 8 秒暴风雪，每 0.4 秒造成 45 点基础伤害并减速 40%。",
+      "cooldown": 40,
+      "duration": 8
     },
     "startAwaken": {
       "name": "双生火球",
@@ -128,13 +128,20 @@
     },
     "ultimate": {
       "name": "狂野怒火",
-      "desc": "6 秒内攻击速度提升 100%，暴击率提升 20%。",
-      "cooldown": 30,
-      "duration": 6
+      "desc": "8 秒内攻击速度提升 100%，暴击率提升 20%。",
+      "cooldown": 40,
+      "duration": 8
     },
     "startAwaken": {
       "name": "三重箭",
       "desc": "额外向两侧各射出 1 支箭矢（30% 伤害）。"
+    },
+    "classSkill": {
+      "name": "向后跳跃",
+      "desc": "向身后跳跃 3 倍冲刺距离并回复 10% 最大生命。冷却 10 秒。",
+      "cooldown": 10,
+      "healPct": 0.1,
+      "backDashDistanceMul": 3
     }
   },
   {
@@ -144,19 +151,19 @@
     "color": "#ff4fa3",
     "colorDark": "#b3246e",
     "glyph": "贼",
-    "baseHp": 95,
+    "baseHp": 100,
     "moveSpeed": 3.9,
     "passive": {
-      "name": "致命",
-      "desc": "暴击伤害提升 25%，近身刺杀收益更高。"
+      "name": "灵巧",
+      "desc": "对近战攻击闪避率 +10%，近身缠斗更灵活。"
     },
     "startSkill": {
       "kind": "strike",
       "name": "影袭",
-      "desc": "自动连续施放：快速刺击 3.2 格内最近的敌人，命中积攒 1 点连击点。",
+      "desc": "自动连续施放：快速刺击 3.5 格内最近的敌人，命中积攒 1 点连击点。",
       "cooldown": 1.1,
       "damage": 48.4,
-      "range": 3.2,
+      "range": 3.5,
       "halfAngle": 0,
       "projSpeed": 0,
       "projRadius": 0,
@@ -172,9 +179,9 @@
     },
     "ultimate": {
       "name": "剑刃乱舞",
-      "desc": "5 秒内持续化作旋风，每 0.5 秒对周围 6 格敌人造成一次斩击，期间普攻攻速提升 70%、暴击率提升 10%。",
-      "cooldown": 30,
-      "duration": 5
+      "desc": "8 秒内持续化作旋风，每 0.5 秒对周围 6 格敌人造成一次斩击，期间普攻攻速提升 70%、暴击率提升 10%。",
+      "cooldown": 40,
+      "duration": 8
     },
     "startAwaken": {
       "name": "双影",
@@ -220,9 +227,9 @@
     },
     "ultimate": {
       "name": "噬灵瘟疫",
-      "desc": "向周围释放半径 9 格的噬灵瘟疫，立即造成 230 点暗影冲击（可致死），并使范围内所有敌人获得持续 6 秒的暗影腐蚀（每秒 35 点基础伤害，腐蚀绝不会杀死敌人），并将腐蚀实际造成伤害的 5% 转化为自身生命。",
-      "cooldown": 30,
-      "duration": 0
+      "desc": "向周围释放半径 9 格的噬灵瘟疫，立即造成 230 点暗影冲击（可致死），并使范围内所有敌人获得持续 8 秒的暗影腐蚀（每秒 35 点基础伤害，腐蚀绝不会杀死敌人），并将腐蚀实际造成伤害的 5% 转化为自身生命。",
+      "cooldown": 40,
+      "duration": 8
     },
     "startAwaken": {
       "name": "圣光爆裂",
@@ -262,14 +269,153 @@
       "mechanicDesc": "普通攻击命中回复 5 法力"
     },
     "ultimate": {
-      "name": "复仇之怒",
-      "desc": "5 秒内伤害提升 50%，并每秒回复 2% 最大生命。",
-      "cooldown": 30,
-      "duration": 5
+      "name": "圣佑术",
+      "desc": "8 秒内免疫所有伤害（无敌），并每秒回复 5% 最大生命。",
+      "cooldown": 40,
+      "duration": 8
     },
     "startAwaken": {
       "name": "圣光余震",
       "desc": "命中后在目标脚下留下持续 2 秒的奉献区域（每 0.5 秒 30% 伤害）。"
+    }
+  },
+  {
+    "id": "shaman",
+    "name": "萨满",
+    "role": "近战打击 · 远程连锁 · 漩涡过载",
+    "color": "#4cc9f0",
+    "colorDark": "#1f6fb2",
+    "glyph": "萨",
+    "baseHp": 108,
+    "moveSpeed": 3.6,
+    "passive": {
+      "name": "元素回流",
+      "desc": "每秒额外回复 1 点漩涡值。"
+    },
+    "startSkill": {
+      "kind": "strike",
+      "name": "风暴打击",
+      "desc": "自动连续施放：近身挥出雷霆重击（3.2 格），每次施放积攒 5 点漩涡值。",
+      "cooldown": 1.3,
+      "damage": 61.9,
+      "range": 3.2,
+      "halfAngle": 0,
+      "projSpeed": 0,
+      "projRadius": 0,
+      "aoeRadius": 0
+    },
+    "resource": {
+      "kind": "rage",
+      "name": "漩涡值",
+      "max": 100,
+      "mechanicDesc": "普攻与技能施放积攒漩涡值",
+      "finisherName": "元素过载",
+      "finisherDesc": "漩涡值满 100 且终结技冷却完毕时自动释放：对周围 8 格内最多 5 名敌人各落一道闪电（1.5 倍风暴打击伤害）并减速 30%（2 秒），消耗 100 点漩涡值，内置冷却 8 秒。"
+    },
+    "ultimate": {
+      "name": "嗜血术",
+      "desc": "8 秒内普攻攻速提升 80%、移动速度提升 25%、冷却恢复速度提升 20%。",
+      "cooldown": 40,
+      "duration": 8
+    },
+    "startAwaken": {
+      "name": "雷暴回响",
+      "desc": "暴击率额外 +20%，并对 3.5 格内另一名敌人追加一次风暴打击（75% 伤害）。"
+    },
+    "classSkill": {
+      "name": "大地护盾",
+      "desc": "激活大地护盾（6 层）：护盾存在期间受到的伤害降低 20%；每次受到直接攻击消耗 1 层并回复 5% 最大生命。冷却 10 秒，可刷新层数。",
+      "cooldown": 10,
+      "charges": 6,
+      "hitHealPct": 0.05,
+      "damageTakenMul": 0.8
+    }
+  },
+  {
+    "id": "demon-hunter",
+    "name": "恶魔猎手",
+    "role": "近战游击 · 邪能战刃",
+    "color": "#8be84a",
+    "colorDark": "#3f7d1c",
+    "glyph": "魔",
+    "baseHp": 106,
+    "moveSpeed": 3.85,
+    "passive": {
+      "name": "邪能灌注",
+      "desc": "近战攻击闪避率 +5%，暴击率 +5%，战刃斩每次命中回复 1 点邪能。"
+    },
+    "startSkill": {
+      "kind": "cone",
+      "name": "战刃斩",
+      "desc": "自动连续施放：挥舞战刃向前方挥出 3.6 格邪能斩击，靠近敌人即可命中，每次命中回复 1 点邪能。",
+      "cooldown": 1.4,
+      "damage": 41.67,
+      "range": 3.6,
+      "halfAngle": 1.05,
+      "projSpeed": 0,
+      "projRadius": 0,
+      "aoeRadius": 0
+    },
+    "resource": {
+      "kind": "mana",
+      "name": "邪能",
+      "max": 100,
+      "regen": 5,
+      "mechanicDesc": "战刃斩命中回复 1 点邪能"
+    },
+    "ultimate": {
+      "name": "恶魔变形",
+      "desc": "变身恶魔 8 秒：普攻攻速提升 50%、暴击率提升 15%、移动速度提升 25%、受到的伤害降低 25%，开启时释放一圈邪能冲击。",
+      "cooldown": 40,
+      "duration": 8
+    },
+    "startAwaken": {
+      "name": "回旋战刃",
+      "desc": "战刃斩后追加一圈邪能环刃冲击（80% 范围，45% 伤害）。"
+    }
+  },
+  {
+    "id": "monk",
+    "name": "武僧",
+    "role": "近战连击 · 真气爆发",
+    "color": "#e2543e",
+    "colorDark": "#9c2f20",
+    "glyph": "僧",
+    "baseHp": 112,
+    "moveSpeed": 3.9,
+    "passive": {
+      "name": "轻身",
+      "desc": "移动速度提升 8%，冲刺冷却缩短 20%。"
+    },
+    "startSkill": {
+      "kind": "strike",
+      "name": "连环拳",
+      "desc": "自动连续施放：快速击打 3 格内最近的敌人，每次命中积攒 1 点真气。",
+      "cooldown": 1.1,
+      "damage": 52.38,
+      "range": 3.0,
+      "halfAngle": 0,
+      "projSpeed": 0,
+      "projRadius": 0,
+      "aoeRadius": 0,
+      "comboGain": 1
+    },
+    "resource": {
+      "kind": "combo",
+      "name": "真气",
+      "max": 5,
+      "finisherName": "真气终结技",
+      "finisherDesc": "真气由连环拳、旋风腿与疾风连踢积攒（上限 5 点），由破军崩拳与气劲爆发消耗并随真气点数增伤；真气不自动释放。"
+    },
+    "ultimate": {
+      "name": "烈酒豪饮",
+      "desc": "原地豪饮 6 秒（引导期间无法移动、冲刺或施放技能）：每秒回复 15% 最大生命（共 90%），溢出的治疗量转化为护盾（最多 60% 最大生命，护盾永久保留至被击破）；期间受到的伤害降低 50%，并将实际受到伤害的 50% 反弹给攻击者。",
+      "cooldown": 40,
+      "duration": 6
+    },
+    "startAwaken": {
+      "name": "寸劲",
+      "desc": "暴击率额外 +20%，并对 3.5 格内另一名敌人追加一次连环拳（75% 伤害）。"
     }
   }
 ]

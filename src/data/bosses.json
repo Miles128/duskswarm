@@ -8,7 +8,7 @@
     "colorHex": "#ff6b45",
     "speed": 1.85,
     "damage": 26,
-    "radius": 0.95,
+    "radius": 0.68,
     "scale": 2.85,
     "xp": 90,
     "cycle": ["charge", "ring", "charge", "blasts"]
@@ -22,7 +22,7 @@
     "colorHex": "#ff8a3d",
     "speed": 1.55,
     "damage": 32,
-    "radius": 1.05,
+    "radius": 0.74,
     "scale": 3.0,
     "xp": 120,
     "cycle": ["fan", "blasts", "fan", "ring"]
@@ -36,7 +36,7 @@
     "colorHex": "#7be0ff",
     "speed": 1.65,
     "damage": 34,
-    "radius": 1,
+    "radius": 0.7,
     "scale": 2.95,
     "xp": 150,
     "cycle": ["ring", "fan", "summon", "blasts"]

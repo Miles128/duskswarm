@@ -4,6 +4,7 @@ import {
   BOSS_DEFS,
   BOSS_ENDLESS_INTERVAL,
   BOSS_FIRST_TIME,
+  BOSS_HP_MUL,
   BOSS_INTERVAL,
   bossKindForIndex,
   bossMaxHp,
@@ -16,6 +17,7 @@ import {
   type BossAction,
   type BossKindId,
 } from "./boss";
+import { spawnTuning } from "./spawn";
 
 describe("大关 Boss 定义与时间表", () => {
   it("3 只主题 Boss 定义齐全且时间表从 3 分钟起每 3 分钟一只", () => {
@@ -33,7 +35,9 @@ describe("大关 Boss 定义与时间表", () => {
     expect(bossKindForIndex(3)).toBe("warden");
   });
 
-  it("Boss 最大生命随时间与无尽轮次增长，出场规格包含半径与碰撞", () => {
+  it("Boss 最大生命整体放大 25%，随时间与无尽轮次增长，出场规格包含半径与碰撞", () => {
+    expect(BOSS_HP_MUL).toBeCloseTo(1.25, 8);
+    expect(bossMaxHp(0, 180)).toBeCloseTo(6800, 8);
     const base = bossMaxHp(0, 180);
     expect(base).toBeGreaterThan(1000);
     expect(bossMaxHp(1, 360)).toBeGreaterThan(base);
@@ -42,8 +46,27 @@ describe("大关 Boss 定义与时间表", () => {
     const spec = bossSpecForSpawn(0, 180);
     expect(spec.maxHp).toBeCloseTo(base);
     expect(spec.radius).toBeGreaterThan(0.5);
+    expect(spec.radius).toBeCloseTo(0.68, 8);
     expect(spec.scale).toBeGreaterThan(1.5);
     expect(spec.damage).toBeGreaterThan(0);
+  });
+
+  it("Boss 伤害与小怪共用同一条时间成长倍率，并在 3 分钟锚定基础值", () => {
+    const base = bossSpecForSpawn(0, BOSS_FIRST_TIME).damage;
+    expect(base).toBeCloseTo(BOSS_DEFS.warden.damage, 8);
+    expect(bossSpecForSpawn(0, 120).damage).toBeCloseTo(base, 8);
+    const mobBase = spawnTuning(BOSS_FIRST_TIME).dmgMul;
+    for (const t of [360, 540, 720]) {
+      const bossRatio = bossSpecForSpawn(0, t).damage / base;
+      const mobRatio = spawnTuning(t).dmgMul / mobBase;
+      expect(bossRatio).toBeCloseTo(mobRatio, 8);
+    }
+    // 无尽轮次不再额外叠加伤害倍率，只随局内时间成长
+    expect(bossSpecForSpawn(3, 720).damage).toBeCloseTo(
+      BOSS_DEFS.warden.damage *
+        (spawnTuning(720).dmgMul / spawnTuning(BOSS_FIRST_TIME).dmgMul),
+      8,
+    );
   });
 
   it("通关收束条件只在击破 3 只且未选无尽时成立", () => {

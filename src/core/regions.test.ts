@@ -10,9 +10,11 @@ import {
   markRegionVisited,
   regionCoordAt,
   regionKeyAt,
+  regionKeyFromCell,
   regionSpawnRateMul,
   regionStatusAt,
   stepRegionDwell,
+  stepRegionDwellByKey,
   visitedRegionCount,
 } from "./regions";
 import { createRun } from "./run";
@@ -28,6 +30,16 @@ describe("片区滞留与探访记忆", () => {
     expect(regionCoordAt(-0.1, -0.1)).toEqual({ x: -1, y: -1 });
     expect(regionCoordAt(-D - 5, D * 2 + 3)).toEqual({ x: -2, y: 2 });
     expect(regionKeyAt(D + 1, -1)).toBe("1,-1");
+  });
+
+  it("缓存 key 版本与坐标版本等价，且忽略非有限 dt", () => {
+    const a = createRegionStore();
+    const b = createRegionStore();
+    stepRegionDwell(a, 10, 10, 5);
+    stepRegionDwellByKey(b, regionKeyFromCell(0, 0), 5);
+    stepRegionDwellByKey(b, regionKeyFromCell(0, 0), Number.NaN);
+    expect(b[regionKeyFromCell(0, 0)]?.dwell).toBeCloseTo(5, 8);
+    expect(b["0,0"]?.dwell).toBeCloseTo(a["0,0"]?.dwell ?? 0, 8);
   });
 
   it("滞留宽限期内不减速，之后线性降到下限", () => {

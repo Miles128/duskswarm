@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """从 v2 正面立牌降采样生成 legacy 64×72 序列帧（512×72，4 待机 + 4 奔跑）。
 
-仅用于第二批 4 种扩充怪（夜翼蝠/石像鬼/腐尸投手/钩魂屠夫）；其余 legacy 立牌
+仅用于第二批 4 种扩充怪（夜翼蝠/石像鬼/腐尸投手/钩魂屠夫）、追加的荒野弩手与新增三职业（萨满/恶魔猎手/武僧）；其余 legacy 立牌
 保持既有 0x72 / KayKit 预处理版本不变。v2 立牌同为项目 CC0 衍生资产。
 """
 
@@ -19,6 +19,10 @@ KEYS = [
     "enemy-gargoyle",
     "enemy-hurler",
     "enemy-butcher",
+    "enemy-archer",
+    "hero-shaman",
+    "hero-demon-hunter",
+    "hero-monk",
 ]
 
 # v2 前 8 帧为待机（行 0），后 8 帧为奔跑（行 1）；legacy 每行 4 帧，等距抽样

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { BALANCE } from "./balance";
 import {
   CLASSES,
+  classSkillBackJumpDistance,
   comboDamageMultiplier,
   consumeMageCharge,
   gainResource,
@@ -10,7 +12,7 @@ import {
 } from "./classes";
 
 describe("职业数据", () => {
-  it("六个首发职业齐全且字段有效", () => {
+  it("九个职业齐全且字段有效", () => {
     expect(CLASSES.map((c) => c.id)).toEqual([
       "warrior",
       "mage",
@@ -18,6 +20,9 @@ describe("职业数据", () => {
       "rogue",
       "priest",
       "paladin",
+      "shaman",
+      "demon-hunter",
+      "monk",
     ]);
     for (const c of CLASSES) {
       expect(c.name.length).toBeGreaterThan(0);
@@ -31,14 +36,32 @@ describe("职业数据", () => {
     }
   });
 
-  it("所有职业大招基础冷却默认 30 秒且时长符合新档位", () => {
-    for (const c of CLASSES) expect(c.ultimate.cooldown).toBe(30);
-    expect(getClass("warrior").ultimate.duration).toBe(5);
-    expect(getClass("mage").ultimate.duration).toBe(5);
-    expect(getClass("hunter").ultimate.duration).toBe(6);
-    expect(getClass("rogue").ultimate.duration).toBe(5);
-    expect(getClass("priest").ultimate.duration).toBe(0);
-    expect(getClass("paladin").ultimate.duration).toBe(5);
+  it("战士与潜行者初始攻击距离均为 3.5 格", () => {
+    expect(getClass("warrior").startSkill.range).toBe(3.5);
+    expect(getClass("rogue").startSkill.range).toBe(3.5);
+    expect(getClass("warrior").startSkill.desc).toContain("3.5 格");
+    expect(getClass("rogue").startSkill.desc).toContain("3.5 格");
+  });
+
+  it("所有职业大招基础冷却默认 40 秒，常规持续 8 秒（武僧烈酒豪饮 6 秒）", () => {
+    for (const c of CLASSES) {
+      expect(c.ultimate.cooldown).toBe(40);
+      expect(c.ultimate.duration).toBe(c.id === "monk" ? 6 : 8);
+    }
+    expect(getClass("monk").ultimate.name).toBe("烈酒豪饮");
+    expect(getClass("shaman").classSkill?.name).toBe("大地护盾");
+    expect(getClass("hunter").classSkill?.name).toBe("向后跳跃");
+  });
+
+  it("职业被动描述与数值配置一致：潜行者近战闪避 10%、恶魔猎手近战闪避 5% 与暴击 5%、萨满每秒回 1 点漩涡值", () => {
+    expect(getClass("rogue").passive.desc).toContain("10%");
+    expect(getClass("demon-hunter").passive.desc).toContain("闪避率 +5%");
+    expect(getClass("demon-hunter").passive.desc).toContain("暴击率 +5%");
+    expect(getClass("demon-hunter").passive.desc).toContain("1 点邪能");
+    expect(getClass("demon-hunter").resource.mechanicDesc).toContain(
+      "1 点邪能",
+    );
+    expect(getClass("shaman").passive.desc).toContain("1 点漩涡值");
   });
 
   it("getClass 找不到时抛错", () => {
@@ -57,7 +80,13 @@ describe("职业资源", () => {
     expect(getClass("rogue").resource.max).toBe(10);
     expect(getClass("rogue").energy?.max).toBe(100);
     expect(getClass("rogue").energy?.regen).toBe(20);
-    for (const id of ["mage", "hunter", "priest", "paladin"] as const) {
+    for (const id of [
+      "mage",
+      "hunter",
+      "priest",
+      "paladin",
+      "demon-hunter",
+    ] as const) {
       const def = getClass(id);
       expect(isManaClass(id)).toBe(true);
       expect(def.resource.kind).toBe("mana");
@@ -70,7 +99,7 @@ describe("职业资源", () => {
     expect(isManaClass("rogue")).toBe(false);
   });
 
-  it("法师固定职业主动技能「唤醒」配置完整，其余职业不持有固定主动技能", () => {
+  it("法师唤醒、萨满大地护盾与猎人向后跳跃配置完整，其余职业不持有固定主动技能", () => {
     const mage = getClass("mage");
     const skill = mage.classSkill!;
     expect(skill.name).toBe("唤醒");
@@ -78,14 +107,40 @@ describe("职业资源", () => {
     expect(skill.pctPerSec).toBeCloseTo(0.1);
     expect(skill.hitHalveDuration).toBe(2);
     expect(skill.hitHalveMul).toBeCloseTo(0.5);
-    expect(skill.cooldown).toBeGreaterThan(skill.duration);
+    expect(skill.cooldown).toBeGreaterThan(skill.duration ?? 0);
     expect(skill.desc).toContain("10%");
+
+    const shaman = getClass("shaman");
+    const earthShield = shaman.classSkill!;
+    expect(earthShield.name).toBe("大地护盾");
+    expect(earthShield.cooldown).toBe(10);
+    expect(earthShield.charges).toBe(6);
+    expect(earthShield.hitHealPct).toBeCloseTo(0.05);
+    expect(earthShield.damageTakenMul).toBeCloseTo(0.8);
+    expect(earthShield.desc).toContain("20%");
+    expect(earthShield.desc).toContain("6 层");
+
+    const hunter = getClass("hunter");
+    const backJump = hunter.classSkill!;
+    expect(backJump.name).toBe("向后跳跃");
+    expect(backJump.cooldown).toBe(10);
+    expect(backJump.healPct).toBeCloseTo(0.1, 8);
+    expect(backJump.backDashDistanceMul).toBe(3);
+    expect(backJump.desc).toContain("3 倍冲刺距离");
+    expect(backJump.desc).toContain("10%");
+    expect(classSkillBackJumpDistance(backJump)).toBeCloseTo(
+      BALANCE.scene.dashSpeed * BALANCE.scene.dashTime * 3,
+      8,
+    );
+    expect(classSkillBackJumpDistance(undefined)).toBe(0);
+
     for (const id of [
       "warrior",
-      "hunter",
       "rogue",
       "priest",
       "paladin",
+      "demon-hunter",
+      "monk",
     ] as const) {
       expect(getClass(id).classSkill).toBeUndefined();
     }

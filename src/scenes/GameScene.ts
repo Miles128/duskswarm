@@ -14,6 +14,7 @@ import {
 import {
   JOYSTICK_DEADZONE_PX,
   JOYSTICK_MAX_RADIUS_PX,
+  PAGE_SCALE,
   cameraZoomForViewport,
   writeJoystickInput,
   type JoystickInput,
@@ -23,10 +24,14 @@ import {
   blocksProjectile,
   clampMapX,
   clampMapY,
+  houseChestTierFor,
   inPlayableBounds,
+  listStructuresInRect,
+  structureContainsPoint,
   terrainEffectAt,
   tileAt,
   type GameMap,
+  type MapTheme,
   type TerrainEffect,
   type TileKind,
 } from "../core/terrain";
@@ -48,6 +53,17 @@ import {
   type TileTerrainEventKind,
 } from "../core/terrainEvents";
 import {
+  BLIGHT_DOT_DPS,
+  BLIGHT_DOT_DURATION,
+  BLIGHT_MONSTER_DAMAGE,
+  BLIGHT_PLAYER_DAMAGE,
+  BLIGHT_POOL_COUNT,
+  BLIGHT_POOL_LIFE,
+  BLIGHT_RADIUS,
+  BLIGHT_SLOW_DURATION,
+  BLIGHT_SLOW_PCT,
+  BLIGHT_SPAWN_MAX_DIST,
+  BLIGHT_SPAWN_MIN_DIST,
   FLAME_WALL_BURN_TIME,
   FLAME_WALL_DOT_DPS,
   FLAME_WALL_DOT_DURATION,
@@ -55,6 +71,16 @@ import {
   FLAME_WALL_PLAYER_DAMAGE,
   FLAME_WALL_TICK_INTERVAL,
   FLAME_WALL_WARN_TIME,
+  METEOR_DOT_DPS,
+  METEOR_DOT_DURATION,
+  METEOR_KNOCKBACK,
+  METEOR_MONSTER_DAMAGE,
+  METEOR_PLAYER_DAMAGE,
+  METEOR_RADIUS,
+  METEOR_SPAWN_INTERVAL,
+  METEOR_SPAWN_MAX_DIST,
+  METEOR_SPAWN_MIN_DIST,
+  METEOR_WARN_TIME,
   MINE_ARM_DELAY,
   MINE_BLAST_RADIUS,
   MINE_KNOCKBACK,
@@ -70,15 +96,22 @@ import {
   SUPPLY_SPAWN_MAX_DIST,
   SUPPLY_SPAWN_MIN_DIST,
   flameWallLayout,
+  insideBlightPool,
   insideFlameWall,
   mineCanSpreadChain,
   mineCanTrigger,
   pickSpotAround,
+  resetBlightPool,
+  resetMeteorStrike,
   resetMineState,
   rollSupplyReward,
   scheduleMineChain,
+  stepBlightPool,
+  stepMeteorStrike,
   stepMineState,
+  type BlightPoolState,
   type FlameWallLayout,
+  type MeteorStrikeState,
   type MineState,
 } from "../core/fieldEvents";
 import {
@@ -93,9 +126,9 @@ import { FlowField } from "../core/flowField";
 type BossSpecShape = ReturnType<typeof bossSpecForSpawn>;
 import {
   CLASSES,
+  classSkillBackJumpDistance,
   comboDamageMultiplier,
   gainResource,
-  resetResource,
   type BulletVisual,
   type ClassId,
 } from "../core/classes";
@@ -150,6 +183,7 @@ import {
   type BossKindId,
 } from "../core/boss";
 import {
+  archerAimDirection,
   gargoylePetrifyDamageMul,
   hookPullDisplacement,
   nightwingOrbitDirection,
@@ -164,8 +198,11 @@ import {
   stepTimedSkillAi,
   type BomberAiResult,
   type TimedAiResult,
+  type TimedAiStateLike,
+  type TimedSkillSpec,
 } from "../core/enemyAbilities";
 import {
+  MINI_BOSS_DAMAGE_MUL,
   MINI_BOSS_FIRST_TIME,
   MINI_BOSS_HP_MUL,
   MINI_BOSS_INTERVAL,
@@ -186,7 +223,11 @@ import {
   pickEnemyKind,
   rollElite,
   FIRST_WAVE_ENEMY_SPAWN,
+  SPAWN_INITIAL_BUDGET,
+  SPAWN_TICK_INTERVAL,
+  bossAliveSpawnRateMul,
   spawnTuning,
+  stepSpawnBudget,
   type EliteAffix,
   type EliteRoll,
 } from "../core/spawn";
@@ -235,6 +276,8 @@ import {
   AWAKEN_PALADIN_ZONE_DURATION,
   AWAKEN_PALADIN_ZONE_RADIUS,
   AWAKEN_PRIEST_AOE_RADIUS,
+  AWAKEN_SHAMAN_CHAIN_BOUNCES,
+  AWAKEN_SHAMAN_CHAIN_DAMAGE_MUL,
   AWAKEN_STRIKE_CRIT_BONUS,
   AWAKEN_STRIKE_EXTRA_DAMAGE_MUL,
   AWAKEN_STRIKE_EXTRA_RANGE,
@@ -285,12 +328,16 @@ import {
   applyDamage,
   applyPlayerSlow,
   armPerfectDodge,
+  armPostStealthEvasion,
+  canAutoCastFinisher,
   canPayEnergy,
   canPayMana,
   basicAttackDamageMul,
   applyBasicAttackLifesteal,
+  bloodEdgeHealDamagePct,
   comboBonus,
   comboMilestone,
+  consumeEarthShieldOnHit,
   consumeGuaranteedCrit,
   createRun,
   disarmPerfectDodge,
@@ -298,14 +345,27 @@ import {
   grantRerolls,
   grantShield,
   grantUltShield,
+  hasEarthShield,
+  isChannelingUlt,
+  isChannelingSkill,
+  isClassSkillChargeShield,
+  armFelEmpower,
+  consumeFelEmpower,
+  damageReflectAmount,
+  grantDamageReflect,
   rogueBladeStormTickDamage,
+  tickMonkUltDrinkInPlace,
   tickRogueBladeStorm,
+  tickUltAndShieldTimers,
   ultMageTickDamage,
   ultPriestPlagueDps,
   heal,
+  isUltInvulnerable,
   manaRegenOf,
+  monkUltReflectDamage,
   noteClassSkillPlayerHit,
   paladinBasicAttackManaGain,
+  demonHunterBasicAttackManaGain,
   parseRunSeedParam,
   payEnergy,
   payMana,
@@ -319,9 +379,12 @@ import {
   regenRage,
   startClassSkill,
   tickClassSkill,
+  tickFinisherCooldown,
+  triggerAutoFinisher,
   registerKill,
   resolvePerfectDodge,
   rollEvasion,
+  rollMeleeEvasion,
   skillBaseDamage,
   skillEnergyCostOf,
   skillManaCostOf,
@@ -333,6 +396,7 @@ import {
   tickPerfectDodge,
   DASH_INVULN_DURATION,
   ultCritBonus,
+  ultCooldownRecoveryMul,
   ultDamageMul,
   ultRegenPerSec,
   updateCombo,
@@ -340,6 +404,8 @@ import {
 } from "../core/run";
 import {
   afterTalentDamageRoll,
+  applyDemonHunterKillTalents,
+  applyMonkComboHeal,
   applySurgeOfLight,
   armLoneWolf,
   armNightstalker,
@@ -393,6 +459,7 @@ import {
   persistMetaSave,
   walletGoldForRun,
   type MetaSave,
+  type StorageLike,
 } from "../core/meta";
 import {
   pickCard,
@@ -424,6 +491,7 @@ import {
   canSpreadDotDepth,
   computeBloodEdgeBuff,
   computeSliceBuff,
+  bloodEdgeHealDamage,
   pickStartSkillTarget,
   executeDamageMultiplier,
   mergeSlowState,
@@ -465,14 +533,37 @@ import {
   unitTextureKey,
   type ArtStyleSpec,
   type UnitFacingState,
-  attackFrameAt,
-  attackTextureKey,
+  type EnemyPosePhase,
+  type EnemyShotVisualKind,
+  bossVisualSpec,
+  enemyActionPose,
+  enemyShotVisualSpec,
+  enemySpriteKey,
+  hitSparkColor,
   ambientThemeMoteKind,
   cameraBgColorForTheme,
   colorGradeForFx,
   enemyStatusRingKind,
+  groundPaletteFor,
   statusRingPulse,
 } from "../core/artStyle";
+import {
+  groundStepFxFor,
+  terrainGlowAlpha,
+  terrainGlowSampleFor,
+} from "../core/terrainFx";
+import {
+  attackClipDuration,
+  attackClipForSkill,
+  attackFrameStateInto,
+  attackSwingProgress,
+  basicAttackClipFor,
+  heroAttackSheetKey,
+  resolveAttackClip,
+  ultimateAttackClipFor,
+  type AttackClip,
+  type AttackFrameState,
+} from "../core/attackAnim";
 import {
   buildMapForSelection,
   listLandmarks,
@@ -499,15 +590,18 @@ import {
 } from "../core/landmarks";
 import {
   markRegionVisited,
+  regionKeyFromCell,
   regionSpawnRateMul,
-  stepRegionDwell,
+  stepRegionDwellByKey,
 } from "../core/regions";
 import { peekNextRewardPrompt } from "../core/rewardQueue";
 import { Ui, type HudData } from "../ui/ui";
+import { activeStatusEffects } from "../ui/hudState";
 import { ParticleFx } from "./particles";
 import { SkillImpactVfx } from "./skillImpactVfx";
 import { FX_COLOR } from "./fxPalette";
 import { SpriteFxPools } from "./spriteFxPools";
+import { WeaponTrailFx } from "./weaponTrailFx";
 import { WorldDressingPool } from "./worldDressing";
 import { GroundChunkPool } from "./groundChunks";
 import { MapPropPool } from "./propPool";
@@ -533,6 +627,7 @@ import {
   SKILL_ACQUIRE_RANGE_BONUS,
 } from "../core/skillPatterns";
 import {
+  basicAttackVisualFor,
   orbitBodyTextureKey,
   skillSigilTextureKey,
   skillSignatureFor,
@@ -549,6 +644,16 @@ import {
 /* ------------------------------------------------------------------ */
 /* 常量                                                                 */
 /* ------------------------------------------------------------------ */
+
+/** 场景层拥有的浏览器 localStorage 适配器；core/meta 保持纯逻辑只接收 StorageLike */
+function browserMetaStorage(): StorageLike | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 function applyCameraForMap(
   cam: Phaser.Cameras.Scene2D.Camera,
@@ -567,11 +672,22 @@ function applyCameraForMap(
   cam.setBackgroundColor(cameraBgColorForTheme(map.theme));
 }
 
-const STATUS_RING_COLORS: Record<"slow" | "windup" | "treasure", number> = {
+const STATUS_RING_COLORS: Record<
+  "freeze" | "slow" | "windup" | "treasure",
+  number
+> = {
+  freeze: 0xd8f6ff,
   slow: 0x7ad7ff,
-  windup: 0xff7a45,
+  windup: 0xff5c7a,
   treasure: 0xffd75e,
 };
+/** 敌方预警统一视觉语言：暗底 + 赤红描边 + 亮粉高光（与玩家技能饱和色区分） */
+const ENEMY_WARN = {
+  base: 0x1b0a12,
+  edge: 0xff5c7a,
+  hot: 0xffd0d8,
+  fill: 0x6b1024,
+} as const;
 
 const MAX_ENEMIES = BALANCE.scene.maxEnemies;
 const MAX_BULLETS = BALANCE.scene.maxBullets;
@@ -596,7 +712,8 @@ const FROST_BURST_QUEUE_MAX = BALANCE.scene.frostBurstQueueMax;
 const MEDIC_CANDIDATE_CAP = BALANCE.scene.medicCandidateCap;
 const DOT_DAMAGE_OPTS = { isDot: true } as const;
 const DOT_STEP_SCRATCH: DotStepResult = { hpAfter: 0, lifesteal: 0 };
-type EnemyShotKind = "orb" | "frost-mother" | "frost-child" | "hook";
+type EnemyShotKind = EnemyShotVisualKind;
+const ARCHER_ARROW_COLOR = 0xffc15a;
 type EnemyHazardKind = "net" | "poison";
 const MAX_LEVELUP_CHOICES = BALANCE.scene.maxLevelupChoices;
 const MAX_CHESTS = BALANCE.scene.maxChests;
@@ -604,6 +721,8 @@ const CHEST_PICKUP_RADIUS = BALANCE.scene.chestPickupRadius;
 const MAX_FLAME_WALLS = BALANCE.scene.maxFlameWalls;
 const MAX_GROUND_MINES = BALANCE.scene.maxGroundMines;
 const MAX_SUPPLY_BEACONS = BALANCE.scene.maxSupplyBeacons;
+const MAX_METEOR_STRIKES = BALANCE.scene.maxMeteorStrikes;
+const MAX_BLIGHT_POOLS = BALANCE.scene.maxBlightPools;
 const MAX_BOSS_ACTIONS = BALANCE.scene.maxBossActions;
 const BOSS_SHOT_OPTS = { life: 5.5, radius: 0.24 };
 function isNormalCoinSlot(c: CoinEntity): boolean {
@@ -653,16 +772,7 @@ function tileHash(tx: number, ty: number, seed = 0): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** 会发光的特殊地形（地表光晕 + 配色 / 脉动参数） */
-const TERRAIN_GLOW: Partial<
-  Record<
-    string,
-    { color: number; radius: number; alpha: number; speed: number }
-  >
-> = {
-  // 仅单格符文保留地面光晕；岩浆/沼泽/冰面已由连续混合层着色，不再按格叠圆斑（否则呈「波点」网格）
-  rune: { color: 0xf4ce62, radius: 0.95, alpha: 0.5, speed: 2.6 },
-};
+/* 会发光的特殊地形规格已下沉到 core/terrainFx.ts（terrainGlowSampleFor：水/岩浆/毒沼/冰面/符文） */
 
 /* ------------------------------------------------------------------ */
 /* 实体类型（对象池槽位）                                               */
@@ -738,10 +848,12 @@ interface EnemyEntity {
   bossKind?: BossKindId;
   /** 大关 Boss 技能循环状态 */
   bossBrain?: BossBrain | null;
+  /** 立牌基准显示缩放（动作姿态在此基础上乘 squash/stretch） */
+  baseScale: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
-/** 敌方投射物（萨满暗影弹 / 霜星母弹 / 冰晶子晶，对象池） */
+/** 敌方投射物（萨满暗影弹 / 霜星母弹 / 冰晶子晶 / 弩手箭矢，对象池） */
 interface EnemyShotEntity {
   active: boolean;
   kind: EnemyShotKind;
@@ -752,6 +864,8 @@ interface EnemyShotEntity {
   life: number;
   radius: number;
   damage: number;
+  /** 发射者 activationId（0 表示无来源，用于武僧大招反震定位攻击者） */
+  sourceId: number;
   color: number;
   /** 母弹到期或撞墙裂变时的子晶单颗伤害 */
   burstDamage: number;
@@ -759,6 +873,10 @@ interface EnemyShotEntity {
   slowDuration: number;
   /** 钩索命中后的拉拽距离（仅 hook 使用） */
   pullDistance: number;
+  /** 拖尾粒子节流计时 */
+  trailTimer: number;
+  /** 飞行自转/脉动相位种子 */
+  phase: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -781,6 +899,8 @@ interface EnemyHazardEntity {
   tickDamage: number;
   tickEvery: number;
   tickTimer: number;
+  /** 布置者 activationId（0 表示无来源） */
+  sourceId: number;
 }
 
 interface FrostBurstSlot {
@@ -791,6 +911,7 @@ interface FrostBurstSlot {
   damage: number;
   slowPct: number;
   slowDuration: number;
+  sourceId: number;
 }
 
 interface MedicCandidateSlot {
@@ -817,6 +938,8 @@ interface BlastEntity {
   color?: number;
   radius: number;
   damage: number;
+  /** 引爆者 activationId（0 表示无来源） */
+  sourceId: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -877,6 +1000,18 @@ interface GroundMineEntity extends MineState {
   y: number;
 }
 
+/** 陨石雨落点（固定槽位，预警后落地冲击） */
+interface MeteorStrikeEntity extends MeteorStrikeState {
+  x: number;
+  y: number;
+}
+
+/** 腐蚀毒池（固定槽位，持续范围侵蚀与减速） */
+interface BlightPoolEntity extends BlightPoolState {
+  x: number;
+  y: number;
+}
+
 /** 空投补给信标（固定槽位，落地后限时开启） */
 interface SupplyBeaconEntity {
   active: boolean;
@@ -904,6 +1039,8 @@ interface SpawnMark {
 interface TerrainGlow {
   active: boolean;
   kind: TileKind;
+  texture: string;
+  additive: boolean;
   sx: number;
   sy: number;
   color: number;
@@ -953,6 +1090,9 @@ interface BulletEntity {
   hitCount: number;
   /** 弹体自转角速度（弧度/秒，战锤/盾类） */
   spin: number;
+  /** 命中分裂剩余代数与分裂索敌范围（战刃投掷 1→2→4→8） */
+  splitLeft: number;
+  splitRange: number;
   /** 回旋飞刃：去程自由追踪最近敌人、撞墙/到达行程后折返自身，去程/回程各命中一次 */
   boomerang: boolean;
   boomPhase: number;
@@ -962,6 +1102,8 @@ interface BulletEntity {
   motif: string;
   impactStyle: string;
   sourceTag?: string;
+  baseScale: number;
+  pulseSeed: number;
   sprite: Phaser.GameObjects.Image | null;
 }
 
@@ -1051,6 +1193,8 @@ interface ZoneEntity {
   slowDuration: number;
   /** 站在区域内的玩家每秒回复最大生命比例（圣光池） */
   healPctPerSec: number;
+  /** 是否跟随玩家移动（献祭光环等） */
+  followPlayer: boolean;
   sourceTag?: string;
   ring: Phaser.GameObjects.Image | null;
   fill: Phaser.GameObjects.Image | null;
@@ -1126,6 +1270,7 @@ export class GameScene extends Phaser.Scene {
   private playerSprite!: Phaser.GameObjects.Image;
   private playerGlow!: Phaser.GameObjects.Image;
   private enemyBars!: Phaser.GameObjects.Graphics;
+  private enemyGroundWarnings!: Phaser.GameObjects.Graphics;
   private keys!: Keys;
   private pf!: ParticleFx;
   private audio!: GameAudio;
@@ -1135,6 +1280,22 @@ export class GameScene extends Phaser.Scene {
   private impactVfx!: SkillImpactVfx;
   private readonly orbitCasts: OrbitCastEntity[] = [];
   private readonly shadowWhips: ShadowWhipSlot[] = [];
+  private arcaneBeamActive = false;
+  private arcaneBeamTime = 0;
+  private arcaneBeamTickInterval = 0.5;
+  private arcaneBeamTickTimer = 0;
+  private arcaneBeamTicksFired = 0;
+  private arcaneBeamMaxTicks = 1;
+  private arcaneBeamDamage = 0;
+  private arcaneBeamCritBonus = 0;
+  private arcaneBeamRange = 8;
+  private arcaneBeamHalfWidth = 1;
+  private arcaneBeamCount = 1;
+  private arcaneBeamSpreadRad = 0;
+  private arcaneBeamColor = 0;
+  private arcaneBeamSlowPct = 0;
+  private arcaneBeamSlowDur = 0;
+  private arcaneBeamSourceTag = "arcane-beam";
   private readonly callOffsetScratch = { x: 0, y: 0 };
   private readonly bulletWallScratch = { x: 0, y: 0 };
   private readonly shotWallScratch = { x: 0, y: 0 };
@@ -1143,8 +1304,21 @@ export class GameScene extends Phaser.Scene {
   private dressing!: WorldDressingPool;
   private playerAttackTimer = 0;
   private playerAttackDur = 0.32;
+  private playerAttackClip: AttackClip = "basic";
+  private playerAttackElapsed = 0;
+  private playerAttackAimAngle = 0;
+  private readonly playerAttackState: AttackFrameState = {
+    frame: 0,
+    phase: "windup",
+    progress: 0,
+    impact: false,
+  };
+  private weaponTrail!: WeaponTrailFx;
   private decoySprite: Phaser.GameObjects.Image | null = null;
   private ambientMoteTimer = 0;
+  private groundStepTimer = 0;
+  private groundStepX = 0;
+  private groundStepY = 0;
   private statusRings: Phaser.GameObjects.Graphics | null = null;
   private readonly statusColorCache = new Map<string, number>();
   private groundOriginX = 0;
@@ -1187,12 +1361,16 @@ export class GameScene extends Phaser.Scene {
   private run: RunState | null = null;
   private mode: Mode = "start";
   private player: PlayerBody = { x: 16.5, y: 16.5, radius: 0.34 };
+  private regionCellDx = Number.NaN;
+  private regionCellDy = Number.NaN;
+  private regionKey = "";
   private facing: Vec2 = { x: 0.7, y: 0.7 };
   private dashDir: Vec2 = { x: 0.7, y: 0.7 };
   private dashTimer = 0;
   /** 本次冲刺是否已触发过追猎沙漏命中判定 */
   private dashHourglassHit = false;
   private spawnTimer = 0;
+  private spawnBudget = 0;
   private terrainTimer = 0;
   private flowTimer = 0;
   private lastFlowTx = -1;
@@ -1229,6 +1407,7 @@ export class GameScene extends Phaser.Scene {
   private chainBoltCursor = 0;
   private corpseChainDepth = 0;
   private readonly chainExclude: number[] = [];
+  private readonly coneHitIds: number[] = [];
   private enemyShots: EnemyShotEntity[] = [];
   private enemyHazards: EnemyHazardEntity[] = [];
   private readonly timedAiOut: TimedAiResult = {
@@ -1236,6 +1415,16 @@ export class GameScene extends Phaser.Scene {
     timer: 0,
     cooldown: 0,
     fire: false,
+  };
+  private readonly timedAiState: TimedAiStateLike = {
+    phase: "chase",
+    timer: 0,
+    cooldown: 0,
+  };
+  private readonly timedAiSpec: TimedSkillSpec = {
+    cooldown: 0,
+    windup: 0,
+    recover: 0,
   };
   private readonly bomberAiOut: BomberAiResult = {
     phase: "chase",
@@ -1245,6 +1434,7 @@ export class GameScene extends Phaser.Scene {
   private readonly castPointScratch = { x: 0, y: 0 };
   private readonly radialShotScratch = { x: 0, y: 0 };
   private readonly orbitDirScratch = { x: 0, y: 0 };
+  private readonly archerAimScratch = { x: 0, y: 0 };
   private readonly hookPullScratch = { x: 0, y: 0 };
   private readonly hazardPulseOut = { fire: false, timer: 0 };
   private readonly summonPointsScratch = Array.from(
@@ -1269,6 +1459,7 @@ export class GameScene extends Phaser.Scene {
       damage: 0,
       slowPct: 0,
       slowDuration: 0,
+      sourceId: 0,
     }),
   );
   private frostBurstCount = 0;
@@ -1295,7 +1486,10 @@ export class GameScene extends Phaser.Scene {
   private flameWalls: FlameWallEntity[] = [];
   private groundMines: GroundMineEntity[] = [];
   private supplyBeacons: SupplyBeaconEntity[] = [];
+  private meteorStrikes: MeteorStrikeEntity[] = [];
+  private blightPools: BlightPoolEntity[] = [];
   private mineSpawnTimer = 0;
+  private meteorSpawnTimer = 0;
   private meta: MetaSave = createDefaultMeta();
   private bossTimer = BOSS_FIRST_TIME;
   private bossSpawnIndex = 0;
@@ -1308,6 +1502,11 @@ export class GameScene extends Phaser.Scene {
     damage: 0,
   };
   private damageTag = "skill";
+  private readonly reflectDamageOpts = {
+    sourceTag: "ult",
+    sourceX: 0,
+    sourceY: 0,
+  };
   private readonly dotSpreadScratch: DotSpreadSource = {
     key: "",
     dps: 0,
@@ -1353,7 +1552,10 @@ export class GameScene extends Phaser.Scene {
     this.flow = new FlowField();
     this.art = parseArtStyle(window.location.search);
     document.body.classList.toggle("art-v2", this.art.isV2);
+    document.body.classList.toggle("fx-low", this.art.fxLow);
+    this.applyThemeAtmosphere(this.map.theme);
     this.fxSprites = new SpriteFxPools(this, toScreen, this.art);
+    this.weaponTrail = new WeaponTrailFx(this);
     this.groundPool = new GroundChunkPool(this, this.art);
     this.groundPool.setMap(this.map);
     this.propPool = new MapPropPool(this, this.art);
@@ -1404,7 +1606,7 @@ export class GameScene extends Phaser.Scene {
       onClassPreview: (classId) => this.onClassPreview(classId),
     });
     this.ui.setAudioMuted(this.audio.muted);
-    this.meta = loadMetaSave();
+    this.meta = loadMetaSave(browserMetaStorage());
     this.ui.updateMetaSummary(formatMetaSummary(this.meta));
 
     this.playerGlow = this.add
@@ -1437,6 +1639,7 @@ export class GameScene extends Phaser.Scene {
       },
     });
     this.enemyBars = this.add.graphics().setDepth(2600);
+    this.enemyGroundWarnings = this.add.graphics().setDepth(-438);
     this.statusRings = this.add.graphics().setDepth(-445);
     const gp0 = toScreen(0, 0, 0);
     this.groundOriginX = gp0.x;
@@ -1550,6 +1753,7 @@ export class GameScene extends Phaser.Scene {
         healLock: 0,
         summoned: false,
         summonerId: 0,
+        baseScale: 1,
         sprite: null,
       });
     }
@@ -1587,8 +1791,12 @@ export class GameScene extends Phaser.Scene {
         boomPhase: 0,
         boomTravel: 0,
         boomMaxTravel: 0,
+        splitLeft: 0,
+        splitRange: 0,
         motif: "",
         impactStyle: "",
+        baseScale: 1,
+        pulseSeed: 0,
         sprite: null,
       });
     }
@@ -1650,6 +1858,7 @@ export class GameScene extends Phaser.Scene {
         slowPct: 0,
         slowDuration: 0.7,
         healPctPerSec: 0,
+        followPlayer: false,
         ring: null,
         fill: null,
         decal: null,
@@ -1703,6 +1912,7 @@ export class GameScene extends Phaser.Scene {
         timer: 0,
         radius: VOLATILE_RADIUS,
         damage: 0,
+        sourceId: 0,
         sprite: null,
       });
     }
@@ -1721,6 +1931,8 @@ export class GameScene extends Phaser.Scene {
       this.terrainGlows.push({
         active: false,
         kind: "floor",
+        texture: "fx-burst",
+        additive: true,
         sx: 0,
         sy: 0,
         color: 0xffffff,
@@ -1772,11 +1984,14 @@ export class GameScene extends Phaser.Scene {
         life: 0,
         radius: SPITTER_SHOT_RADIUS,
         damage: 1,
+        sourceId: 0,
         color: 0xb47ce8,
         burstDamage: 0,
         slowPct: 0,
         slowDuration: 0,
         pullDistance: 0,
+        trailTimer: 0,
+        phase: 0,
         sprite: null,
       });
     }
@@ -1797,6 +2012,7 @@ export class GameScene extends Phaser.Scene {
         tickDamage: 0,
         tickEvery: 0.5,
         tickTimer: 0,
+        sourceId: 0,
       });
     }
     this.initChestPool();
@@ -1840,6 +2056,24 @@ export class GameScene extends Phaser.Scene {
         glow: null,
       });
     }
+    for (let i = 0; i < MAX_METEOR_STRIKES; i++) {
+      this.meteorStrikes.push({
+        active: false,
+        x: 0,
+        y: 0,
+        warnTimer: 0,
+        impacted: false,
+      });
+    }
+    for (let i = 0; i < MAX_BLIGHT_POOLS; i++) {
+      this.blightPools.push({
+        active: false,
+        x: 0,
+        y: 0,
+        life: 0,
+        tickTimer: 0,
+      });
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -1867,6 +2101,7 @@ export class GameScene extends Phaser.Scene {
     this.mode = "playing";
 
     this.map = buildMapForSelection(mapSelection, seed);
+    this.applyThemeAtmosphere(this.map.theme);
     applyCameraForMap(this.cameras.main, this.map);
     this.cameras.main.startFollow(this.playerSprite, true, 0.12, 0.12);
     this.groundPool.setMap(this.map);
@@ -1877,12 +2112,19 @@ export class GameScene extends Phaser.Scene {
 
     this.player.x = this.map.spawn.x;
     this.player.y = this.map.spawn.y;
+    this.groundStepTimer = 0;
+    this.groundStepX = this.player.x;
+    this.groundStepY = this.player.y;
     this.player.radius = BALANCE.scene.playerRadius;
     this.facing = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     this.dashDir = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
+    this.regionCellDx = Number.NaN;
+    this.regionCellDy = Number.NaN;
+    this.regionKey = "";
     this.dashTimer = 0;
     this.dashHourglassHit = false;
-    this.spawnTimer = 0; // 首次立即刷怪
+    this.spawnTimer = 0; // 首次 tick 立即检查
+    this.spawnBudget = SPAWN_INITIAL_BUDGET;
     this.terrainTimer = 0;
     this.hudTimer = 0;
     this.flowTimer = 0;
@@ -1923,6 +2165,9 @@ export class GameScene extends Phaser.Scene {
     this.hideShowcaseProps();
     this.playerAttackTimer = 0;
     this.playerAttackDur = 0.32;
+    this.playerAttackClip = "basic";
+    this.playerAttackElapsed = 0;
+    this.weaponTrail?.clear();
     this.playerFacing.back = false;
     this.playerFacing.flip = false;
     this.playerSprite
@@ -2104,6 +2349,33 @@ export class GameScene extends Phaser.Scene {
       case "rogue":
         this.fxSprites.spawnSlash(wx + 0.5, wy - 0.2, -30, 0xc9a8ff, 2.2);
         break;
+      case "shaman":
+        this.pf.burst("spark", this.showcaseColor, wx + 0.4, wy - 0.4, 16, {
+          z: 0.5,
+          spread: 360,
+        });
+        this.spawnRing(wx, wy, this.showcaseColor, 2.4, 0.35, 0.8);
+        break;
+      case "demon-hunter":
+        this.fxSprites.spawnSlash(
+          wx + 0.4,
+          wy - 0.2,
+          -25,
+          this.showcaseColor,
+          2.4,
+        );
+        this.fxSprites.spawnSlash(
+          wx + 0.4,
+          wy - 0.2,
+          25,
+          this.showcaseColor,
+          2.4,
+        );
+        break;
+      case "monk":
+        this.fxSprites.spawnTwirl(wx, wy, 1.8, this.showcaseColor);
+        this.spawnBurst(wx, wy, this.showcaseColor, 0.4, 2.2, 0.2, 0.7);
+        break;
     }
   }
 
@@ -2158,6 +2430,7 @@ export class GameScene extends Phaser.Scene {
   private clearField(): void {
     this.clearLandmarkVisuals();
     this.fxSprites.clear();
+    this.weaponTrail?.clear();
     this.skillFx?.clear();
     for (const o of this.orbitCasts) {
       o.active = false;
@@ -2168,6 +2441,8 @@ export class GameScene extends Phaser.Scene {
     for (const w of this.shadowWhips) {
       w.active = false;
     }
+    this.arcaneBeamActive = false;
+    this.arcaneBeamTime = 0;
     this.dressing?.clear();
     this.statusRings?.clear();
     for (const e of this.enemies) {
@@ -2223,7 +2498,18 @@ export class GameScene extends Phaser.Scene {
       if (b.sprite) b.sprite.setVisible(false).setActive(false);
       if (b.glow) b.glow.setVisible(false).setActive(false);
     }
+    for (const m of this.meteorStrikes) {
+      m.active = false;
+      m.warnTimer = 0;
+      m.impacted = false;
+    }
+    for (const pool of this.blightPools) {
+      pool.active = false;
+      pool.life = 0;
+      pool.tickTimer = 0;
+    }
     this.mineSpawnTimer = 0;
+    this.meteorSpawnTimer = 0;
     this.inChestChoice = false;
     this.pendingChestOffers.clear();
     this.chestChoiceLabels = {};
@@ -2239,6 +2525,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.terrainGlowKey = "";
     this.enemyBars.clear();
+    this.enemyGroundWarnings.clear();
     this.playerGlow.setVisible(false).setAlpha(0);
     if (this.decoySprite) this.decoySprite.setVisible(false).setActive(false);
   }
@@ -2249,8 +2536,25 @@ export class GameScene extends Phaser.Scene {
 
   private onKeyDown(ev: KeyboardEvent): void {
     if (ev.repeat || ev.isComposing) return;
-    if (document.activeElement instanceof HTMLInputElement) return;
+    // 不拦截浏览器/系统快捷键（Cmd/Ctrl+R、Cmd+1 等）
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const ae = document.activeElement;
+    if (
+      ae instanceof HTMLInputElement ||
+      ae instanceof HTMLTextAreaElement ||
+      ae instanceof HTMLSelectElement ||
+      (ae instanceof HTMLElement && ae.isContentEditable)
+    ) {
+      return;
+    }
     const key = ev.key;
+    // 焦点在按钮/链接上时让空格/回车激活控件，不被冲刺快捷键抢占
+    if (
+      (ae instanceof HTMLButtonElement || ae instanceof HTMLAnchorElement) &&
+      (key === " " || key === "Spacebar" || key === "Enter")
+    ) {
+      return;
+    }
     if (key === " " || key === "Spacebar") {
       if (this.mode === "playing") {
         ev.preventDefault();
@@ -2294,8 +2598,8 @@ export class GameScene extends Phaser.Scene {
     writeJoystickInput(
       dx,
       dy,
-      JOYSTICK_MAX_RADIUS_PX,
-      JOYSTICK_DEADZONE_PX,
+      JOYSTICK_MAX_RADIUS_PX * PAGE_SCALE,
+      JOYSTICK_DEADZONE_PX * PAGE_SCALE,
       this.stickInput,
     );
     this.stickVec.x = this.stickInput.x;
@@ -2340,6 +2644,7 @@ export class GameScene extends Phaser.Scene {
   private tryDash(): void {
     const run = this.run;
     if (!run || this.mode !== "playing") return;
+    if (isChannelingUlt(run)) return;
     if (run.dashCooldown > 0 || this.dashTimer > 0) return;
     const dir = this.readMoveDir();
     const dx = dir.x !== 0 || dir.y !== 0 ? dir.x : this.facing.x;
@@ -2349,9 +2654,23 @@ export class GameScene extends Phaser.Scene {
     this.facing = { ...this.dashDir };
     this.dashTimer = DASH_TIME;
     this.dashHourglassHit = false;
-    run.dashCooldown = DASH_COOLDOWN * run.modifiers.cooldownMul;
+    run.dashCooldown =
+      DASH_COOLDOWN * run.modifiers.cooldownMul * run.modifiers.dashCooldownMul;
     run.invuln = Math.max(run.invuln, DASH_INVULN_DURATION);
     armPerfectDodge(run);
+    if (run.modifiers.dhDashShieldPct > 0) {
+      grantShield(
+        run,
+        run.modifiers.dhDashShieldPct,
+        Math.max(0.1, run.modifiers.dhDashShieldDur),
+      );
+    }
+    if (run.modifiers.dashGuardDuration > 0) {
+      run.dashGuardTimer = Math.max(
+        run.dashGuardTimer,
+        run.modifiers.dashGuardDuration,
+      );
+    }
     this.audio.sfx.dash();
     this.pf.burst("smoke", FX_COLOR.steel, this.player.x, this.player.y, 5, {
       z: 0.15,
@@ -2398,16 +2717,81 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  /** 固定职业主动技能（法师唤醒）：每秒回复 10% 最大生命与法力，持续 10 秒 */
+  /** 固定职业主动技能：法师唤醒（回血回蓝）/ 萨满大地护盾（层数减伤受击回血）/ 猎人向后跳跃（后跳 + 回血） */
   private tryClassSkill(): void {
     const run = this.run;
     if (!run || this.mode !== "playing") return;
+    if (isChannelingUlt(run)) return;
     const def = run.classDef.classSkill;
-    if (!def || !startClassSkill(run)) return;
+    if (!def) return;
+    const hpBefore = run.hp;
+    if (!startClassSkill(run)) return;
+    this.triggerPlayerAttackAnim(
+      this.player.x + this.facing.x,
+      this.player.y + this.facing.y,
+      0.34,
+      "cast",
+    );
+    const healed = run.hp - hpBefore;
     const p = this.player;
     const col = colorNum(run.classDef.color);
+    if ((def.backDashDistanceMul ?? 0) > 0) {
+      const dir = moveBackSwingDir(
+        run.moveFacingX,
+        run.moveFacingY,
+        this.facing.x,
+        this.facing.y,
+      );
+      const distance = classSkillBackJumpDistance(def);
+      const startX = p.x;
+      const startY = p.y;
+      const steps = Math.max(1, Math.ceil(distance / 0.25));
+      this.audio.sfx.dash();
+      this.pf.burst("smoke", col, startX, startY, 8, { z: 0.2 });
+      for (let i = 0; i < steps; i++) {
+        const res = moveWithCollision(
+          this.map,
+          p,
+          dir.x * (distance / steps),
+          dir.y * (distance / steps),
+        );
+        if (res.hitX && res.hitY) break;
+      }
+      this.pf.burst("smoke", 0xdfe7e2, startX, startY, 6, { z: 0.15 });
+      this.pf.burst("spark", col, p.x, p.y, 10, { z: 0.35 });
+      this.pf.burst("heal", col, p.x, p.y, 8, { z: 0.35 });
+      this.spawnRing(startX, startY, col, 1.2, 0.25, 0.65);
+      this.spawnRing(p.x, p.y, col, 1.0, 0.25, 0.65);
+      this.spawnFloatLabel(
+        p.x,
+        p.y - 0.55,
+        `${def.name}${healed > 0.5 ? ` +${Math.round(healed)}` : ""}`,
+        run.classDef.color,
+      );
+      this.syncHud();
+      return;
+    }
+    if (isClassSkillChargeShield(run)) {
+      const charges = run.classSkillCharges;
+      this.audio.sfx.skill("shield");
+      this.skillFx.spawnSigil(p.x, p.y, 2.2, "shield", col, 4, {
+        alpha: 0.85,
+        followPlayer: true,
+      });
+      this.spawnRing(p.x, p.y, col, 2.3, 0.35, 0.85);
+      this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.35 });
+      this.pf.burst("spark", 0xf4d37e, p.x, p.y, 10, { z: 0.4 });
+      this.spawnFloatLabel(
+        p.x,
+        p.y - 0.55,
+        `${def.name} ${charges}层`,
+        "#c8e6a0",
+      );
+      this.syncHud();
+      return;
+    }
     this.audio.sfx.skill("ice");
-    this.skillFx.spawnSigil(p.x, p.y, 2.4, "rune", col, def.duration, {
+    this.skillFx.spawnSigil(p.x, p.y, 2.4, "rune", col, def.duration ?? 10, {
       alpha: 0.85,
       followPlayer: true,
     });
@@ -2433,6 +2817,12 @@ export class GameScene extends Phaser.Scene {
     const def = run.classDef;
     const area = run.modifiers.areaMul;
     run.ultCooldown = def.ultimate.cooldown * run.modifiers.cooldownMul;
+    this.triggerPlayerAttackAnim(
+      this.player.x + this.facing.x,
+      this.player.y + this.facing.y,
+      0.42,
+      ultimateAttackClipFor(def.id),
+    );
     const col = colorNum(def.color);
     this.audio.sfx.ult();
     const prevDamageTag = this.damageTag;
@@ -2674,6 +3064,144 @@ export class GameScene extends Phaser.Scene {
           this.cameras.main.shake(80, 0.004);
           break;
         }
+        case "shaman": {
+          run.ultTimer = def.ultimate.duration;
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            2.2,
+            "rune",
+            col,
+            def.ultimate.duration,
+            { alpha: 0.88, followPlayer: true },
+          );
+          this.skillFx.spawnVerticalPillar(
+            this.player.x,
+            this.player.y,
+            1.5,
+            10,
+            col,
+            0.6,
+            "arcane",
+          );
+          this.spawnRing(this.player.x, this.player.y, col, 3.2, 0.35, 0.85);
+          this.pf.burst("spark", col, this.player.x, this.player.y, 22, {
+            z: 0.45,
+          });
+          this.pf.burst("ember", col, this.player.x, this.player.y, 12, {
+            z: 0.35,
+          });
+          this.spawnFloatLabel(
+            this.player.x,
+            this.player.y - 0.6,
+            "嗜血术!",
+            def.color,
+          );
+          break;
+        }
+        case "monk": {
+          run.ultTimer = def.ultimate.duration;
+          this.dashTimer = 0;
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            2.4,
+            "rune",
+            col,
+            def.ultimate.duration,
+            { alpha: 0.88, followPlayer: true },
+          );
+          this.skillFx.spawnVerticalPillar(
+            this.player.x,
+            this.player.y,
+            1.5,
+            10,
+            0xffd166,
+            0.6,
+            "holy",
+          );
+          this.spawnRing(this.player.x, this.player.y, col, 2.8, 0.35, 0.85);
+          this.pf.burst("heal", 0xffd166, this.player.x, this.player.y, 18, {
+            z: 0.35,
+          });
+          this.pf.burst("spark", col, this.player.x, this.player.y, 12, {
+            z: 0.4,
+          });
+          this.spawnFloatLabel(
+            this.player.x,
+            this.player.y - 0.55,
+            `${def.ultimate.name}!`,
+            "#ffd166",
+          );
+          break;
+        }
+        case "demon-hunter": {
+          run.ultTimer = def.ultimate.duration;
+          if (run.modifiers.dhTransformHealPct > 0) {
+            const healed = heal(
+              run,
+              run.maxHp * run.modifiers.dhTransformHealPct,
+            );
+            if (healed > 0.5) {
+              this.spawnFloatLabel(
+                this.player.x,
+                this.player.y - 0.5,
+                `+${Math.round(healed)}`,
+                "#a6f26a",
+              );
+            }
+          }
+          const radius = BALANCE.run.ultDemonHunterNovaRadius * area;
+          const dmg =
+            skillBaseDamage(
+              run,
+              def.startSkill,
+              masteryStartCardId(run.classDef.id),
+            ) * BALANCE.run.ultDemonHunterNovaDamageMul;
+          let roll: { amount: number; crit: boolean } | null = null;
+          this.resolveEnemyTargets(
+            (e) =>
+              Math.hypot(e.x - this.player.x, e.y - this.player.y) <=
+              radius + e.radius,
+            (e) => {
+              roll ??= this.rollPlayerDamage(dmg, ultCritBonus(run));
+              this.damageEnemy(e, roll!.amount, roll!.crit, true);
+            },
+          );
+          this.skillFx.spawnSigil(
+            this.player.x,
+            this.player.y,
+            2.4,
+            "dark-eye",
+            col,
+            def.ultimate.duration,
+            { alpha: 0.9, followPlayer: true },
+          );
+          this.skillFx.spawnVerticalPillar(
+            this.player.x,
+            this.player.y,
+            1.6,
+            12,
+            col,
+            0.6,
+            "arcane",
+          );
+          this.spawnRing(this.player.x, this.player.y, col, radius, 0.4, 0.9);
+          this.spawnBurst(
+            this.player.x,
+            this.player.y,
+            col,
+            0.45,
+            radius,
+            0.3,
+            0.8,
+          );
+          this.pf.burst("ember", col, this.player.x, this.player.y, 22, {
+            z: 0.4,
+          });
+          this.cameras.main.shake(90, 0.005);
+          break;
+        }
       }
     } finally {
       this.damageTag = prevDamageTag;
@@ -2739,17 +3267,11 @@ export class GameScene extends Phaser.Scene {
     tickPerfectDodge(run, dt);
     const bladeStormTicks = tickRogueBladeStorm(run, dt);
     for (let i = 0; i < bladeStormTicks; i++) this.castRogueBladeStormTick();
-    if (run.ultTimer > 0) run.ultTimer = Math.max(0, run.ultTimer - dt);
-    if (run.shieldTimer > 0) {
-      run.shieldTimer -= dt;
-      if (run.shieldTimer <= 0) {
-        run.shieldTimer = 0;
-        run.shield = 0;
-      }
-    }
+    tickMonkUltDrinkInPlace(run, dt);
+    tickUltAndShieldTimers(run, dt);
 
     this.updatePlayer(dt);
-    stepRegionDwell(run.regions, this.player.x, this.player.y, dt);
+    this.stepCurrentRegionDwell(dt);
     this.updateUltAura(dt);
     this.updateFlow(dt);
     this.updateTerrainTick(dt);
@@ -2757,7 +3279,9 @@ export class GameScene extends Phaser.Scene {
     regenMana(run, dt);
     regenEnergy(run, dt);
     tickClassSkill(run, dt);
-    if (regenRage(run, dt)) this.castFinisher();
+    regenRage(run, dt);
+    tickFinisherCooldown(run, dt * cdMul);
+    if (canAutoCastFinisher(run)) this.castFinisher();
     const chaliceDrops = stepRelicTimers(run, dt);
     for (let i = 0; i < chaliceDrops; i++) {
       this.dropHealOrb(
@@ -2799,11 +3323,13 @@ export class GameScene extends Phaser.Scene {
     this.fxSprites.update(dt);
     this.updateOrbitCasts(dt);
     this.updateShadowWhips(dt);
+    this.updateArcaneBeam(dt);
     this.skillFx.update(dt, this.player.x, this.player.y);
     this.dressing.update(dt, run.time);
+    this.updateGroundFootsteps(dt);
     this.updateStatusRings();
     const moteKind = ambientThemeMoteKind(this.map.theme);
-    if (moteKind && !this.art.fxLow) {
+    if (!this.art.fxLow) {
       this.ambientMoteTimer -= dt;
       if (this.ambientMoteTimer <= 0) {
         this.ambientMoteTimer = 0.16;
@@ -2811,7 +3337,7 @@ export class GameScene extends Phaser.Scene {
         const rad = run.fxRng.range(3.5, 8);
         this.pf.burst(
           moteKind,
-          moteKind === "ember" ? 0xff9c46 : 0xbdeeff,
+          groundPaletteFor(this.map.theme).moteColor,
           this.player.x + Math.cos(ang) * rad,
           this.player.y + Math.sin(ang) * rad,
           1,
@@ -2852,6 +3378,21 @@ export class GameScene extends Phaser.Scene {
         this.run?.regions,
       );
     }
+  }
+
+  /** 按缓存片区 key 推进滞留计时，避免每帧构造坐标对象与 key 字符串 */
+  private stepCurrentRegionDwell(dt: number): void {
+    const run = this.run;
+    if (!run) return;
+    const size = BALANCE.mapgen.districtSize;
+    const dx = Math.floor(this.player.x / size);
+    const dy = Math.floor(this.player.y / size);
+    if (dx !== this.regionCellDx || dy !== this.regionCellDy) {
+      this.regionCellDx = dx;
+      this.regionCellDy = dy;
+      this.regionKey = regionKeyFromCell(dx, dy);
+    }
+    stepRegionDwellByKey(run.regions, this.regionKey, dt);
   }
 
   private updateMapStreaming(forcePrime: boolean): void {
@@ -2947,6 +3488,7 @@ export class GameScene extends Phaser.Scene {
       this.landmarkScanTimer = 0.25;
       this.nearbyLandmarks = listLandmarks(this.map, px, py, 64);
       this.syncLandmarkRingVisuals(run.landmarks);
+      this.checkHouseChests(run);
       // 附近地标的环境微光粒子（用表现随机流，不消耗玩法 rng）
       for (const lm of this.nearbyLandmarks) {
         const d2 = (lm.x - px) ** 2 + (lm.y - py) ** 2;
@@ -3097,6 +3639,41 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 玩家走进可进入小屋时，在该屋室内宝箱位生成一次性宝箱 */
+  private checkHouseChests(run: RunState): void {
+    const px = this.player.x;
+    const py = this.player.y;
+    const ptx = Math.floor(px);
+    const pty = Math.floor(py);
+    const structs = listStructuresInRect(
+      this.map,
+      ptx - 1,
+      pty - 1,
+      ptx + 1,
+      pty + 1,
+    );
+    for (const s of structs) {
+      if (s.role !== "house" || !s.chestSpot) continue;
+      if (run.lootedHouseChests[s.id]) continue;
+      if (!structureContainsPoint(s, px, py)) continue;
+      run.lootedHouseChests[s.id] = true;
+      const tier = houseChestTierFor(s);
+      const col = tier === "gold" ? 0xffd166 : 0xd7e0ee;
+      this.dropChest(s.chestSpot.x, s.chestSpot.y, tier);
+      this.audio.sfx.cardPick();
+      this.spawnRing(s.cx, s.cy, col, 2.2, 0.4, 0.7);
+      this.pf.burst("spark", col, s.chestSpot.x, s.chestSpot.y, 12, {
+        z: 0.3,
+      });
+      this.spawnFloatLabel(
+        px,
+        py - 0.6,
+        "屋内发现宝箱！",
+        tier === "gold" ? "#ffd166" : "#d7e0ee",
+      );
+    }
+  }
+
   private spawnCacheGuards(
     cx: number,
     cy: number,
@@ -3243,7 +3820,7 @@ export class GameScene extends Phaser.Scene {
       moveY = this.dashDir.y;
       run.moveFacingX = moveX;
       run.moveFacingY = moveY;
-    } else {
+    } else if (!isChannelingUlt(run)) {
       const dir = this.readMoveDir();
       if (dir.x !== 0 || dir.y !== 0) {
         this.facing.x = dir.x;
@@ -3300,43 +3877,101 @@ export class GameScene extends Phaser.Scene {
   private triggerPlayerAttackAnim(
     targetX: number,
     targetY: number,
-    duration: number,
+    duration = 0.32,
+    clip: AttackClip = "basic",
   ): void {
-    if (!this.art.isV2 || this.mode !== "playing") return;
-    this.playerAttackDur = duration;
-    this.playerAttackTimer = duration;
+    if (!this.art.isV2 || this.mode !== "playing" || !this.run) return;
+    const classId = this.run.classDef.id;
+    const resolved = resolveAttackClip(classId, clip);
+    this.playerAttackClip = resolved;
+    this.playerAttackDur =
+      resolved === "basic"
+        ? attackClipDuration("basic", { classId, duration })
+        : attackClipDuration(resolved, { classId });
+    this.playerAttackTimer = this.playerAttackDur;
+    this.playerAttackElapsed = 0;
     const sdir = worldDirToScreen(
       targetX - this.player.x,
       targetY - this.player.y,
     );
+    this.playerAttackAimAngle = Math.atan2(sdir.y, sdir.x);
     stepUnitFacing(this.playerFacing, sdir.x, sdir.y, this.art);
     this.playerSprite.setFlipX(this.playerFacing.flip);
   }
 
   private updatePlayerAnim(dt: number, moving: boolean): void {
-    if (this.art.isV2 && this.run && this.playerAttackTimer > 0) {
+    const run = this.run;
+    if (this.art.isV2 && run && this.playerAttackTimer > 0) {
       this.playerAttackTimer = Math.max(0, this.playerAttackTimer - dt);
-      const heroBase = `hero-${this.run.classDef.id}`;
-      const atkKey = attackTextureKey(heroBase, true);
-      if (this.playerSprite.texture.key !== atkKey) {
-        this.playerSprite
-          .setTexture(atkKey)
-          .setOrigin(0.5, this.art.unitOriginY)
-          .setScale(unitDisplayScale(this.art, heroBase));
-      }
-      this.playerSprite
-        .setFlipX(this.playerFacing.flip)
-        .setFrame(
-          attackFrameAt(
-            this.playerAttackDur - this.playerAttackTimer,
-            this.playerAttackDur,
-          ),
+      this.playerAttackElapsed = this.playerAttackDur - this.playerAttackTimer;
+      const state = attackFrameStateInto(
+        this.playerAttackElapsed,
+        this.playerAttackDur,
+        this.playerAttackClip,
+        this.playerAttackState,
+      );
+      const foot = toScreen(this.player.x, this.player.y);
+      const swingK = attackSwingProgress(
+        this.playerAttackElapsed,
+        this.playerAttackDur,
+        this.playerAttackClip,
+      );
+      this.weaponTrail.update(
+        dt,
+        run.classDef.id,
+        this.playerAttackClip,
+        this.playerAttackAimAngle,
+        foot.x,
+        foot.y,
+        swingK,
+        depthOf(this.player.x, this.player.y) + 0.72,
+      );
+      // 站立时播放完整动作序列；移动中至少播放前摇+出手帧（保证攻击姿态可见），
+      // 收势阶段再切回奔跑帧，兼顾可见动作与避免长时间站立滑步。
+      const showAction =
+        !moving || state.phase === "windup" || state.phase === "active";
+      if (showAction) {
+        const heroBase = `hero-${run.classDef.id}`;
+        let atkKey = heroAttackSheetKey(
+          run.classDef.id,
+          this.playerAttackClip,
+          this.playerFacing.back,
+          true,
         );
-      if (this.playerAttackTimer > 0) return;
+        if (!this.textures.exists(atkKey)) {
+          atkKey = heroAttackSheetKey(
+            run.classDef.id,
+            "basic",
+            this.playerFacing.back,
+            true,
+          );
+        }
+        if (this.playerSprite.texture.key !== atkKey) {
+          this.playerSprite
+            .setTexture(atkKey)
+            .setOrigin(0.5, this.art.unitOriginY)
+            .setScale(unitDisplayScale(this.art, heroBase));
+        }
+        this.playerSprite
+          .setFlipX(this.playerFacing.flip)
+          .setFrame(state.frame);
+        if (this.playerAttackTimer > 0) return;
+      }
+    } else if (this.art.isV2 && run) {
+      // 非攻击帧也推进拖尾渐隐
+      this.weaponTrail.update(
+        dt,
+        run.classDef.id,
+        this.playerAttackClip,
+        this.playerAttackAimAngle,
+        0,
+        0,
+        -1,
+        0,
+      );
     }
-
-    if (this.art.isV2 && this.run) {
-      const heroBase = `hero-${this.run.classDef.id}`;
+    if (this.art.isV2 && run) {
+      const heroBase = `hero-${run.classDef.id}`;
       const baseKey = unitTextureKey(
         heroBase,
         this.playerFacing.back,
@@ -3385,15 +4020,18 @@ export class GameScene extends Phaser.Scene {
     const prevTag = this.damageTag;
     this.damageTag = "ult";
     try {
-      const roll = this.rollPlayerDamage(
-        rogueBladeStormTickDamage(run),
-        ultCritBonus(run),
-        false,
-        false,
-      );
+      let roll: { amount: number; crit: boolean } | null = null;
       this.resolveEnemyTargets(
         (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
-        (e) => this.damageEnemy(e, roll.amount, roll.crit, true),
+        (e) => {
+          roll ??= this.rollPlayerDamage(
+            rogueBladeStormTickDamage(run),
+            ultCritBonus(run),
+            false,
+            false,
+          );
+          this.damageEnemy(e, roll.amount, roll.crit, true);
+        },
       );
     } finally {
       this.damageTag = prevTag;
@@ -3406,6 +4044,7 @@ export class GameScene extends Phaser.Scene {
       p.x + Math.cos(run.time * 14),
       p.y + Math.sin(run.time * 14),
       0.3,
+      "spin",
     );
   }
 
@@ -3420,9 +4059,11 @@ export class GameScene extends Phaser.Scene {
     const ang = run.fxRng.range(0, Math.PI * 2);
     const rad = run.fxRng.range(0.35, 0.85);
     const preset =
-      run.classDef.id === "hunter" || run.classDef.id === "rogue"
-        ? "spark"
-        : "ember";
+      run.classDef.id === "monk"
+        ? "heal"
+        : run.classDef.id === "hunter" || run.classDef.id === "rogue"
+          ? "spark"
+          : "ember";
     this.pf.burst(
       preset,
       col,
@@ -3483,7 +4124,11 @@ export class GameScene extends Phaser.Scene {
       Math.floor(this.player.y),
     );
     const base = terrainCooldownRecoveryMul(kind, this.terrainEvent.active);
-    return base * frenzyCooldownRecoveryMul(this.run?.frenzyTimer ?? 0);
+    return (
+      base *
+      frenzyCooldownRecoveryMul(this.run?.frenzyTimer ?? 0) *
+      (this.run ? ultCooldownRecoveryMul(this.run) : 1)
+    );
   }
 
   private updateTerrainEvents(dt: number): void {
@@ -3516,6 +4161,8 @@ export class GameScene extends Phaser.Scene {
       if (started === "flame-wall") this.spawnFlameWall();
       else if (started === "minefield") this.mineSpawnTimer = 0;
       else if (started === "supply-drop") this.spawnSupplyBeacon();
+      else if (started === "meteor-rain") this.meteorSpawnTimer = 0;
+      else if (started === "blight-pools") this.spawnBlightPools();
     }
     const active = this.terrainEvent.active;
     if (!active || !isTileTerrainEvent(active)) {
@@ -3672,11 +4319,218 @@ export class GameScene extends Phaser.Scene {
         this.spawnMine();
       }
     }
+    if (this.terrainEvent.active === "meteor-rain") {
+      this.meteorSpawnTimer -= dt;
+      while (this.meteorSpawnTimer <= 0) {
+        this.meteorSpawnTimer += METEOR_SPAWN_INTERVAL;
+        this.spawnMeteorStrike();
+      }
+    }
     this.updateFlameWalls(dt);
     if (this.mode !== "playing") return;
     this.updateGroundMines(dt);
     if (this.mode !== "playing") return;
+    this.updateMeteorStrikes(dt);
+    if (this.mode !== "playing") return;
+    this.updateBlightPools(dt);
+    if (this.mode !== "playing") return;
     this.updateSupplyBeacons(dt);
+  }
+
+  private spawnMeteorStrike(): void {
+    const run = this.run;
+    if (!run) return;
+    let slot = this.meteorStrikes.find((s) => !s.active);
+    if (!slot) {
+      slot = this.meteorStrikes.reduce((oldest, s) =>
+        s.warnTimer > oldest.warnTimer ? s : oldest,
+      );
+    }
+    if (!slot) return;
+    const p = this.player;
+    const spot = pickSpotAround(
+      run.rng,
+      p.x,
+      p.y,
+      METEOR_SPAWN_MIN_DIST,
+      METEOR_SPAWN_MAX_DIST,
+      (x, y) => {
+        if (!inPlayableBounds(this.map, x, y, 1.5)) return false;
+        if (isBlockedAt(this.map, x, y, 0.5)) return false;
+        return true;
+      },
+      12,
+    );
+    if (!spot) return;
+    slot.x = spot.x;
+    slot.y = spot.y;
+    resetMeteorStrike(slot);
+  }
+
+  private updateMeteorStrikes(dt: number): void {
+    for (const strike of this.meteorStrikes) {
+      if (!strike.active) continue;
+      const result = stepMeteorStrike(strike, dt);
+      if (result === "impact") {
+        this.explodeMeteorStrike(strike);
+        if (this.mode !== "playing") return;
+      }
+    }
+  }
+
+  private explodeMeteorStrike(strike: MeteorStrikeEntity): void {
+    const x = strike.x;
+    const y = strike.y;
+    this.audio.sfx.blast();
+    this.spawnRing(x, y, 0xff7a3d, METEOR_RADIUS, 0.32, 0.9);
+    this.spawnBurst(x, y, 0xffb066, 0.35, METEOR_RADIUS, 0.3, 0.9);
+    this.pf.burst("ember", 0xff7a3d, x, y, 16, { z: 0.35 });
+    this.pf.burst("smoke", 0x6a5a50, x, y, 6, { z: 0.25 });
+    this.cameras.main.shake(60, 0.0045);
+    this.resolveEnemyTargets(
+      (e) =>
+        e.active && Math.hypot(e.x - x, e.y - y) <= METEOR_RADIUS + e.radius,
+      (e) => {
+        const activationId = e.activationId;
+        this.damageEnemy(e, METEOR_MONSTER_DAMAGE, false, false, {
+          sourceTag: "terrain:meteor",
+          isDot: false,
+        });
+        if (!isSameActiveTarget(e, activationId)) return;
+        if (METEOR_DOT_DPS > 0 && METEOR_DOT_DURATION > 0) {
+          this.applyDot(
+            e,
+            METEOR_DOT_DPS,
+            METEOR_DOT_DURATION,
+            0,
+            0,
+            0,
+            0,
+            "terrain:meteor",
+          );
+        }
+        const dx = e.x - x;
+        const dy = e.y - y;
+        const d = Math.hypot(dx, dy);
+        if (d > 1e-3 && METEOR_KNOCKBACK > 0) {
+          moveWithCollision(
+            this.map,
+            e,
+            (dx / d) * METEOR_KNOCKBACK,
+            (dy / d) * METEOR_KNOCKBACK,
+          );
+        }
+      },
+    );
+    if (this.mode !== "playing") return;
+    const p = this.player;
+    if (Math.hypot(p.x - x, p.y - y) <= METEOR_RADIUS + p.radius) {
+      this.handlePlayerHit(METEOR_PLAYER_DAMAGE, true);
+    }
+  }
+
+  private spawnBlightPools(): void {
+    const run = this.run;
+    if (!run) return;
+    for (const pool of this.blightPools) {
+      pool.active = false;
+      pool.life = 0;
+    }
+    const p = this.player;
+    let spawned = 0;
+    for (let i = 0; i < BLIGHT_POOL_COUNT; i++) {
+      const slot = this.blightPools.find((z) => !z.active);
+      if (!slot) break;
+      const spot = pickSpotAround(
+        run.rng,
+        p.x,
+        p.y,
+        BLIGHT_SPAWN_MIN_DIST,
+        BLIGHT_SPAWN_MAX_DIST,
+        (x, y) => {
+          if (!inPlayableBounds(this.map, x, y, 1.5)) return false;
+          if (isBlockedAt(this.map, x, y, 0.5)) return false;
+          const kind = tileAt(this.map, Math.floor(x), Math.floor(y));
+          if (kind === "lava" || kind === "swamp" || kind === "water") {
+            return false;
+          }
+          for (const other of this.blightPools) {
+            if (!other.active) continue;
+            if (Math.hypot(other.x - x, other.y - y) < BLIGHT_RADIUS * 0.9) {
+              return false;
+            }
+          }
+          return true;
+        },
+        14,
+      );
+      if (!spot) continue;
+      slot.x = spot.x;
+      slot.y = spot.y;
+      resetBlightPool(slot, BLIGHT_POOL_LIFE);
+      spawned++;
+      this.spawnRing(spot.x, spot.y, 0xb678e8, BLIGHT_RADIUS, 0.5, 0.65);
+      this.pf.burst("smoke", 0xb678e8, spot.x, spot.y, 10, { z: 0.25 });
+    }
+    if (spawned > 0) this.cameras.main.shake(90, 0.003);
+  }
+
+  private updateBlightPools(dt: number): void {
+    for (const pool of this.blightPools) {
+      if (!pool.active) continue;
+      const result = stepBlightPool(pool, dt);
+      if (result === "tick") {
+        this.tickBlightPool(pool);
+        if (this.mode !== "playing") return;
+      } else if (result === "expired") {
+        this.pf.burst("smoke", 0x8a7a98, pool.x, pool.y, 4, { z: 0.2 });
+      }
+    }
+  }
+
+  private tickBlightPool(pool: BlightPoolEntity): void {
+    const run = this.run;
+    if (!run) return;
+    const x = pool.x;
+    const y = pool.y;
+    let hits = 0;
+    this.resolveEnemyTargets(
+      (e) =>
+        e.active && insideBlightPool(e.x, e.y, x, y, BLIGHT_RADIUS, e.radius),
+      (e) => {
+        hits++;
+        const activationId = e.activationId;
+        this.damageEnemy(e, BLIGHT_MONSTER_DAMAGE, false, false, {
+          sourceTag: "terrain:blight",
+          isDot: false,
+        });
+        if (!isSameActiveTarget(e, activationId)) return;
+        if (BLIGHT_SLOW_PCT > 0 && BLIGHT_SLOW_DURATION > 0) {
+          this.applySlow(e, BLIGHT_SLOW_PCT, BLIGHT_SLOW_DURATION);
+        }
+        if (BLIGHT_DOT_DPS > 0 && BLIGHT_DOT_DURATION > 0) {
+          this.applyDot(
+            e,
+            BLIGHT_DOT_DPS,
+            BLIGHT_DOT_DURATION,
+            0,
+            0,
+            0,
+            0,
+            "terrain:blight",
+          );
+        }
+      },
+    );
+    if (this.mode !== "playing") return;
+    const p = this.player;
+    if (insideBlightPool(p.x, p.y, x, y, BLIGHT_RADIUS, p.radius)) {
+      this.hurtPlayer(BLIGHT_PLAYER_DAMAGE, false);
+      if (this.mode !== "playing") return;
+      applyPlayerSlow(run, BLIGHT_SLOW_PCT, BLIGHT_SLOW_DURATION, "zone");
+      this.pf.burst("smoke", 0xb678e8, p.x, p.y, 3, { z: 0.3 });
+    }
+    if (hits > 0) this.audio.sfx.hit(false);
   }
 
   private updateFlameWalls(dt: number): void {
@@ -4091,6 +4945,52 @@ export class GameScene extends Phaser.Scene {
       g.lineTo(c.x, c.y - 70 - 30 * (1 - p));
       g.strokePath();
     }
+    for (const strike of this.meteorStrikes) {
+      if (!strike.active) continue;
+      const c = toScreen(strike.x, strike.y, 0.03);
+      const p = clamp(1 - strike.warnTimer / METEOR_WARN_TIME, 0, 1);
+      const pulse = 0.55 + 0.45 * Math.sin(time * 16);
+      const size = isoEllipseSize(METEOR_RADIUS);
+      g.fillStyle(0xff5a2a, 0.08 + 0.16 * p);
+      g.fillEllipse(c.x, c.y, size.w, size.h);
+      g.lineStyle(3, 0xff8a3d, 0.35 + 0.45 * pulse);
+      g.strokeEllipse(c.x, c.y, size.w, size.h);
+      g.lineStyle(2, 0xffe08a, 0.5 + 0.4 * p);
+      g.strokeEllipse(
+        c.x,
+        c.y,
+        size.w * (1 - 0.55 * p),
+        size.h * (1 - 0.55 * p),
+      );
+      g.fillStyle(0xffc15a, 0.45 + 0.35 * p);
+      g.fillEllipse(c.x, c.y, size.w * 0.12 * p, size.h * 0.12 * p);
+    }
+    for (const pool of this.blightPools) {
+      if (!pool.active) continue;
+      const c = toScreen(pool.x, pool.y, 0.03);
+      const size = isoEllipseSize(BLIGHT_RADIUS);
+      const fade = Math.min(1, pool.life / 0.6);
+      const wobble = 1 + 0.03 * Math.sin(time * 3 + pool.x * 1.3);
+      const w = size.w * wobble;
+      const h = size.h * wobble;
+      g.fillStyle(0x6b2fa0, 0.14 * fade);
+      g.fillEllipse(c.x, c.y, w, h);
+      g.lineStyle(3, 0xb678e8, 0.55 * fade);
+      g.strokeEllipse(c.x, c.y, w, h);
+      g.lineStyle(1.5, 0xe0c8ff, 0.3 * fade);
+      g.strokeEllipse(c.x, c.y, w * 0.72, h * 0.72);
+      for (let i = 0; i < 4; i++) {
+        const ang = time * 0.7 + i * 1.7 + pool.x;
+        const rr = 0.35 + 0.15 * Math.sin(time * 2 + i);
+        g.fillStyle(0xd6a8ff, 0.32 * fade);
+        g.fillEllipse(
+          c.x + Math.cos(ang) * w * rr * 0.5,
+          c.y + Math.sin(ang) * h * rr * 0.5,
+          10,
+          6,
+        );
+      }
+    }
   }
 
   /** 地形事件脉冲：伤害危险地形周围的怪物；玩家只有站在危险地形上才会被波及（符文事件为 0） */
@@ -4209,7 +5109,10 @@ export class GameScene extends Phaser.Scene {
   private updateStartSkillAuto(): void {
     const run = this.run;
     if (!run || this.mode !== "playing") return;
-    if (run.startSkillCooldown > 0 || !canAutoCastStartSkill(run.stealthTimer))
+    if (
+      run.startSkillCooldown > 0 ||
+      !canAutoCastStartSkill(run.stealthTimer, isChannelingSkill(run))
+    )
       return;
     this.tryCastStartSkill();
   }
@@ -4227,6 +5130,7 @@ export class GameScene extends Phaser.Scene {
   private tryCastStartSkill(): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
+    if (isChannelingUlt(run) || isChannelingSkill(run)) return false;
     if (run.startSkillCooldown > 0) return false;
     const cost = skillManaCostOf(run, run.classDef.startSkill);
     if (!canPayMana(run, cost)) return false;
@@ -4243,6 +5147,12 @@ export class GameScene extends Phaser.Scene {
     if (!ok) return false;
     payMana(run, cost);
     if (run.classDef.id === "paladin") paladinBasicAttackManaGain(run);
+    if (run.classDef.id === "demon-hunter") {
+      demonHunterBasicAttackManaGain(run);
+    }
+    if (run.classDef.id === "shaman") {
+      this.gainClassResource(BALANCE.run.shamanFinisherBasicGain);
+    }
     run.startSkillCooldown = startSkillCooldownOf(run);
     if (run.stealthTimer > 0) run.stealthTimer = 0;
     if (this.mode === "playing" && run.classDef.id === "paladin") {
@@ -4274,6 +5184,7 @@ export class GameScene extends Phaser.Scene {
   private tryCastLearnedSkill(skillId: string): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
+    if (isChannelingUlt(run)) return false;
     const def = getLearnableSkill(skillId);
     if (!def) return false;
     if ((run.skillCooldowns[skillId] ?? 0) > 0) return false;
@@ -4313,6 +5224,13 @@ export class GameScene extends Phaser.Scene {
       }
       return false;
     }
+    // 统一施法动作：任何成功施放的可学习技能都触发英雄攻击/施法序列
+    this.triggerPlayerAttackAnim(
+      this.player.x + this.facing.x,
+      this.player.y + this.facing.y,
+      0.32,
+      attackClipForSkill(run.classDef.id, def.id, def.kind, def.role),
+    );
     payMana(run, cost);
     payEnergy(run, energyCost);
     const rageGain = skillRageGainOf(run, def);
@@ -4320,6 +5238,20 @@ export class GameScene extends Phaser.Scene {
     if (def.comboConsume) {
       run.resource = 0;
       run.lastFinisherTime = run.time;
+      if (run.modifiers.monkComboHealPct > 0 && comboPoints > 0) {
+        const healed = applyMonkComboHeal(run, comboPoints);
+        if (healed > 0.5) {
+          this.pf.burst("heal", 0xffd166, this.player.x, this.player.y, 8, {
+            z: 0.35,
+          });
+          this.spawnFloatLabel(
+            this.player.x,
+            this.player.y - 0.45,
+            `吐纳 +${Math.round(healed)}`,
+            "#ffd166",
+          );
+        }
+      }
     }
     if (def.comboGain && def.comboGain > 0) {
       run.resource = Math.min(
@@ -4339,6 +5271,14 @@ export class GameScene extends Phaser.Scene {
         def.evasionDuration ?? def.stealthDuration ?? 4,
       );
       run.evasionBonus = Math.max(run.evasionBonus, def.evasionBonus);
+    }
+    if (def.postStealthEvasionBonus && def.postStealthEvasionBonus > 0) {
+      armPostStealthEvasion(
+        run,
+        def.postStealthEvasionBonus,
+        def.postStealthEvasionDuration ?? 5,
+        def.postStealthEvasionMeleeOnly === true,
+      );
     }
     if (def.nextCrit) run.guaranteedCrit = true;
     if (freeByClearcasting) {
@@ -4400,9 +5340,10 @@ export class GameScene extends Phaser.Scene {
       run.decoyY = this.player.y;
       run.decoyTimer = def.decoyDuration;
     }
-    if (def.healPct && def.healPct > 0) {
+    const castHealPct = (def.healPct ?? 0) + (def.castHealPct ?? 0);
+    if (castHealPct > 0) {
       const before = run.hp;
-      heal(run, run.maxHp * def.healPct);
+      heal(run, run.maxHp * castHealPct);
       if (run.hp > before) {
         this.pf.burst(
           "heal",
@@ -4433,13 +5374,24 @@ export class GameScene extends Phaser.Scene {
     const sfxKind = learnableSfx(def);
     const sig = skillSignatureFor(def.id);
     const motif = sig.motif;
+    const castClip = attackClipForSkill(
+      run.classDef.id,
+      def.id,
+      def.kind,
+      def.role,
+    );
     const masteryMul = masteryDamageMul(masteryLevel(run, cardId));
+    const earthBonus =
+      run.classDef.id === "shaman" && hasEarthShield(run)
+        ? Math.max(0, run.modifiers.shamanEarthDamageBonus)
+        : 0;
     const dotDps =
       (def.dotDps ?? 0) *
       run.modifiers.damageMul *
       run.modifiers.skillDmgMul *
       ultDamageMul(run) *
-      masteryMul;
+      masteryMul *
+      (1 + earthBonus);
     const dotSpreadRadius = def.dotSpreadRadius ?? 0;
     const vulnAmp = def.vulnAmp ?? 0;
     const vulnDur = def.vulnDur ?? 0;
@@ -4562,6 +5514,8 @@ export class GameScene extends Phaser.Scene {
             false,
             boomerang,
             boomMaxTravel,
+            def.splitGenerations ?? 0,
+            def.splitRange ?? 0,
           );
         }
         if (sig.impact === "venom") {
@@ -4687,6 +5641,8 @@ export class GameScene extends Phaser.Scene {
       }
       case "cone": {
         const backSwing = def.backSwing === true;
+        const reflectPct = def.reflectPct ?? 0;
+        const pullTo = def.pullTo ?? 0;
         const target = backSwing
           ? null
           : this.nearestEnemy(
@@ -4695,7 +5651,8 @@ export class GameScene extends Phaser.Scene {
               def.range * area + SKILL_ACQUIRE_RANGE_BONUS,
               this.canTargetLineOfSight,
             );
-        if (!backSwing && !target) return false;
+        if (!backSwing && !target && reflectPct <= 0 && pullTo <= 0)
+          return false;
         const spec = learnableConeSpec(def, awakened);
         const range = def.range * area * spec.rangeMul;
         const halfAngle = def.halfAngle * spec.halfAngleMul;
@@ -4710,6 +5667,10 @@ export class GameScene extends Phaser.Scene {
           );
           nx = bdir.x;
           ny = bdir.y;
+        } else if (pullTo > 0 || !target) {
+          const len = Math.hypot(this.facing.x, this.facing.y) || 1;
+          nx = this.facing.x / len;
+          ny = this.facing.y / len;
         } else {
           const dx = target!.x - p.x;
           const dy = target!.y - p.y;
@@ -4721,8 +5682,13 @@ export class GameScene extends Phaser.Scene {
         const comboMul = def.comboConsume
           ? comboDamageMultiplier(comboPoints, def.comboDmgPerPoint ?? 0.35)
           : 1;
+        const hasFelEmpower =
+          def.id === "warglaive-sweep" && run.felEmpowerTimer > 0;
+        const empowerMul = hasFelEmpower ? 1.5 : 1;
         let roll: { amount: number; crit: boolean } | null = null;
         const slowPct = spec.slowOverride ?? def.slow ?? 0;
+        const pullX = p.x + nx * pullTo;
+        const pullY = p.y + ny * pullTo;
         const hits = this.resolveEnemyTargets(
           (e) =>
             pointInCone(
@@ -4735,11 +5701,18 @@ export class GameScene extends Phaser.Scene {
               e.radius,
             ),
           (e) => {
+            const activationId = e.activationId;
+            if (pullTo > 0) {
+              const dx = pullX - e.x;
+              const dy = pullY - e.y;
+              if (Math.hypot(dx, dy) > 0.05) {
+                moveWithCollision(this.map, e, dx, dy);
+              }
+            }
             roll ??= this.rollPlayerDamage(
-              base * spec.damageMul * comboMul,
+              base * spec.damageMul * comboMul * empowerMul,
               critBonus,
             );
-            const activationId = e.activationId;
             this.damageEnemy(e, roll!.amount, roll!.crit, true);
             if (!isSameActiveTarget(e, activationId)) return;
             this.applySlow(e, slowPct, def.slowDur ?? 0);
@@ -4770,9 +5743,22 @@ export class GameScene extends Phaser.Scene {
             def.duration ?? BALANCE.scene.defaultShieldDuration,
           );
         }
-        if (hits === 0 && !shielded) return false;
+        if (hits === 0 && !shielded && reflectPct <= 0) return false;
+        if (reflectPct > 0) {
+          grantDamageReflect(
+            run,
+            reflectPct,
+            (def.duration ?? 1.5) + (awakened ? 0.5 : 0),
+          );
+        }
+        if (hasFelEmpower) {
+          consumeFelEmpower(run);
+          run.resource = Math.min(run.classDef.resource.max, run.resource + 8);
+          this.spawnFloatLabel(p.x, p.y - 0.45, "邪能强化!", "#8be84a");
+        }
         this.audio.sfx.skill(sfxKind);
-        if (target) this.triggerPlayerAttackAnim(target.x, target.y, 0.34);
+        if (target)
+          this.triggerPlayerAttackAnim(target.x, target.y, 0.34, castClip);
         this.impactVfx.playCone(
           sig.impact,
           p.x,
@@ -4793,53 +5779,60 @@ export class GameScene extends Phaser.Scene {
       case "nova": {
         const spec = learnableNovaSpec(def, awakened);
         const radius = def.aoeRadius * area * spec.radiusMul;
-        const hitDamage = base * spec.damageMul;
-        const dot = dotDps * spec.dotMul;
+        const comboMul = def.comboConsume
+          ? comboDamageMultiplier(comboPoints, def.comboDmgPerPoint ?? 0.35)
+          : 1;
+        const hitDamage = base * spec.damageMul * comboMul;
+        const dot = dotDps * spec.dotMul * comboMul;
+        const followAura = def.groundFollowPlayer === true;
+        const zoneOnly = followAura || def.zoneOnly === true;
         let roll: { amount: number; crit: boolean } | null = null;
-        const hits = this.resolveEnemyTargets(
-          (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
-          (e) => {
-            const activationId = e.activationId;
-            if (hitDamage > 0) {
-              roll ??= this.rollPlayerDamage(hitDamage, critBonus);
-              this.damageEnemy(e, roll!.amount, roll!.crit, true);
-              if (!isSameActiveTarget(e, activationId)) return;
-            }
-            this.applySlow(
-              e,
-              spec.slowOverride ?? def.slow ?? 0,
-              def.slowDur ?? 0,
-            );
-            this.applyDot(
-              e,
-              dot,
-              def.dotDur ?? 0,
-              dotSpreadRadius,
-              vulnAmp,
-              vulnDur,
-              0,
-              def.id,
-              def.nonLethalDot ?? false,
-              def.lifestealPct ?? 0,
-            );
-            if (def.freezeDur && def.freezeDur > 0) {
-              this.applyFreeze(e, def.freezeDur);
-            }
-            if (def.knockback && def.knockback > 0 && e.active) {
-              const kx = e.x - p.x;
-              const ky = e.y - p.y;
-              const kl = Math.hypot(kx, ky);
-              if (kl > 1e-3) {
-                moveWithCollision(
-                  this.map,
+        const hits = zoneOnly
+          ? 0
+          : this.resolveEnemyTargets(
+              (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+              (e) => {
+                const activationId = e.activationId;
+                if (hitDamage > 0) {
+                  roll ??= this.rollPlayerDamage(hitDamage, critBonus);
+                  this.damageEnemy(e, roll!.amount, roll!.crit, true);
+                  if (!isSameActiveTarget(e, activationId)) return;
+                }
+                this.applySlow(
                   e,
-                  (kx / kl) * def.knockback,
-                  (ky / kl) * def.knockback,
+                  spec.slowOverride ?? def.slow ?? 0,
+                  def.slowDur ?? 0,
                 );
-              }
-            }
-          },
-        );
+                this.applyDot(
+                  e,
+                  dot,
+                  def.dotDur ?? 0,
+                  dotSpreadRadius,
+                  vulnAmp,
+                  vulnDur,
+                  0,
+                  def.id,
+                  def.nonLethalDot ?? false,
+                  def.lifestealPct ?? 0,
+                );
+                if (def.freezeDur && def.freezeDur > 0) {
+                  this.applyFreeze(e, def.freezeDur);
+                }
+                if (def.knockback && def.knockback > 0 && e.active) {
+                  const kx = e.x - p.x;
+                  const ky = e.y - p.y;
+                  const kl = Math.hypot(kx, ky);
+                  if (kl > 1e-3) {
+                    moveWithCollision(
+                      this.map,
+                      e,
+                      (kx / kl) * def.knockback,
+                      (ky / kl) * def.knockback,
+                    );
+                  }
+                }
+              },
+            );
         const shieldPct = spec.shieldPct;
         const shielded = shieldPct > 0;
         if (shielded) {
@@ -4853,6 +5846,13 @@ export class GameScene extends Phaser.Scene {
           );
         }
         if (hits === 0 && !shielded && !novaAllowsEmptyCast(def)) return false;
+        if (def.channeled) {
+          const groundDur = def.groundDuration ?? 0;
+          const channelDur = groundDur > 0 ? groundDur : (def.duration ?? 0);
+          if (channelDur > 0) {
+            run.channelTimer = Math.max(run.channelTimer, channelDur);
+          }
+        }
         this.audio.sfx.skill(sfxKind);
         this.impactVfx.playNova(
           sig.impact,
@@ -4874,7 +5874,10 @@ export class GameScene extends Phaser.Scene {
               p.y + Math.sin(ang) * 0.45,
               ang,
               AWAKEN_NOVA_RING_BULLET_SPEED,
-              base * spec.damageMul * AWAKEN_NOVA_RING_BULLET_DAMAGE_MUL,
+              base *
+                spec.damageMul *
+                comboMul *
+                AWAKEN_NOVA_RING_BULLET_DAMAGE_MUL,
               0.22,
               0,
               col,
@@ -4901,11 +5904,14 @@ export class GameScene extends Phaser.Scene {
             radius * (def.groundRadiusMul ?? 1),
             groundDur + (spec.zoneDuration ?? 0),
             0.5,
-            base * spec.damageMul * (def.groundDamageMul ?? 0),
+            base * spec.damageMul * comboMul * (def.groundDamageMul ?? 0),
             col,
             0,
             0.7,
             skillSigilTextureKey(sig.sigil),
+            0,
+            undefined,
+            followAura,
           );
         } else if (spec.zoneDuration > 0) {
           this.spawnZone(
@@ -4914,7 +5920,7 @@ export class GameScene extends Phaser.Scene {
             radius * spec.zoneRadiusMul,
             spec.zoneDuration,
             0.5,
-            base * spec.damageMul * spec.zoneDamageMul,
+            base * spec.damageMul * comboMul * spec.zoneDamageMul,
             col,
             0,
             0.7,
@@ -4975,13 +5981,14 @@ export class GameScene extends Phaser.Scene {
         this.pf.burst("spark", col, p.x, p.y, 10, { z: 0.35 });
         const radius = (def.aoeRadius ?? 0) * area * spec.radiusMul;
         if (radius > 0) {
-          const roll = this.rollPlayerDamage(
-            base * spec.damageMul,
-            critBonus + spec.critBonusAdd,
-          );
+          let roll: { amount: number; crit: boolean } | null = null;
           const dashHits = this.resolveEnemyTargets(
             (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
             (e) => {
+              roll ??= this.rollPlayerDamage(
+                base * spec.damageMul,
+                critBonus + spec.critBonusAdd,
+              );
               const activationId = e.activationId;
               this.damageEnemy(
                 e,
@@ -5029,13 +6036,14 @@ export class GameScene extends Phaser.Scene {
         );
         if (spec.secondWaveMul > 0) {
           const secondRadius = radius * spec.secondWaveRadiusMul;
-          const roll = this.rollPlayerDamage(
-            base * spec.damageMul * spec.secondWaveMul,
-            critBonus,
-          );
+          let roll: { amount: number; crit: boolean } | null = null;
           this.resolveEnemyTargets(
             (e) => Math.hypot(e.x - p.x, e.y - p.y) <= secondRadius + e.radius,
             (e) => {
+              roll ??= this.rollPlayerDamage(
+                base * spec.damageMul * spec.secondWaveMul,
+                critBonus,
+              );
               this.damageEnemy(
                 e,
                 roll.amount *
@@ -5057,6 +6065,66 @@ export class GameScene extends Phaser.Scene {
             0.32,
             0.75,
           );
+        }
+        if (def.id === "fel-rush") {
+          armFelEmpower(run, 4);
+          this.spawnFloatLabel(p.x, p.y - 0.5, "邪能强化!", "#8be84a");
+        }
+        if (
+          (def.followUpHits ?? 0) > 0 &&
+          (def.followUpRange ?? 0) > 0 &&
+          (def.followUpDamageMul ?? 0) > 0
+        ) {
+          const range = def.followUpRange ?? 0;
+          const mul = def.followUpDamageMul ?? 0;
+          let lastId = target.activationId;
+          let cx = p.x;
+          let cy = p.y;
+          for (let h = 0; h < (def.followUpHits ?? 0); h++) {
+            let pick: EnemyEntity | null = null;
+            let bestD = Number.POSITIVE_INFINITY;
+            for (const e of this.enemies) {
+              if (!e.active || e.activationId === lastId) continue;
+              const d = Math.hypot(e.x - cx, e.y - cy);
+              if (d <= range + e.radius && d < bestD) {
+                bestD = d;
+                pick = e;
+              }
+            }
+            if (!pick) {
+              for (const e of this.enemies) {
+                if (!e.active) continue;
+                const d = Math.hypot(e.x - cx, e.y - cy);
+                if (d <= range + e.radius && d < bestD) {
+                  bestD = d;
+                  pick = e;
+                }
+              }
+            }
+            if (!pick) break;
+            const hRoll = this.rollPlayerDamage(
+              base * spec.damageMul * mul,
+              critBonus,
+            );
+            const hx = pick.x;
+            const hy = pick.y;
+            const hid = pick.activationId;
+            this.damageEnemy(pick, hRoll.amount, hRoll.crit, true, {
+              sourceTag: def.id,
+            });
+            if (isSameActiveTarget(pick, hid)) {
+              this.spawnBurst(hx, hy, col, 0.22, 1.3, 0.15, 0.75);
+              this.skillFx.spawnSigil(hx, hy, 0.9, sig.sigil, col, 0.3, {
+                alpha: 0.9,
+              });
+              this.pf.burst("spark", col, hx, hy, 6, { z: 0.45 });
+            }
+            cx = hx;
+            cy = hy;
+            lastId = hid;
+            if (run.classDef.id === "monk") this.gainClassResource(1);
+            if (this.mode !== "playing") return true;
+          }
         }
         this.cameras.main.shake(70, 0.004);
         return true;
@@ -5083,7 +6151,7 @@ export class GameScene extends Phaser.Scene {
         const ty = target.y;
         const targetActivationId = target.activationId;
         this.audio.sfx.skill(sfxKind);
-        this.triggerPlayerAttackAnim(tx, ty, 0.3);
+        this.triggerPlayerAttackAnim(tx, ty, 0.3, castClip);
         this.damageEnemy(target, roll.amount, roll.crit, true);
         if (isSameActiveTarget(target, targetActivationId)) {
           this.applyDot(target, dotDps, def.dotDur ?? 0, dotSpreadRadius);
@@ -5155,13 +6223,16 @@ export class GameScene extends Phaser.Scene {
         this.pf.burst("ember", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
         if (spec.novaRadius > 0) {
           const radius = spec.novaRadius * area;
-          const nova = this.rollPlayerDamage(
-            run.maxHp * spec.novaHpPct,
-            critBonus,
-          );
+          let nova: { amount: number; crit: boolean } | null = null;
           this.resolveEnemyTargets(
             (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
-            (e) => this.damageEnemy(e, nova.amount, nova.crit, true),
+            (e) => {
+              nova ??= this.rollPlayerDamage(
+                run.maxHp * spec.novaHpPct,
+                critBonus,
+              );
+              this.damageEnemy(e, nova.amount, nova.crit, true);
+            },
           );
           this.spawnRing(p.x, p.y, col, radius, 0.3, 0.8);
           this.spawnBurst(p.x, p.y, col, 0.4, radius, 0.24, 0.7);
@@ -5170,22 +6241,39 @@ export class GameScene extends Phaser.Scene {
         return true;
       }
       case "buff": {
-        if ((def.basicDmgPerPoint ?? 0) > 0) {
-          // 血刃：普攻增伤 + 吸血终结技，与切割共用存续拒绝/覆盖倍率规则
+        if ((def.basicDmgBonus ?? 0) > 0 || (def.basicDmgPerPoint ?? 0) > 0) {
+          // 血刃：无冷却连击增益，持续 1s/点、施放立即回复 0.8%/点最大生命，可随时覆盖
           const decision = computeBloodEdgeBuff(
-            run.bloodTimer,
             comboPoints,
-            def.basicDmgPerPoint ?? 0.1,
-            def.basicDmgCap ?? 2,
+            def.basicDmgBonus ?? def.basicDmgPerPoint ?? 0.1,
             masteryMul,
-            def.duration ?? 12,
+            def.durationPerCombo ?? 1,
+            def.castHealPctPerCombo ?? 0.008,
           );
-          if (!decision.canCast) return false;
           const dmgMul = decision.bloodDmgMul;
           const healPct = def.basicHealPct ?? 0.1;
           run.bloodTimer = decision.bloodTimer;
           run.bloodDmgMul = dmgMul;
           run.bloodHealPct = healPct;
+          run.bloodHealDmgPct = def.healDamagePct ?? 0;
+          if (decision.castHealPct > 0) {
+            const healed = heal(run, run.maxHp * decision.castHealPct);
+            const bonus = bloodEdgeHealDamage(healed, run.bloodHealDmgPct);
+            if (bonus > 0) {
+              const target = this.nearestEnemy(
+                p.x,
+                p.y,
+                run.classDef.startSkill.range * area,
+                this.canTargetLineOfSight,
+              );
+              if (target) {
+                this.damageEnemy(target, bonus, false, true, {
+                  sourceTag: "blood-edge",
+                });
+                if (this.mode !== "playing") return true;
+              }
+            }
+          }
           this.audio.sfx.skill(sfxKind);
           this.spawnRing(p.x, p.y, col, 2.2, 0.32, 0.85);
           this.skillFx.spawnSigil(p.x, p.y, 2.0, sig.sigil, col, 0.55, {
@@ -5206,21 +6294,19 @@ export class GameScene extends Phaser.Scene {
           this.spawnFloatLabel(
             p.x,
             p.y - 0.5,
-            `血刃 · 普攻×${dmgMul.toFixed(1)} · 吸血${Math.round(healPct * 100)}%`,
+            `血刃 · 普攻×${dmgMul.toFixed(1)} · 吸血${Math.round(healPct * 100)}% · ${decision.bloodTimer.toFixed(0)}s`,
             "#fb7185",
           );
           return true;
         }
-        // 切割：与 computeSliceBuff 共用纯规则；存续期拒绝重复施放（返回 false 不扣连击不进冷却），每次覆盖倍率
+        // 切割：无冷却连击增益，持续 2s/点、可随时覆盖攻速倍率与持续时间
         const decision = computeSliceBuff(
-          run.sliceTimer,
           comboPoints,
           def.atkSpeedPerPoint ?? 0.1,
           def.atkSpeedCap ?? 2,
           masteryMul,
-          def.duration ?? 12,
+          def.durationPerCombo ?? 2,
         );
-        if (!decision.canCast) return false;
         const speedMul = decision.sliceSpeedMul;
         run.sliceTimer = decision.sliceTimer;
         run.sliceSpeedMul = decision.sliceSpeedMul;
@@ -5243,7 +6329,7 @@ export class GameScene extends Phaser.Scene {
         this.spawnFloatLabel(
           p.x,
           p.y - 0.5,
-          `切割 · 攻速×${speedMul.toFixed(1)}`,
+          `切割 · 攻速×${speedMul.toFixed(1)} · ${decision.sliceTimer.toFixed(0)}s`,
           "#f472b6",
         );
         return true;
@@ -5301,7 +6387,12 @@ export class GameScene extends Phaser.Scene {
     const dl = Math.hypot(dx, dy) || 1;
     this.facing = { x: dx / dl, y: dy / dl };
     this.audio.sfx.skill(sfxKind);
-    this.triggerPlayerAttackAnim(target.x, target.y, 0.4);
+    this.triggerPlayerAttackAnim(
+      target.x,
+      target.y,
+      0.4,
+      attackClipForSkill(run.classDef.id, def.id, def.kind, def.role),
+    );
     this.pf.burst("smoke", col, p.x, p.y, 10, { z: 0.45 });
     this.skillFx.spawnSigil(p.x, p.y, 1.6, "dark-eye", col, 0.6, {
       alpha: 0.85,
@@ -5391,6 +6482,96 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 奥术洪流：5 秒持续向前喷光束，跟随玩家移动与当前正面朝向 */
+  private updateArcaneBeam(dt: number): void {
+    if (!this.arcaneBeamActive || !this.run) return;
+    this.arcaneBeamTime = Math.max(0, this.arcaneBeamTime - dt);
+    this.arcaneBeamTickTimer -= dt;
+    while (
+      this.arcaneBeamTickTimer <= 1e-9 &&
+      this.arcaneBeamTicksFired < this.arcaneBeamMaxTicks
+    ) {
+      this.arcaneBeamTickTimer += this.arcaneBeamTickInterval;
+      this.arcaneBeamTicksFired += 1;
+      this.fireArcaneBeamTick();
+      if (this.mode !== "playing") return;
+    }
+    if (
+      this.arcaneBeamTime <= 0 ||
+      this.arcaneBeamTicksFired >= this.arcaneBeamMaxTicks
+    ) {
+      this.arcaneBeamActive = false;
+    }
+  }
+
+  private fireArcaneBeamTick(): void {
+    const p = this.player;
+    const len = Math.hypot(this.facing.x, this.facing.y) || 1;
+    const fx = this.facing.x / len;
+    const fy = this.facing.y / len;
+    const baseAngle = Math.atan2(fy, fx);
+    let roll: { amount: number; crit: boolean } | null = null;
+    const opts = { sourceTag: this.arcaneBeamSourceTag };
+    const hits = this.resolveEnemyTargets(
+      (e) =>
+        beamFanHit(
+          e.x,
+          e.y,
+          p.x,
+          p.y,
+          baseAngle,
+          this.arcaneBeamCount,
+          this.arcaneBeamSpreadRad,
+          this.arcaneBeamRange,
+          this.arcaneBeamHalfWidth,
+          e.radius,
+        ),
+      (e) => {
+        roll ??= this.rollPlayerDamage(
+          this.arcaneBeamDamage,
+          this.arcaneBeamCritBonus,
+        );
+        const activationId = e.activationId;
+        this.damageEnemy(e, roll.amount, roll.crit, true, opts);
+        if (!isSameActiveTarget(e, activationId)) return;
+        this.applySlow(e, this.arcaneBeamSlowPct, this.arcaneBeamSlowDur);
+        this.pf.burst("spark", this.arcaneBeamColor, e.x, e.y, 3, {
+          z: 0.5,
+        });
+      },
+    );
+    const color = this.arcaneBeamColor;
+    const style: BeamRenderStyle = "arcane";
+    for (let i = 0; i < this.arcaneBeamCount; i++) {
+      const a = beamAngleAt(
+        baseAngle,
+        this.arcaneBeamCount,
+        this.arcaneBeamSpreadRad,
+        i,
+      );
+      const ex = p.x + Math.cos(a) * this.arcaneBeamRange;
+      const ey = p.y + Math.sin(a) * this.arcaneBeamRange;
+      this.skillFx.spawnBeam(
+        p.x,
+        p.y,
+        0.65,
+        ex,
+        ey,
+        0.65,
+        this.arcaneBeamHalfWidth,
+        color,
+        Math.min(0.55, this.arcaneBeamTickInterval * 1.1),
+        style,
+      );
+    }
+    if (hits > 0) {
+      this.audio.sfx.skill("lightning");
+      this.pf.burst("spark", color, p.x + fx * 0.8, p.y + fy * 0.8, 3, {
+        z: 0.5,
+      });
+    }
+  }
+
   private castBeamLearnable(
     def: LearnableSkillDef,
     base: number,
@@ -5410,6 +6591,57 @@ export class GameScene extends Phaser.Scene {
     );
     if (def.id === "shadow-whip")
       return this.startShadowWhipCast(def, spec, base, critBonus, col, sfxKind);
+    if (
+      def.id === "arcane-beam" &&
+      (def.duration ?? 0) > 0 &&
+      (def.tickInterval ?? 0) > 0
+    ) {
+      const duration = def.duration ?? 5;
+      const interval = Math.max(0.1, def.tickInterval ?? 0.5);
+      this.arcaneBeamActive = true;
+      this.arcaneBeamTime = duration;
+      this.arcaneBeamTickInterval = interval;
+      this.arcaneBeamTickTimer = interval;
+      this.arcaneBeamTicksFired = 0;
+      this.arcaneBeamMaxTicks = Math.max(
+        1,
+        Math.floor(duration / interval + 1e-6),
+      );
+      this.arcaneBeamDamage = base * spec.damageMul;
+      this.arcaneBeamCritBonus = critBonus;
+      this.arcaneBeamRange = def.range * area * (spec.lengthMul ?? 1);
+      this.arcaneBeamHalfWidth =
+        (def.beamWidth ?? 1) * area * (spec.widthMul ?? 1);
+      this.arcaneBeamCount = Math.max(1, spec.count);
+      this.arcaneBeamSpreadRad = spec.spreadRad;
+      this.arcaneBeamColor = col;
+      this.arcaneBeamSlowPct = def.slow ?? 0;
+      this.arcaneBeamSlowDur = def.slowDur ?? 0;
+      this.arcaneBeamSourceTag = def.id;
+      this.audio.sfx.skill(sfxKind);
+      const dirLen = Math.hypot(this.facing.x, this.facing.y) || 1;
+      const fx = this.facing.x / dirLen;
+      const fy = this.facing.y / dirLen;
+      const ex = p.x + fx * this.arcaneBeamRange;
+      const ey = p.y + fy * this.arcaneBeamRange;
+      this.skillFx.spawnSigil(p.x, p.y, 1.5, "rune", col, 0.45, {
+        alpha: 0.9,
+      });
+      this.skillFx.spawnBeam(
+        p.x,
+        p.y,
+        0.65,
+        ex,
+        ey,
+        0.65,
+        this.arcaneBeamHalfWidth,
+        col,
+        0.45,
+        "arcane",
+      );
+      this.pf.burst("spark", col, p.x, p.y, 8, { z: 0.5 });
+      return true;
+    }
     const target =
       def.role === "burst"
         ? pickBurstTarget(
@@ -5562,18 +6794,41 @@ export class GameScene extends Phaser.Scene {
         (def.aoeRadius > 0 ? def.aoeRadius : 1.6) *
         area *
         (def.groundRadiusMul ?? 1);
-      this.spawnZone(
-        target.x,
-        target.y,
-        gRadius,
-        def.groundDuration,
-        0.5,
-        baseDmg * (def.groundDamageMul ?? 0),
-        col,
-        0,
-        0.7,
-        skillSigilTextureKey(sig.sigil),
-      );
+      if (def.id === "seismic-rend") {
+        for (let bi = 0; bi < spec.count; bi++) {
+          const a = beamAngleAt(baseAngle, spec.count, spec.spreadRad, bi);
+          const bx = Math.cos(a);
+          const by = Math.sin(a);
+          for (let k = 0; k < 4; k++) {
+            const f = 0.22 + (0.72 * k) / 3;
+            this.spawnZone(
+              p.x + bx * length * f,
+              p.y + by * length * f,
+              gRadius,
+              def.groundDuration,
+              0.5,
+              baseDmg * (def.groundDamageMul ?? 0),
+              col,
+              0,
+              0.7,
+              skillSigilTextureKey(sig.sigil),
+            );
+          }
+        }
+      } else {
+        this.spawnZone(
+          target.x,
+          target.y,
+          gRadius,
+          def.groundDuration,
+          0.5,
+          baseDmg * (def.groundDamageMul ?? 0),
+          col,
+          0,
+          0.7,
+          skillSigilTextureKey(sig.sigil),
+        );
+      }
     }
 
     this.audio.sfx.skill(sfxKind);
@@ -5581,7 +6836,12 @@ export class GameScene extends Phaser.Scene {
       autoAimAngle !== null ? p.x + Math.cos(autoAimAngle) * length : target.x;
     const aimY =
       autoAimAngle !== null ? p.y + Math.sin(autoAimAngle) * length : target.y;
-    this.triggerPlayerAttackAnim(aimX, aimY, 0.36);
+    this.triggerPlayerAttackAnim(
+      aimX,
+      aimY,
+      0.36,
+      attackClipForSkill(run.classDef.id, def.id, def.kind, def.role),
+    );
     if (run.classDef.id === "warrior" && hits > 0) {
       this.gainClassResource(3 * Math.min(hits, 3));
     }
@@ -5790,7 +7050,12 @@ export class GameScene extends Phaser.Scene {
     const dot = dotDps * spec.dotMul;
     const baseAngle = Math.atan2(target.y - p.y, target.x - p.x);
     this.facing = { x: Math.cos(baseAngle), y: Math.sin(baseAngle) };
-    this.triggerPlayerAttackAnim(target.x, target.y, 0.4);
+    this.triggerPlayerAttackAnim(
+      target.x,
+      target.y,
+      0.4,
+      attackClipForSkill(run.classDef.id, def.id, def.kind, def.role),
+    );
 
     for (let i = 0; i < spec.count; i++) {
       const splashRule = callStrikeSplashRule(
@@ -5942,7 +7207,12 @@ export class GameScene extends Phaser.Scene {
     });
     this.pf.burst("spark", col, p.x, p.y, 14, { z: 0.4 });
     this.audio.sfx.skill(sfxKind);
-    this.triggerPlayerAttackAnim(near.x, near.y, 0.36);
+    this.triggerPlayerAttackAnim(
+      near.x,
+      near.y,
+      0.36,
+      attackClipForSkill(run.classDef.id, def.id, def.kind, def.role),
+    );
     return true;
   }
 
@@ -6163,8 +7433,12 @@ export class GameScene extends Phaser.Scene {
     if (!run) return { amount: base, crit: false };
     const force = forceCrit || (consumeGuarantee && consumeGuaranteedCrit(run));
     const talent = beginTalentDamageRoll(run, critBonus, consumeGuarantee);
+    const earthBonus =
+      run.classDef.id === "shaman" && hasEarthShield(run)
+        ? Math.max(0, run.modifiers.shamanEarthDamageBonus)
+        : 0;
     const result = rollDamage(
-      base * relicDamageMul(run) * talent.bonusMul,
+      base * relicDamageMul(run) * talent.bonusMul * (1 + earthBonus),
       run.modifiers,
       run.rng,
       talent.critBonus,
@@ -6183,14 +7457,25 @@ export class GameScene extends Phaser.Scene {
     const run = this.run;
     if (!run) return;
     this.spawnTimer -= dt;
-    if (this.spawnTimer > 0) return;
-    const tuning = spawnTuning(run.time);
-    const regionRate = Math.max(
-      0.05,
-      regionSpawnRateMul(run.regions, this.player.x, this.player.y),
-    );
-    this.spawnTimer = tuning.interval / regionRate;
-    for (let i = 0; i < tuning.batch; i++) this.spawnEnemy();
+    while (this.spawnTimer <= 0) {
+      this.spawnTimer += SPAWN_TICK_INTERVAL;
+      const tuning = spawnTuning(run.time);
+      const regionRate = Math.max(
+        0.05,
+        regionSpawnRateMul(run.regions, this.player.x, this.player.y),
+      );
+      const rate =
+        tuning.rate *
+        regionRate *
+        bossAliveSpawnRateMul(this.activeBossEntity() !== null);
+      const budget = stepSpawnBudget(
+        this.spawnBudget,
+        rate,
+        SPAWN_TICK_INTERVAL,
+      );
+      this.spawnBudget = budget.accumulator;
+      for (let i = 0; i < budget.count; i++) this.spawnEnemy();
+    }
   }
 
   private updateEventSchedule(dt: number): void {
@@ -6379,7 +7664,12 @@ export class GameScene extends Phaser.Scene {
     const nx = fx / flen;
     const ny = fy / flen;
     this.facing = { x: nx, y: ny };
-    this.triggerPlayerAttackAnim(target.x, target.y, 0.32);
+    this.triggerPlayerAttackAnim(
+      target.x,
+      target.y,
+      0.32,
+      basicAttackClipFor(def.id),
+    );
 
     const cosHalf = Math.cos(skill.halfAngle);
     const startCard = masteryStartCardId(def.id);
@@ -6391,6 +7681,8 @@ export class GameScene extends Phaser.Scene {
       : base;
     const critBonus = (skill.critBonus ?? 0) + ultCritBonus(run);
     this.audio.sfx.skill("melee");
+    const coneHitIds = this.coneHitIds;
+    coneHitIds.length = 0;
     const hits = this.resolveEnemyTargets(
       (e) => {
         const ex = e.x - p.x;
@@ -6400,6 +7692,7 @@ export class GameScene extends Phaser.Scene {
         return d <= 0.05 || (ex * nx + ey * ny) / d >= cosHalf;
       },
       (e) => {
+        coneHitIds.push(e.activationId);
         const roll = this.rollPlayerDamage(dmgBase, critBonus);
         this.damageEnemy(e, roll.amount, roll.crit, true);
       },
@@ -6415,37 +7708,62 @@ export class GameScene extends Phaser.Scene {
       0.6,
     );
     const dirScreen = this.screenAngle(nx, ny);
+    const attackVisual = basicAttackVisualFor(def.id);
+    const sealScale = groundTextureScale(
+      range * 0.72 * attackVisual.spanMul,
+      256,
+    );
+    this.skillFx.spawnEffectImage(
+      attackVisual.sealKey,
+      p.x + nx * range * 0.42,
+      p.y + ny * range * 0.42,
+      0.04,
+      {
+        tint: col,
+        blendAdd: true,
+        groundLayer: true,
+        scaleX: sealScale.x,
+        scaleY: sealScale.y,
+        dur: 0.3,
+        alpha: 0.5,
+        fadeIn: 0.06,
+      },
+    );
     this.fxSprites.spawnSlash(
       p.x + nx * range * 0.45,
       p.y + ny * range * 0.45,
       dirScreen,
       col,
-      range * 0.8,
+      range * 0.8 * attackVisual.spanMul,
+      {
+        key: attackVisual.slashKey,
+        duration: attackVisual.duration,
+        spinDeg: attackVisual.spinDeg,
+      },
     );
-    if (def.id === "paladin") {
+    if (attackVisual.second) {
+      if (def.id === "paladin") {
+        this.skillFx.spawnSigil(
+          p.x + nx * range * 0.35,
+          p.y + ny * range * 0.35,
+          1.7,
+          "holy-seal",
+          col,
+          0.38,
+          { alpha: 0.85 },
+        );
+      }
       this.fxSprites.spawnSlash(
         p.x + nx * range * 0.42,
         p.y + ny * range * 0.42,
-        dirScreen + 90,
-        0xffe9a8,
-        range * 0.7,
-      );
-      this.skillFx.spawnSigil(
-        p.x + nx * range * 0.35,
-        p.y + ny * range * 0.35,
-        1.7,
-        "holy-seal",
-        col,
-        0.38,
-        { alpha: 0.85 },
-      );
-    } else {
-      this.fxSprites.spawnSlash(
-        p.x + nx * range * 0.4,
-        p.y + ny * range * 0.4,
-        dirScreen - 16,
-        0xffb067,
+        dirScreen + attackVisual.secondOffsetDeg,
+        attackVisual.secondColor,
         range * 0.72,
+        {
+          key: attackVisual.slashKey,
+          duration: attackVisual.duration,
+          spinDeg: attackVisual.spinDeg,
+        },
       );
     }
     this.pf.burst("spark", col, p.x + nx * 0.7, p.y + ny * 0.7, 10, {
@@ -6514,25 +7832,56 @@ export class GameScene extends Phaser.Scene {
         );
       }
     } else {
-      // 觉醒·回旋剑气：追加一圈环形冲击
+      // 觉醒·回旋剑气：追加一圈环形冲击，仅结算未被主锥形命中的目标（与模型净环面积一致）
       const ringRadius = range * AWAKEN_CONE_RING_RADIUS_MUL;
-      const ringRoll = this.rollPlayerDamage(
-        dmgBase * AWAKEN_CONE_RING_DAMAGE_MUL,
-        critBonus,
-      );
+      let ringRoll: { amount: number; crit: boolean } | null = null;
       this.resolveEnemyTargets(
-        (e) => Math.hypot(e.x - p.x, e.y - p.y) <= ringRadius + e.radius,
-        (e) => this.damageEnemy(e, ringRoll.amount, ringRoll.crit, true),
+        (e) =>
+          !coneHitIds.includes(e.activationId) &&
+          Math.hypot(e.x - p.x, e.y - p.y) <= ringRadius + e.radius,
+        (e) => {
+          ringRoll ??= this.rollPlayerDamage(
+            dmgBase * AWAKEN_CONE_RING_DAMAGE_MUL,
+            critBonus,
+          );
+          this.damageEnemy(e, ringRoll.amount, ringRoll.crit, true);
+        },
       );
       this.spawnRing(p.x, p.y, col, ringRadius, 0.26, 0.55);
       this.pf.burst("spark", col, p.x, p.y, 8, { z: 0.3 });
     }
   }
 
+  /** 复用 state/spec/out 对象推进限时技能 AI，避免每个敌人每帧分配对象 */
+  private stepTimedAi(
+    e: EnemyEntity,
+    dt: number,
+    cooldown: number,
+    specCooldown: number,
+    windup: number,
+    recover: number,
+    canTrigger: boolean,
+  ): TimedAiResult {
+    const state = this.timedAiState;
+    state.phase = e.phase;
+    state.timer = e.aiTimer;
+    state.cooldown = cooldown;
+    const spec = this.timedAiSpec;
+    spec.cooldown = specCooldown;
+    spec.windup = windup;
+    spec.recover = recover;
+    return stepTimedSkillAi(state, dt, spec, canTrigger, this.timedAiOut);
+  }
+
   private castStrike(target: EnemyEntity): void {
     const run = this.run;
     if (!run) return;
-    this.triggerPlayerAttackAnim(target.x, target.y, 0.3);
+    this.triggerPlayerAttackAnim(
+      target.x,
+      target.y,
+      0.3,
+      basicAttackClipFor(run.classDef.id),
+    );
     const def = run.classDef;
     const skill = def.startSkill;
     const area = run.modifiers.areaMul;
@@ -6554,21 +7903,73 @@ export class GameScene extends Phaser.Scene {
     const col = colorNum(def.color);
     this.audio.sfx.skill("melee");
     this.damageEnemy(target, roll.amount, roll.crit, true);
-    this.spawnBurst(tx, ty, col, 0.3, 1.15, 0.16, 0.6);
-    this.skillFx.spawnSigil(tx, ty, 1.1, "shadow-cross", col, 0.3, {
-      alpha: 0.9,
-    });
-    this.fxSprites.spawnSlash(
-      tx,
-      ty,
-      this.screenAngle(tx - this.player.x, ty - this.player.y) + 65,
-      col,
-      1.7,
-    );
-    this.pf.burst("smoke", 0x3c1958, tx, ty, 3, { z: 0.2 });
-    this.pf.burst("spark", col, tx, ty, 6, { z: 0.35 });
-    this.pf.burst("shard", col, tx, ty, 2, { z: 0.3 });
-    this.gainClassResource(1);
+    if (def.id === "shaman") {
+      const attackVisual = basicAttackVisualFor(def.id);
+      const aimScreen = this.screenAngle(
+        tx - this.player.x,
+        ty - this.player.y,
+      );
+      this.spawnBurst(tx, ty, col, 0.3, 1.3, 0.16, 0.62);
+      this.skillFx.spawnSigil(tx, ty, 1.15, "rune", col, 0.32, {
+        alpha: 0.9,
+      });
+      const sealScale = groundTextureScale(1.9, 256);
+      this.skillFx.spawnEffectImage(
+        attackVisual.sealKey,
+        this.player.x + (tx - this.player.x) * 0.25,
+        this.player.y + (ty - this.player.y) * 0.25,
+        0.04,
+        {
+          tint: col,
+          blendAdd: true,
+          groundLayer: true,
+          scaleX: sealScale.x,
+          scaleY: sealScale.y,
+          dur: 0.3,
+          alpha: 0.62,
+          fadeIn: 0.05,
+        },
+      );
+      this.fxSprites.spawnSlash(tx, ty, aimScreen + 65, col, 1.75, {
+        key: attackVisual.slashKey,
+        duration: attackVisual.duration,
+        spinDeg: attackVisual.spinDeg,
+      });
+      // 风暴打击的闪电链：从萨满武器连到命中目标，普攻也能一眼读出
+      this.skillFx.spawnBeam(
+        this.player.x,
+        this.player.y,
+        0.55,
+        tx,
+        ty,
+        0.55,
+        0.16,
+        0x9fe4ff,
+        0.2,
+        "lightning",
+      );
+      this.pf.burst("spark", col, tx, ty, 8, { z: 0.35 });
+      this.pf.burst("ember", 0x9fe4ff, tx, ty, 3, { z: 0.3 });
+      this.pf.burst("shard", 0x9fe4ff, tx, ty, 3, { z: 0.3 });
+    } else {
+      this.spawnBurst(tx, ty, col, 0.3, 1.15, 0.16, 0.6);
+      this.skillFx.spawnSigil(tx, ty, 1.1, "shadow-cross", col, 0.3, {
+        alpha: 0.9,
+      });
+      this.fxSprites.spawnSlash(
+        tx,
+        ty,
+        this.screenAngle(tx - this.player.x, ty - this.player.y) + 65,
+        col,
+        1.7,
+      );
+      this.pf.burst("smoke", 0x3c1958, tx, ty, 3, { z: 0.2 });
+      this.pf.burst("spark", col, tx, ty, 6, { z: 0.35 });
+      this.pf.burst("shard", col, tx, ty, 2, { z: 0.3 });
+    }
+    const comboGain =
+      skill.comboGain ?? (run.classDef.resource.kind === "combo" ? 1 : 0);
+    if (comboGain > 0) this.gainClassResource(comboGain);
     if (
       run.classDef.id === "rogue" &&
       roll.crit &&
@@ -6616,7 +8017,12 @@ export class GameScene extends Phaser.Scene {
     const ux = dx / len;
     const uy = dy / len;
     this.facing = { x: ux, y: uy };
-    this.triggerPlayerAttackAnim(target.x, target.y, 0.34);
+    this.triggerPlayerAttackAnim(
+      target.x,
+      target.y,
+      0.34,
+      basicAttackClipFor(def.id),
+    );
 
     const startCard = masteryStartCardId(def.id);
     const awakened = isAwakened(run, startCard);
@@ -6805,6 +8211,42 @@ export class GameScene extends Phaser.Scene {
           "#8ff5cf",
         );
       }
+    } else if (def.id === "shaman") {
+      const boltCol = colorNum(def.color);
+      const bounces =
+        (awakened ? AWAKEN_SHAMAN_CHAIN_BOUNCES : 0) +
+        run.modifiers.bounceCount;
+      this.spawnBullet(
+        p.x + ux * 0.45,
+        p.y + uy * 0.45,
+        Math.atan2(uy, ux),
+        skill.projSpeed,
+        dmgBase,
+        skill.projRadius,
+        0,
+        boltCol,
+        critBonus,
+        false,
+        BALANCE.skillModel.startLifeShaman,
+        0,
+        0,
+        0,
+        0,
+        skill.visual ?? "ice-lance",
+        bounces,
+        0,
+        1,
+        AWAKEN_SHAMAN_CHAIN_DAMAGE_MUL,
+        0,
+        "",
+        0,
+        "thunder",
+      );
+      this.pf.burst("spark", boltCol, p.x + ux * 0.45, p.y + uy * 0.45, 4, {
+        z: 0.55,
+        angle: this.screenAngle(ux, uy),
+        spread: 25,
+      });
     } else {
       // 牧师惩击（觉醒后附带小范围爆炸）
       this.spawnBullet(
@@ -6907,6 +8349,8 @@ export class GameScene extends Phaser.Scene {
     forceCrit = false,
     boomerang = false,
     boomMaxTravel = 0,
+    splitLeft = 0,
+    splitRange = 0,
   ): boolean {
     // 满载时回收剩余寿命最短的旧弹体，保证新技能不会因池满而空放
     const acq = acquireRecyclableSlot(this.bullets, (b) => b.life);
@@ -6944,6 +8388,8 @@ export class GameScene extends Phaser.Scene {
     slot.boomPhase = 0;
     slot.boomTravel = 0;
     slot.boomMaxTravel = Math.max(0, boomMaxTravel);
+    slot.splitLeft = Math.max(0, Math.floor(splitLeft));
+    slot.splitRange = Math.max(0, splitRange);
     slot.motif = motif;
     slot.impactStyle = impactStyle;
     let spr = slot.sprite;
@@ -6986,6 +8432,8 @@ export class GameScene extends Phaser.Scene {
       .setAlpha(0.95)
       .setRotation(rotation)
       .setScale(bs.scale);
+    slot.baseScale = bs.scale;
+    slot.pulseSeed = Math.abs(x * 1.7 + y * 2.3 + slot.radius * 10) % 6.283;
     const s = toScreen(x, y, 0.55);
     spr.setPosition(s.x, s.y).setDepth(depthOf(x, y) + 0.45);
     return true;
@@ -7009,8 +8457,13 @@ export class GameScene extends Phaser.Scene {
     }
     const res = gainResource(run.resource, def.resource.max, amount);
     run.resource = res.resource;
-    // 仅怒气满值自动释放终结技；潜行者连击点保留给毒雾喷吐等消耗技能
-    if (res.full && def.resource.kind === "rage") this.castFinisher();
+    // 仅战士怒气满值且狂怒旋风冷却完毕时自动释放
+    if (def.resource.kind === "rage") this.maybeCastAutoFinisher();
+  }
+
+  private maybeCastAutoFinisher(): void {
+    if (!this.run) return;
+    if (canAutoCastFinisher(this.run)) this.castFinisher();
   }
 
   private castFinisher(): void {
@@ -7021,8 +8474,7 @@ export class GameScene extends Phaser.Scene {
     const area = run.modifiers.areaMul;
     const p = this.player;
     const col = colorNum(def.color);
-    run.resource = resetResource();
-    run.lastFinisherTime = run.time;
+    if (!triggerAutoFinisher(run)) return;
     this.audio.sfx.finisher();
     const prevTag = this.damageTag;
     this.damageTag = "finisher";
@@ -7032,6 +8484,7 @@ export class GameScene extends Phaser.Scene {
         ft ? ft.x : this.player.x + this.facing.x,
         ft ? ft.y : this.player.y + this.facing.y,
         0.42,
+        ultimateAttackClipFor(def.id),
       );
     }
 
@@ -7039,14 +8492,16 @@ export class GameScene extends Phaser.Scene {
       switch (def.id) {
         case "warrior": {
           const radius = BALANCE.run.warriorFinisherRadius * area;
-          const roll = this.rollPlayerDamage(
+          const dmg =
             skillBaseDamage(run, skill, masteryStartCardId(run.classDef.id)) *
-              BALANCE.run.warriorFinisherDamageMul,
-            ultCritBonus(run),
-          );
+            BALANCE.run.warriorFinisherDamageMul;
+          let roll: { amount: number; crit: boolean } | null = null;
           this.resolveEnemyTargets(
             (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
-            (e) => this.damageEnemy(e, roll.amount, roll.crit, true),
+            (e) => {
+              roll ??= this.rollPlayerDamage(dmg, ultCritBonus(run));
+              this.damageEnemy(e, roll.amount, roll.crit, true);
+            },
           );
           this.spawnRing(p.x, p.y, col, radius, 0.3, 0.85);
           this.fxSprites.spawnTwirl(p.x, p.y, radius, col);
@@ -7128,12 +8583,15 @@ export class GameScene extends Phaser.Scene {
             this.pf.burst("spark", col, tx, ty, 10, { z: 0.4 });
             this.pf.burst("shard", col, tx, ty, 5, { z: 0.35 });
           } else {
-            const roll = this.rollPlayerDamage(base, 0, true);
             const fx = p.x + this.facing.x * 1.4;
             const fy = p.y + this.facing.y * 1.4;
+            let roll: { amount: number; crit: boolean } | null = null;
             this.resolveEnemyTargets(
               (e) => Math.hypot(e.x - fx, e.y - fy) < 1.5,
-              (e) => this.damageEnemy(e, roll.amount, true, true),
+              (e) => {
+                roll ??= this.rollPlayerDamage(base, 0, true);
+                this.damageEnemy(e, roll.amount, true, true);
+              },
             );
             this.spawnBurst(fx, fy, col, 0.4, 1.5, 0.2, 0.8);
             this.pf.burst("spark", col, fx, fy, 8, { z: 0.4 });
@@ -7213,6 +8671,73 @@ export class GameScene extends Phaser.Scene {
           this.pf.burst("heal", col, p.x, p.y, 10, { z: 0.25 });
           this.pf.burst("spark", FX_COLOR.holy, p.x, p.y, 6, { z: 0.3 });
           this.cameras.main.shake(50, 0.003);
+          break;
+        }
+        case "shaman": {
+          if (run.modifiers.shamanFinisherHealPct > 0) {
+            const healed = heal(
+              run,
+              run.maxHp * run.modifiers.shamanFinisherHealPct,
+            );
+            if (healed > 0.5) {
+              this.pf.burst("heal", 0x8fe0c0, p.x, p.y, 8, { z: 0.35 });
+              this.spawnFloatLabel(
+                p.x,
+                p.y - 0.5,
+                `雷鸣新生 +${Math.round(healed)}`,
+                "#8fe0c0",
+              );
+            }
+          }
+          const radius = BALANCE.run.shamanFinisherRadius * area;
+          const maxTargets = BALANCE.run.shamanFinisherMaxTargets;
+          const targets = this.enemies
+            .filter(
+              (e) =>
+                e.active &&
+                Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
+            )
+            .sort(
+              (a, b) =>
+                Math.hypot(a.x - p.x, a.y - p.y) -
+                Math.hypot(b.x - p.x, b.y - p.y),
+            )
+            .slice(0, maxTargets);
+          const dmg =
+            skillBaseDamage(run, skill, masteryStartCardId(run.classDef.id)) *
+            BALANCE.run.shamanFinisherDamageMul;
+          const roll =
+            targets.length > 0
+              ? this.rollPlayerDamage(dmg, ultCritBonus(run))
+              : null;
+          for (const e of targets) {
+            const activationId = e.activationId;
+            const ex = e.x;
+            const ey = e.y;
+            if (roll) this.damageEnemy(e, roll.amount, roll.crit, true);
+            if (isSameActiveTarget(e, activationId)) {
+              this.applySlow(
+                e,
+                BALANCE.run.shamanFinisherSlowPct,
+                BALANCE.run.shamanFinisherSlowDuration,
+              );
+            }
+            this.skillFx.spawnVerticalPillar(
+              ex,
+              ey,
+              0.7,
+              8,
+              col,
+              0.35,
+              "arcane",
+            );
+            this.spawnBurst(ex, ey, col, 0.3, 1.1, 0.18, 0.7);
+            this.pf.burst("spark", col, ex, ey, 8, { z: 0.5 });
+          }
+          this.spawnRing(p.x, p.y, col, radius, 0.3, 0.75);
+          this.skillFx.spawnSigil(p.x, p.y, 2.2, "rune", col, 0.6, {
+            alpha: 0.85,
+          });
           break;
         }
         case "mage":
@@ -7368,7 +8893,11 @@ export class GameScene extends Phaser.Scene {
     const hpScale = mini
       ? MINI_BOSS_HP_MUL
       : (elite?.hpMul ?? 1) * (treasure ? TREASURE_HP_MUL : 1);
-    const dmgScale = mini ? 1.4 : treasure ? 0 : (elite?.damageMul ?? 1);
+    const dmgScale = mini
+      ? MINI_BOSS_DAMAGE_MUL
+      : treasure
+        ? 0
+        : (elite?.damageMul ?? 1);
     const speedScale = mini
       ? 1.1
       : treasure
@@ -7474,8 +9003,9 @@ export class GameScene extends Phaser.Scene {
     const initDl = Math.hypot(initDx, initDy) || 1;
     slot.aiDirX = initDx / initDl;
     slot.aiDirY = initDy / initDl;
-    const eKey = `enemy-${def.id}`;
+    const eKey = enemySpriteKey(def.id, opts.bossKind);
     const eScale = opts.scale * unitDisplayScale(this.art, eKey);
+    slot.baseScale = eScale;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add.image(0, 0, eKey).setOrigin(0.5, this.art.unitOriginY);
@@ -7489,7 +9019,8 @@ export class GameScene extends Phaser.Scene {
       .setActive(true)
       .setAlpha(1)
       .setOrigin(0.5, this.art.unitOriginY)
-      .setScale(eScale);
+      .setScale(eScale)
+      .setRotation(0);
     this.restoreEnemyTint(slot);
     this.syncEnemySprite(slot);
   }
@@ -7539,6 +9070,7 @@ export class GameScene extends Phaser.Scene {
     fuse = VOLATILE_FUSE_TIME,
     color = 0xff5a36,
     applyVolatileMul = true,
+    sourceId = 0,
   ): void {
     const slot = this.blasts.find((b) => !b.active);
     if (!slot) return;
@@ -7550,6 +9082,7 @@ export class GameScene extends Phaser.Scene {
     slot.radius = radius;
     slot.color = color;
     slot.damage = applyVolatileMul ? damage * VOLATILE_DAMAGE_MUL : damage;
+    slot.sourceId = sourceId;
     let spr = slot.sprite;
     if (!spr) {
       spr = this.add
@@ -7596,7 +9129,8 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.shake(70, 0.005);
       const p = this.player;
       if (Math.hypot(p.x - b.x, p.y - b.y) <= b.radius + p.radius) {
-        this.handlePlayerHit(b.damage, true);
+        const attacker = this.enemyByActivation(b.sourceId);
+        this.handlePlayerHit(b.damage, true, false, attacker);
         if (this.mode !== "playing") return;
       }
     }
@@ -7618,6 +9152,7 @@ export class GameScene extends Phaser.Scene {
         e.phase === "windup",
         e.treasure,
         e.affix !== null,
+        e.freezeTimer > 0,
       );
       if (!kind) continue;
       let color: number;
@@ -7637,12 +9172,24 @@ export class GameScene extends Phaser.Scene {
       const sy = this.groundOriginY + (e.x + e.y) * 0.5 * ISO_K - 0.02 * ISO_K;
       const rw = e.radius * ISO_K * 4.6;
       const rh = rw * 0.5;
-      if (kind === "windup") {
-        rings.fillStyle(color, 0.14 * pulse);
+      if (kind === "windup" || kind === "freeze") {
+        rings.fillStyle(color, (kind === "freeze" ? 0.2 : 0.14) * pulse);
         rings.fillEllipse(sx, sy, rw * 0.92, rh * 0.92);
       }
       rings.lineStyle(2, color, 0.62 * pulse);
       rings.strokeEllipse(sx, sy, rw, rh);
+      if (kind === "freeze") {
+        // 冻结：外圈 8 枚冰晶短刺 + 内圈冷白环，明确区别于普通减速
+        rings.lineStyle(2, 0xffffff, 0.6 * pulse);
+        rings.strokeEllipse(sx, sy, rw * 0.78, rh * 0.78);
+        for (let i = 0; i < 8; i++) {
+          const ang = (Math.PI * 2 * i) / 8 + run.time * 0.25;
+          const px = sx + Math.cos(ang) * rw * 0.5;
+          const py = sy + Math.sin(ang) * rh * 0.5;
+          rings.fillStyle(0xd8f6ff, 0.85 * pulse);
+          rings.fillTriangle(px, py - 5, px - 3.5, py + 2, px + 3.5, py + 2);
+        }
+      }
     }
   }
 
@@ -7687,6 +9234,16 @@ export class GameScene extends Phaser.Scene {
     const decoyActive = run.decoyTimer > 0;
     for (const e of this.enemies) {
       if (!e.active) continue;
+      if (
+        run.stealthTimer > 0 &&
+        !e.treasure &&
+        Math.hypot(p.x - e.x, p.y - e.y) <= e.radius + p.radius + 0.05
+      ) {
+        // 隐身期间走到怪物身上会暴露行踪
+        run.stealthTimer = 0;
+        this.pf.burst("smoke", 0x9d8cff, p.x, p.y, 6, { z: 0.35 });
+        this.spawnFloatLabel(p.x, p.y - 0.35, "现形!", "#c4b5fd");
+      }
       if (e.hitFlash > 0) {
         e.hitFlash -= dt;
         if (e.hitFlash <= 0) this.restoreEnemyTint(e);
@@ -7800,7 +9357,7 @@ export class GameScene extends Phaser.Scene {
           );
           for (let i = 0; i < n; i++) {
             const act = this.bossActionBuf[i];
-            if (act) this.executeBossAction(act);
+            if (act) this.executeBossAction(act, e.activationId);
           }
         }
         if (brain.state === "charge") {
@@ -7833,21 +9390,51 @@ export class GameScene extends Phaser.Scene {
         } else if (dir.x === 0 && dir.y === 0) {
           speed = 0;
         }
-        if (canSeeTarget && !frozen && spitterShouldFire(d, e.shotCd)) {
-          e.shotCd = SPITTER_SHOT_INTERVAL;
+        if (e.phase === "windup") {
+          // 0.38s 聚气前摇：锁定瞄准方向、原地蓄力，法术预警与姿态同步给出反应窗口
+          mx = 0;
+          my = 0;
+          speed = 0;
+          if (stealthed || frozen) {
+            e.phase = "chase";
+            e.aiTimer = 0;
+          } else {
+            e.aiTimer -= dt;
+            if (e.aiTimer <= 0) {
+              const ux = e.aiDirX;
+              const uy = e.aiDirY;
+              this.spawnEnemyShot(
+                e.x + ux * 0.4,
+                e.y + uy * 0.4,
+                ux * SPITTER_SHOT_SPEED,
+                uy * SPITTER_SHOT_SPEED,
+                e.damage,
+                0xb47ce8,
+                { sourceId: e.activationId, kind: "shadow" },
+              );
+              this.pf.burst(
+                "smoke",
+                0x7c3aed,
+                e.x + ux * 0.4,
+                e.y + uy * 0.4,
+                5,
+                {
+                  z: 0.45,
+                },
+              );
+              this.audio.sfx.skill("shadow");
+              e.phase = "chase";
+              e.aiTimer = 0;
+              e.shotCd = SPITTER_SHOT_INTERVAL;
+            }
+          }
+        } else if (canSeeTarget && !frozen && spitterShouldFire(d, e.shotCd)) {
           const dl = d || 1;
-          const ux = dx / dl;
-          const uy = dy / dl;
-          this.spawnEnemyShot(
-            e.x + ux * 0.4,
-            e.y + uy * 0.4,
-            ux * SPITTER_SHOT_SPEED,
-            uy * SPITTER_SHOT_SPEED,
-            e.damage,
-            0xb47ce8,
-          );
-          this.pf.burst("spark", 0xb47ce8, e.x, e.y, 3, { z: 0.45 });
-          this.audio.sfx.skill("shadow");
+          e.aiDirX = dx / dl;
+          e.aiDirY = dy / dl;
+          e.phase = "windup";
+          e.aiTimer = 0.38;
+          e.shotCd = SPITTER_SHOT_INTERVAL;
         }
       } else if (e.def.role === "charger") {
         if (e.phase === "windup") {
@@ -7869,16 +9456,14 @@ export class GameScene extends Phaser.Scene {
           e.aiDirY = dy / dl;
         }
         const canBash = !stealthed && !frozen && d <= (ab.triggerRange ?? 2.2);
-        const next = stepTimedSkillAi(
-          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+        const next = this.stepTimedAi(
+          e,
           dt,
-          {
-            cooldown: ab.cooldown ?? 5.5,
-            windup: ab.windup ?? 0.65,
-            recover: ab.recover ?? 0.3,
-          },
+          e.aiCd,
+          ab.cooldown ?? 5.5,
+          ab.windup ?? 0.65,
+          ab.recover ?? 0.3,
           canBash,
-          this.timedAiOut,
         );
         e.phase = next.phase;
         e.aiTimer = next.timer;
@@ -7914,8 +9499,10 @@ export class GameScene extends Phaser.Scene {
             frontMul < 1 &&
             !stealthed
           ) {
-            this.handlePlayerHit(e.damage * (ab.damageMul ?? 1), true);
+            const attackerActivation = e.activationId;
+            this.handlePlayerHit(e.damage * (ab.damageMul ?? 1), true, true, e);
             if (this.mode !== "playing") return;
+            if (!isSameActiveTarget(e, attackerActivation)) continue;
             if (pDist > 1e-3) {
               const kb = ab.knockback ?? 0.6;
               moveWithCollision(
@@ -7997,6 +9584,7 @@ export class GameScene extends Phaser.Scene {
               {
                 slowPct: ab.slowPct ?? 0.3,
                 slowDuration: ab.slowDuration ?? 0.3,
+                sourceId: e.activationId,
               },
             );
             this.audio.sfx.skill("arrow");
@@ -8018,32 +9606,61 @@ export class GameScene extends Phaser.Scene {
         mx = canSeeTarget ? dir.x : this.tmpDir.x;
         my = canSeeTarget ? dir.y : this.tmpDir.y;
         if (canSeeTarget && dir.x === 0 && dir.y === 0) speed = 0;
-        if (!stealthed && !frozen) {
+        if (e.phase === "windup") {
+          mx = 0;
+          my = 0;
+          speed = 0;
+          if (stealthed || frozen) {
+            e.phase = "chase";
+            e.aiTimer = 0;
+          } else {
+            e.aiTimer -= dt;
+            if (e.aiTimer <= 0) {
+              const ux = e.aiDirX;
+              const uy = e.aiDirY;
+              const spd = ab.projSpeed ?? 4.2;
+              this.spawnEnemyShot(
+                e.x + ux * 0.4,
+                e.y + uy * 0.4,
+                ux * spd,
+                uy * spd,
+                e.damage * (ab.damageMul ?? 0.9),
+                0x7dd3fc,
+                {
+                  kind: "frost-mother",
+                  life: ab.projLife ?? 1.9,
+                  radius: 0.28,
+                  burstDamage: e.damage * (ab.childDamageMul ?? 0.5),
+                  slowPct: ab.slowPct ?? 0.15,
+                  slowDuration: ab.slowDuration ?? 1.5,
+                  sourceId: e.activationId,
+                },
+              );
+              this.pf.burst(
+                "ice",
+                0x9fe4ff,
+                e.x + ux * 0.4,
+                e.y + uy * 0.4,
+                5,
+                {
+                  z: 0.45,
+                },
+              );
+              this.audio.sfx.skill("ice");
+              e.phase = "chase";
+              e.aiTimer = 0;
+              e.shotCd = ab.cooldown ?? 3.4;
+            }
+          }
+        } else if (!stealthed && !frozen) {
           e.shotCd = Math.max(0, e.shotCd - dt);
           if (canSeeTarget && e.shotCd <= 0 && d <= (ab.attackRange ?? 8)) {
-            e.shotCd = ab.cooldown ?? 3.4;
             const dl = d || 1;
-            const ux = dx / dl;
-            const uy = dy / dl;
-            const spd = ab.projSpeed ?? 4.2;
-            this.spawnEnemyShot(
-              e.x + ux * 0.4,
-              e.y + uy * 0.4,
-              ux * spd,
-              uy * spd,
-              e.damage * (ab.damageMul ?? 0.9),
-              0x7dd3fc,
-              {
-                kind: "frost-mother",
-                life: ab.projLife ?? 1.9,
-                radius: 0.28,
-                burstDamage: e.damage * (ab.childDamageMul ?? 0.5),
-                slowPct: ab.slowPct ?? 0.15,
-                slowDuration: ab.slowDuration ?? 1.5,
-              },
-            );
-            this.pf.burst("spark", 0x9fe4ff, e.x, e.y, 4, { z: 0.45 });
-            this.audio.sfx.skill("ice");
+            e.aiDirX = dx / dl;
+            e.aiDirY = dy / dl;
+            e.phase = "windup";
+            e.aiTimer = 0.5;
+            e.shotCd = ab.cooldown ?? 3.4;
           }
         }
       } else if (e.def.role === "medic" && e.def.ability) {
@@ -8062,16 +9679,14 @@ export class GameScene extends Phaser.Scene {
         const cdReady = e.phase === "chase" && e.aiCd - dt <= 0;
         const hasHealTarget =
           cdReady && !stealthed && !frozen && this.collectMedicTargets(e) > 0;
-        const next = stepTimedSkillAi(
-          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+        const next = this.stepTimedAi(
+          e,
           dt,
-          {
-            cooldown: ab.cooldown ?? 4.8,
-            windup: ab.windup ?? 0.9,
-            recover: 0.25,
-          },
+          e.aiCd,
+          ab.cooldown ?? 4.8,
+          ab.windup ?? 0.9,
+          0.25,
           hasHealTarget,
-          this.timedAiOut,
         );
         e.phase = next.phase;
         e.aiTimer = next.timer;
@@ -8128,16 +9743,14 @@ export class GameScene extends Phaser.Scene {
           !frozen &&
           d <= (ab.attackRange ?? 8) &&
           this.availableSummonCount(e) > 0;
-        const next = stepTimedSkillAi(
-          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+        const next = this.stepTimedAi(
+          e,
           dt,
-          {
-            cooldown: ab.cooldown ?? 6.8,
-            windup: ab.windup ?? 1.2,
-            recover: 0.3,
-          },
+          e.aiCd,
+          ab.cooldown ?? 6.8,
+          ab.windup ?? 1.2,
+          0.3,
           canSummon,
-          this.timedAiOut,
         );
         e.phase = next.phase;
         e.aiTimer = next.timer;
@@ -8227,16 +9840,14 @@ export class GameScene extends Phaser.Scene {
         if (canSee && dir.x === 0 && dir.y === 0) speed = 0;
         const canThrow =
           !stealthed && !frozen && canSee && d <= (ab.attackRange ?? 9);
-        const next = stepTimedSkillAi(
-          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+        const next = this.stepTimedAi(
+          e,
           dt,
-          {
-            cooldown: ab.cooldown ?? 5.2,
-            windup: ab.windup ?? 0.55,
-            recover: ab.recover ?? 0.45,
-          },
+          e.aiCd,
+          ab.cooldown ?? 5.2,
+          ab.windup ?? 0.55,
+          ab.recover ?? 0.45,
           canThrow,
-          this.timedAiOut,
         );
         e.phase = next.phase;
         e.aiTimer = next.timer;
@@ -8269,6 +9880,7 @@ export class GameScene extends Phaser.Scene {
               tickEvery: ab.tickInterval ?? 0.5,
               slowPct: ab.slowPct ?? 0.18,
               slowDuration: ab.slowDuration ?? 0.6,
+              sourceId: e.activationId,
             },
           );
           this.pf.burst("smoke", 0x9ccc3c, e.x, e.y, 4, { z: 0.45 });
@@ -8283,16 +9895,14 @@ export class GameScene extends Phaser.Scene {
           d >= (ab.minKeepDist ?? 2.3) &&
           d <= (ab.attackRange ?? 7.4) &&
           hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
-        const next = stepTimedSkillAi(
-          { phase: e.phase, timer: e.aiTimer, cooldown: e.aiCd },
+        const next = this.stepTimedAi(
+          e,
           dt,
-          {
-            cooldown: ab.cooldown ?? 5,
-            windup: ab.windup ?? 0.65,
-            recover: ab.recover ?? 0.45,
-          },
+          e.aiCd,
+          ab.cooldown ?? 5,
+          ab.windup ?? 0.65,
+          ab.recover ?? 0.45,
           canHook,
-          this.timedAiOut,
         );
         e.phase = next.phase;
         e.aiTimer = next.timer;
@@ -8330,10 +9940,105 @@ export class GameScene extends Phaser.Scene {
               life: ab.projLife ?? 0.5,
               radius: 0.3,
               pullDistance: ab.pullDistance ?? 2.4,
+              sourceId: e.activationId,
             },
           );
           this.pf.burst("spark", 0xff6b5a, ox, oy, 4, { z: 0.45 });
           this.audio.sfx.skill("arrow");
+        }
+      } else if (e.def.role === "archer" && e.def.ability) {
+        const ab = e.def.ability;
+        const dir = spitterMoveDirection(
+          dx,
+          dy,
+          this.tmpDir.x,
+          this.tmpDir.y,
+          ab.minKeepDist ?? 4,
+          ab.maxKeepDist ?? 7.5,
+        );
+        const canSee =
+          !stealthed &&
+          hasProjectileLineOfSight(this.map, e.x, e.y, tgtX, tgtY);
+        mx = canSee ? dir.x : this.tmpDir.x;
+        my = canSee ? dir.y : this.tmpDir.y;
+        if (canSee && dir.x === 0 && dir.y === 0) speed = 0;
+        const prevPhase = e.phase;
+        const canShoot =
+          !stealthed &&
+          !frozen &&
+          canSee &&
+          e.shotCd <= 0 &&
+          d <= (ab.attackRange ?? 9);
+        if (e.phase === "windup" && !canShoot) {
+          // 起手过程丢失视线/超出射程/被控：取消蓄力且不进入冷却
+          e.phase = "chase";
+          e.aiTimer = 0;
+          e.shotCd = 0;
+          mx = 0;
+          my = 0;
+          speed = 0;
+        } else {
+          const next = this.stepTimedAi(
+            e,
+            dt,
+            e.shotCd,
+            ab.cooldown ?? 2.8,
+            ab.windup ?? 0.6,
+            ab.recover ?? 0.35,
+            canShoot,
+          );
+          e.phase = next.phase;
+          e.aiTimer = next.timer;
+          e.shotCd = next.cooldown;
+          if (next.phase === "windup") {
+            if (prevPhase !== "windup") {
+              archerAimDirection(
+                e.x,
+                e.y,
+                tgtX,
+                tgtY,
+                e.aiDirX,
+                e.aiDirY,
+                this.archerAimScratch,
+              );
+              e.aiDirX = this.archerAimScratch.x;
+              e.aiDirY = this.archerAimScratch.y;
+            }
+            mx = 0;
+            my = 0;
+            speed = 0;
+          } else if (next.phase === "recover") {
+            mx = 0;
+            my = 0;
+            speed = 0;
+          }
+          if (
+            next.fire &&
+            !stealthed &&
+            !frozen &&
+            canSee &&
+            d <= (ab.attackRange ?? 9)
+          ) {
+            const spd = ab.projSpeed ?? 12;
+            const ox = e.x + e.aiDirX * 0.45;
+            const oy = e.y + e.aiDirY * 0.45;
+            this.spawnEnemyShot(
+              ox,
+              oy,
+              e.aiDirX * spd,
+              e.aiDirY * spd,
+              e.damage * (ab.damageMul ?? 1),
+              ARCHER_ARROW_COLOR,
+              {
+                kind: "arrow",
+                life: ab.projLife ?? 0.85,
+                radius: 0.18,
+                sourceId: e.activationId,
+              },
+            );
+            this.pf.burst("spark", 0xffd98a, ox, oy, 3, { z: 0.45 });
+            this.audio.sfx.skill("arrow");
+          }
         }
       }
 
@@ -8470,8 +10175,10 @@ export class GameScene extends Phaser.Scene {
         const pd = Math.hypot(pdx, pdy);
         if (pd < e.radius + p.radius) {
           e.contactCd = 0.8;
-          this.handlePlayerHit(e.damage, true);
+          const attackerActivation = e.activationId;
+          this.handlePlayerHit(e.damage, true, true, e);
           if (this.mode !== "playing") return;
+          if (!isSameActiveTarget(e, attackerActivation)) continue;
           if (pd > 1e-3 && e.active) {
             moveWithCollision(
               this.map,
@@ -8490,7 +10197,7 @@ export class GameScene extends Phaser.Scene {
         const eDir = worldDirToScreen(mx, my);
         const eFlags = stepUnitFacing(e.facing, eDir.x, eDir.y, this.art);
         if (eFlags & FACING_BACK_CHANGED) {
-          const baseKey = `enemy-${e.def.id}`;
+          const baseKey = enemySpriteKey(e.def.id, e.bossKind);
           e.sprite
             .setTexture(unitTextureKey(baseKey, e.facing.back, this.art))
             .setOrigin(0.5, this.art.unitOriginY)
@@ -8512,6 +10219,88 @@ export class GameScene extends Phaser.Scene {
         // 站定时回到待机首帧，避免定格在跨步姿态
         e.animFrame = 0;
         e.sprite.setFrame(unitAnimFrameIndex(this.art, false, 0));
+      }
+      // 敌人攻击/施法序列：蓄力前摇播 0–4 帧、出手瞬间 5 帧、收势回放 5–7 帧
+      if (e.sprite && this.art.isV2) {
+        const baseKey = enemySpriteKey(e.def.id, e.bossKind);
+        const atkKey = `${baseKey}-attack`;
+        const brain = e.bossBrain;
+        const atkPhase = e.bossKind && brain ? brain.state : e.phase;
+        const atkTimer = e.bossKind && brain ? brain.timer : e.aiTimer;
+        let atkFrame = -1;
+        if (this.textures.exists(atkKey)) {
+          if (atkPhase === "windup" || atkPhase === "cast") {
+            const dur = Math.max(
+              0.05,
+              e.bossKind
+                ? (brain?.castDuration ?? 0.5)
+                : (e.def.ability?.windup ?? 0.5),
+            );
+            const p = clamp(1 - atkTimer / dur, 0, 1);
+            atkFrame = Math.min(4, Math.floor(p * 5));
+          } else if (atkPhase === "recover") {
+            const dur = Math.max(0.05, e.def.ability?.recover ?? 0.45);
+            const p = clamp(1 - atkTimer / dur, 0, 1);
+            atkFrame = Math.min(7, 5 + Math.floor(p * 3));
+          } else if (atkPhase === "charge") {
+            atkFrame = 5;
+          }
+        }
+        if (atkFrame >= 0) {
+          if (e.sprite.texture.key !== atkKey) {
+            e.sprite.setTexture(atkKey).setOrigin(0.5, this.art.unitOriginY);
+          }
+          e.sprite.setFrame(atkFrame).setFlipX(e.facing.flip);
+        } else {
+          const expected = unitTextureKey(baseKey, e.facing.back, this.art);
+          if (e.sprite.texture.key !== expected) {
+            e.sprite
+              .setTexture(expected)
+              .setOrigin(0.5, this.art.unitOriginY)
+              .setFrame(e.animFrame);
+          }
+        }
+      }
+      // 程序化动作姿态：蓄力后仰/前冲/恢复/受击抖动，让无攻击序列帧的怪也有“出手感”
+      if (e.sprite) {
+        const brain = e.bossBrain;
+        const posePhase: EnemyPosePhase =
+          e.bossKind && brain
+            ? brain.state === "windup" || brain.state === "cast"
+              ? "windup"
+              : brain.state === "charge"
+                ? "charge"
+                : brain.state === "recover"
+                  ? "recover"
+                  : "chase"
+            : (e.phase as EnemyPosePhase);
+        const poseTimer = e.bossKind && brain ? brain.timer : e.aiTimer;
+        const pose = frozen
+          ? { scaleX: 1, scaleY: 1, offsetY: 0, rotation: 0 }
+          : enemyActionPose({
+              phase: posePhase,
+              timer: poseTimer,
+              windup:
+                e.def.role === "spitter"
+                  ? 0.38
+                  : e.def.role === "frostcaster"
+                    ? 0.5
+                    : (e.def.ability?.windup ??
+                      (e.def.role === "charger" ? 0.55 : 0.45)),
+              recover:
+                e.def.ability?.recover ??
+                (e.def.role === "charger" ? 0.5 : 0.4),
+              hitFlash: e.hitFlash,
+              seed: e.activationId * 0.37 + run.time,
+              charging: posePhase === "charge",
+            });
+        e.sprite
+          .setScale(e.baseScale * pose.scaleX, e.baseScale * pose.scaleY)
+          .setRotation(pose.rotation);
+        if (pose.offsetY !== 0) {
+          const basePos = toScreen(e.x, e.y);
+          e.sprite.y = basePos.y + pose.offsetY;
+        }
       }
     }
   }
@@ -8545,6 +10334,7 @@ export class GameScene extends Phaser.Scene {
       damage?: number;
       tickDamage?: number;
       tickEvery?: number;
+      sourceId?: number;
     },
   ): void {
     let slot = this.enemyHazards.find((h) => !h.active);
@@ -8569,6 +10359,7 @@ export class GameScene extends Phaser.Scene {
     slot.tickDamage = opts?.tickDamage ?? 0;
     slot.tickEvery = tickEvery;
     slot.tickTimer = tickEvery;
+    slot.sourceId = opts?.sourceId ?? 0;
   }
 
   private updateEnemyHazards(dt: number): void {
@@ -8587,7 +10378,8 @@ export class GameScene extends Phaser.Scene {
             this.pf.burst("smoke", 0x8fcf3c, h.x, h.y, 8, { z: 0.2 });
             this.pf.burst("spark", 0xc8ff6a, h.x, h.y, 5, { z: 0.3 });
             if (Math.hypot(p.x - h.x, p.y - h.y) <= h.radius + p.radius) {
-              this.handlePlayerHit(h.damage, true);
+              const attacker = this.enemyByActivation(h.sourceId);
+              this.handlePlayerHit(h.damage, true, false, attacker);
               if (this.mode !== "playing") return;
             }
           } else {
@@ -8615,7 +10407,8 @@ export class GameScene extends Phaser.Scene {
           applyPlayerSlow(run, h.slowPct, h.slowDuration, "zone");
         }
         if (h.tickDamage > 0) {
-          this.handlePlayerHit(h.tickDamage, false);
+          const attacker = this.enemyByActivation(h.sourceId);
+          this.handlePlayerHit(h.tickDamage, false, false, attacker);
           if (this.mode !== "playing") return;
           this.pf.burst("ember", 0xa6e04a, p.x, p.y, 3, { z: 0.3 });
         }
@@ -8633,53 +10426,106 @@ export class GameScene extends Phaser.Scene {
       if (h.delay > 0) {
         const p = clamp(1 - h.delay / h.maxDelay, 0, 1);
         const pulse = 0.4 + 0.6 * p;
+        // 统一敌方落点预警：暗底 + 赤红描边 + 元素内圈 + 收缩进度
+        g.fillStyle(ENEMY_WARN.base, 0.26);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.fillStyle(ENEMY_WARN.fill, 0.16 + 0.2 * p);
+        g.fillEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
+        g.lineStyle(3, ENEMY_WARN.edge, 0.55 + 0.35 * p);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.45 + 0.35 * p);
+        g.strokeEllipse(
+          c.x,
+          c.y,
+          rs.x * 2 * (1 - 0.5 * p),
+          rs.y * 2 * (1 - 0.5 * p),
+        );
         if (poison) {
-          // 迫击炮落点：黄绿警示圈 + 收缩液滴，与缚网猎手的草绿准星区分
-          const col = 0xc8f04a;
-          g.fillStyle(0x6d8f1f, 0.12 + 0.12 * p);
-          g.fillEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
-          g.lineStyle(2, col, 0.5 + 0.4 * p);
-          g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
-          g.lineStyle(2, col, 0.65);
-          g.strokeEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
-          g.fillStyle(0xdcff7a, 0.5 + 0.35 * p);
+          g.lineStyle(2, 0xc8f04a, 0.65);
+          g.strokeEllipse(c.x, c.y, rs.x * 1.3, rs.y * 1.3);
+          g.fillStyle(0xdcff7a, 0.55 + 0.35 * p);
           g.fillEllipse(c.x, c.y, rs.x * 0.42 * pulse, rs.y * 0.42 * pulse);
         } else {
-          g.lineStyle(2, 0xb6f36b, 0.45 + 0.4 * p);
-          g.strokeEllipse(c.x, c.y, rs.x * 2 * pulse, rs.y * 2 * pulse);
+          // 缚网落点：旋转蛛网辐条
+          g.lineStyle(1, 0xb6f36b, 0.45 + 0.3 * p);
+          for (let i = 0; i < 8; i++) {
+            const a = (Math.PI * 2 * i) / 8 + time * 0.5;
+            g.beginPath();
+            g.moveTo(c.x, c.y);
+            g.lineTo(c.x + Math.cos(a) * rs.x, c.y + Math.sin(a) * rs.y);
+            g.strokePath();
+          }
         }
         continue;
       }
       const fade = Math.min(1, h.life / 0.8);
       if (poison) {
-        g.fillStyle(0x3d5a18, 0.34 * fade);
-        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
-        g.fillStyle(0x86bf35, 0.2 * fade);
-        g.fillEllipse(c.x, c.y - rs.y * 0.06, rs.x * 1.35, rs.y * 1.25);
-        g.lineStyle(2, 0xaee64a, 0.7 * fade);
-        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
-        // 毒泡：用时间与位置确定性漂移的小圆，不新建对象
-        g.fillStyle(0xd4ff7a, 0.55 * fade);
-        for (let i = 0; i < 3; i++) {
-          const ph = time * (1.3 + i * 0.35) + i * 2.1 + h.x * 0.7 + h.y * 0.4;
-          const bx = c.x + Math.cos(ph) * rs.x * (0.3 + i * 0.16);
+        // 腐蚀毒池：暗底多瓣液面 + 酸绿双层边缘 + 呼吸脉动气泡与高光
+        const wobble = 1 + 0.04 * Math.sin(time * 3.2 + h.x * 1.7);
+        const w = rs.x * 2 * wobble;
+        const hgt = rs.y * 2 * wobble;
+        g.fillStyle(0x14200a, 0.42 * fade);
+        g.fillEllipse(c.x, c.y, w * 1.08, hgt * 1.08);
+        g.fillStyle(0x3d5a18, 0.42 * fade);
+        g.fillEllipse(c.x, c.y, w, hgt);
+        g.fillStyle(0x6fa32b, 0.3 * fade);
+        g.fillEllipse(
+          c.x - w * 0.1,
+          c.y - (hgt * 6) / 56,
+          w * 0.72,
+          hgt * 0.68,
+        );
+        g.fillStyle(0x9ed84a, 0.18 * fade);
+        g.fillEllipse(c.x + w * 0.14, c.y + hgt * 0.08, w * 0.36, hgt * 0.3);
+        g.lineStyle(4, 0x22380f, 0.6 * fade);
+        g.strokeEllipse(c.x, c.y, w, hgt);
+        g.lineStyle(2, 0xaee64a, 0.72 * fade);
+        g.strokeEllipse(c.x, c.y, w * 0.97, hgt * 0.97);
+        const tick = clamp(1 - h.tickTimer / Math.max(0.1, h.tickEvery), 0, 1);
+        g.lineStyle(2, 0xd4ff7a, (0.2 + 0.35 * tick) * fade);
+        g.strokeEllipse(
+          c.x,
+          c.y,
+          w * (0.55 + 0.35 * tick),
+          hgt * (0.55 + 0.35 * tick),
+        );
+        for (let i = 0; i < 5; i++) {
+          const ph = time * (1.3 + i * 0.28) + i * 2.1 + h.x * 0.7 + h.y * 0.4;
+          const bx = c.x + Math.cos(ph) * rs.x * (0.25 + (i % 3) * 0.17);
           const by =
-            c.y + Math.sin(ph * 1.4) * rs.y * (0.24 + i * 0.1) - rs.y * 0.1;
-          const br = (2.2 + i * 0.7) * (0.65 + 0.35 * Math.sin(ph * 2.1) ** 2);
-          g.fillEllipse(bx, by, br * 2, br * 1.2);
+            c.y +
+            Math.sin(ph * 1.4) * rs.y * (0.22 + (i % 2) * 0.12) -
+            rs.y * 0.08;
+          const br =
+            (2 + (i % 3) * 0.8) * (0.65 + 0.35 * Math.sin(ph * 2.1) ** 2);
+          g.fillStyle(0xd4ff7a, 0.55 * fade);
+          g.fillEllipse(bx, by, br * 2, br * 1.25);
+          g.fillStyle(0xffffff, 0.5 * fade);
+          g.fillEllipse(bx - br * 0.35, by - br * 0.35, br * 0.7, br * 0.45);
         }
       } else {
-        g.fillStyle(0x4d7a2a, 0.22 * fade);
+        // 缚网区：暗底 + 12 辐条 + 3 层同心蛛丝 + 外周赤红警示环
+        g.fillStyle(0x0f1a0a, 0.34 * fade);
         g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
-        g.lineStyle(2, 0x9be36d, 0.65 * fade);
+        g.lineStyle(2, ENEMY_WARN.edge, 0.45 * fade);
         g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
-        g.lineStyle(1, 0xc4f59b, 0.35 * fade);
-        g.beginPath();
-        g.moveTo(c.x - rs.x * 0.8, c.y - rs.y * 0.4);
-        g.lineTo(c.x + rs.x * 0.8, c.y + rs.y * 0.4);
-        g.moveTo(c.x + rs.x * 0.8, c.y - rs.y * 0.4);
-        g.lineTo(c.x - rs.x * 0.8, c.y + rs.y * 0.4);
-        g.strokePath();
+        g.lineStyle(1, 0xb6f36b, 0.55 * fade);
+        for (let i = 0; i < 12; i++) {
+          const a = (Math.PI * 2 * i) / 12 + time * 0.08;
+          g.beginPath();
+          g.moveTo(c.x, c.y);
+          g.lineTo(
+            c.x + Math.cos(a) * rs.x * 0.94,
+            c.y + Math.sin(a) * rs.y * 0.94,
+          );
+          g.strokePath();
+        }
+        for (const scale of [0.32, 0.62, 0.88]) {
+          g.lineStyle(1.5, 0xc4f59b, 0.42 * fade);
+          g.strokeEllipse(c.x, c.y, rs.x * 2 * scale, rs.y * 2 * scale);
+        }
+        g.fillStyle(0xd9ffb0, 0.45 * fade);
+        g.fillCircle(c.x, c.y, 3.5);
       }
     }
   }
@@ -8887,10 +10733,13 @@ export class GameScene extends Phaser.Scene {
     const prevTag = this.damageTag;
     this.damageTag = sourceTag;
     try {
-      const roll = this.rollPlayerDamage(base, ultCritBonus(run));
+      let roll: { amount: number; crit: boolean } | null = null;
       this.resolveEnemyTargets(
         (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
-        (e) => this.damageEnemy(e, roll.amount, roll.crit, true, { sourceTag }),
+        (e) => {
+          roll ??= this.rollPlayerDamage(base, ultCritBonus(run));
+          this.damageEnemy(e, roll.amount, roll.crit, true, { sourceTag });
+        },
       );
     } finally {
       this.damageTag = prevTag;
@@ -8951,6 +10800,7 @@ export class GameScene extends Phaser.Scene {
     const hpBefore = e.hp;
     e.hp -= finalAmount;
     const hitTag = opts?.isDot ? "dot" : (opts?.sourceTag ?? this.damageTag);
+    let bloodEdgeBonus = 0;
     if (run && finalAmount > 0) {
       const dealt = Math.min(Math.max(0, hpBefore), finalAmount);
       if (dealt > 0) {
@@ -8964,6 +10814,10 @@ export class GameScene extends Phaser.Scene {
             this.pf.burst("heal", 0xf43f5e, this.player.x, this.player.y, 2, {
               z: 0.35,
             });
+            bloodEdgeBonus = bloodEdgeHealDamage(
+              healed,
+              bloodEdgeHealDamagePct(run),
+            );
           }
         }
       }
@@ -8974,6 +10828,27 @@ export class GameScene extends Phaser.Scene {
     }
     if (e.hitFlash <= 0) e.hitFlash = 0.07;
     if (e.sprite) e.sprite.setTintFill(0xffffff);
+    if (!opts?.isDot) {
+      // 方向性受击火花：按攻击来源与伤害元素区分，命中感更明确
+      const srcX = opts?.sourceX ?? this.player.x;
+      const srcY = opts?.sourceY ?? this.player.y;
+      const spreadAngle = this.screenAngle(e.x - srcX, e.y - srcY);
+      const sparkCol = hitSparkColor(
+        opts?.sourceTag ?? this.damageTag ?? "start",
+      );
+      this.pf.burst("spark", sparkCol, e.x, e.y, crit ? 5 : 2, {
+        z: 0.45,
+        angle: spreadAngle,
+        spread: 65,
+      });
+      if (crit) {
+        this.pf.burst("shard", sparkCol, e.x, e.y, 2, {
+          z: 0.4,
+          angle: spreadAngle,
+          spread: 55,
+        });
+      }
+    }
     if (showText && finalAmount > 0) {
       this.spawnFloatText(e.x, e.y, finalAmount, crit);
       this.audio.sfx.hit(crit);
@@ -9085,10 +10960,21 @@ export class GameScene extends Phaser.Scene {
       this.killEnemy(e);
       return;
     }
+    // 血刃回血转伤：主伤害及其暴击/夜行者衍生全部结算完后才追加，避免对已死目标递归
+    if (bloodEdgeBonus > 0 && e.hp > 0) {
+      this.damageEnemy(e, bloodEdgeBonus, false, true, {
+        sourceTag: "blood-edge",
+      });
+      if (!isSameActiveTarget(e, activationId)) return;
+    }
     if (!run || opts?.isDot) return;
     if (crit && run.modifiers.critDotPct > 0 && run.modifiers.critDotDur > 0) {
       const key =
-        run.classDef.id === "mage" ? "talent-ignite" : "talent-piercing-shots";
+        run.classDef.id === "mage"
+          ? "talent-ignite"
+          : run.classDef.id === "shaman"
+            ? "talent-shaman-conduction"
+            : "talent-piercing-shots";
       this.applyDot(
         e,
         finalAmount * run.modifiers.critDotPct,
@@ -9134,24 +11020,18 @@ export class GameScene extends Phaser.Scene {
     const wasElite = affix !== null && !wasMiniBoss && !wasBoss;
     const hasSpreadDot = pickDotSpreadSource(e.dotSlots, this.dotSpreadScratch);
     const corpseFlip = e.sprite ? e.sprite.flipX : false;
-    const corpseScale = e.sprite
-      ? e.sprite.scaleX
-      : unitDisplayScale(this.art, `enemy-${def.id}`);
+    const spriteKey = enemySpriteKey(def.id, bossKind);
+    const corpseScale = e.baseScale;
     e.active = false;
     if (e.sprite) e.sprite.setVisible(false).setActive(false).clearTint();
-    this.fxSprites.spawnCorpse(
-      `enemy-${def.id}`,
-      x,
-      y,
-      corpseFlip,
-      corpseScale,
-    );
+    this.fxSprites.spawnCorpse(spriteKey, x, y, corpseFlip, corpseScale);
     const run = this.run;
     if (!run) return;
     run.kills += 1;
     const combo = wasSummoned ? run.combo : registerKill(run);
     if (!wasSummoned) {
       relicOnKill(run);
+      applyDemonHunterKillTalents(run);
       if (run.modifiers.spiritTapDuration > 0) refreshSpiritTap(run);
       if (run.modifiers.loneWolfSplitCount > 0) armLoneWolf(run);
       if (
@@ -9564,6 +11444,9 @@ export class GameScene extends Phaser.Scene {
         const nextBounces = b.bouncesLeft - 1;
         const hitId = bestEnemy.activationId;
         const sourceTag = b.sourceTag;
+        const splitLeft = b.splitLeft;
+        const splitRange = b.splitRange;
+        const forceCrit = b.forceCrit;
 
         b.x = bx;
         b.y = by;
@@ -9679,6 +11562,51 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (this.mode !== "playing") return;
+        if (splitLeft > 0 && splitRange > 0) {
+          const cands: { x: number; y: number; d: number }[] = [];
+          for (const e of this.enemies) {
+            if (!e.active || e.activationId === hitId) continue;
+            const d = Math.hypot(e.x - bx, e.y - by);
+            if (d <= splitRange + e.radius) cands.push({ x: e.x, y: e.y, d });
+          }
+          cands.sort((a, c) => a.d - c.d);
+          for (const c of cands.slice(0, 2)) {
+            const ang = Math.atan2(c.y - by, c.x - bx);
+            this.spawnBullet(
+              bx,
+              by,
+              ang,
+              speed,
+              baseDamage,
+              radius,
+              aoeRadius,
+              color,
+              critBonus,
+              gainFocus,
+              Math.min(1.2, BOUNCE_LIFE),
+              slowPct,
+              slowDur,
+              dotDps,
+              dotDur,
+              visual,
+              0,
+              hitId,
+              splashMul,
+              bounceMul,
+              0,
+              motif,
+              spin,
+              impactStyle,
+              dotSpread,
+              sourceTag,
+              forceCrit,
+              false,
+              0,
+              splitLeft - 1,
+              splitRange,
+            );
+          }
+        }
         if (nextBounces >= 0) {
           this.chainExclude.length = 0;
           this.chainExclude.push(hitId);
@@ -9697,7 +11625,7 @@ export class GameScene extends Phaser.Scene {
               by,
               ang,
               speed,
-              baseDamage * bounceMul,
+              baseDamage * bounceMul * run.modifiers.bounceDmgMul,
               radius,
               aoeRadius,
               color,
@@ -9786,7 +11714,16 @@ export class GameScene extends Phaser.Scene {
     if (!b.sprite) return;
     if (b.spin !== 0) b.sprite.rotation += b.spin * dt;
     const s = toScreen(b.x, b.y, 0.55);
-    b.sprite.setPosition(s.x, s.y).setDepth(depthOf(b.x, b.y) + 0.45);
+    let scale = b.baseScale || 1;
+    if (this.art.isV2 && b.visual !== "arrow" && b.visual !== "swift-arrow") {
+      // 弹体呼吸/翻涌：火球、法球、冰枪等随飞行轻微脉动，弱化单张静态图感
+      const t = this.run?.time ?? 0;
+      scale *= 1 + 0.055 * Math.sin(b.pulseSeed + t * 14);
+    }
+    b.sprite
+      .setPosition(s.x, s.y)
+      .setDepth(depthOf(b.x, b.y) + 0.45)
+      .setScale(scale);
   }
 
   private deactivateBullet(b: BulletEntity): void {
@@ -9809,6 +11746,7 @@ export class GameScene extends Phaser.Scene {
       slowPct?: number;
       slowDuration?: number;
       pullDistance?: number;
+      sourceId?: number;
     },
   ): void {
     const acq = acquireRecyclableSlot(this.enemyShots, (s) => s.life);
@@ -9823,56 +11761,79 @@ export class GameScene extends Phaser.Scene {
     s.life = opts?.life ?? SPITTER_SHOT_LIFE;
     s.radius = opts?.radius ?? SPITTER_SHOT_RADIUS;
     s.damage = damage;
+    s.sourceId = opts?.sourceId ?? 0;
     s.color = color;
     s.burstDamage = opts?.burstDamage ?? 0;
     s.slowPct = opts?.slowPct ?? 0;
     s.slowDuration = opts?.slowDuration ?? 0;
     s.pullDistance = opts?.pullDistance ?? 0;
+    s.trailTimer = 0;
+    s.phase = (Math.abs(x * 3.1 + y * 1.7) + s.sourceId * 0.13) % 6.283;
     let spr = s.sprite;
     if (!spr) {
       spr = this.add.image(0, 0, "fx-bullet").setOrigin(0.5, 0.5);
       s.sprite = spr;
     }
+    const visual = enemyShotVisualSpec(s.kind, color, this.art.isV2);
     const hook = s.kind === "hook";
+    const arrow = s.kind === "arrow";
+    const dirScreen = worldDirToScreen(vx, vy);
+    const rotation = arrow || hook ? Math.atan2(dirScreen.y, dirScreen.x) : 0;
     spr
-      .setTexture(
-        hook
-          ? this.art.isV2
-            ? "fx-v2-hook"
-            : "fx-bullet"
-          : this.art.isV2
-            ? "fx-v2-orb"
-            : "fx-bullet",
-      )
+      .setTexture(visual.key)
       .setBlendMode(
-        !hook && this.art.isV2
-          ? Phaser.BlendModes.ADD
-          : Phaser.BlendModes.NORMAL,
+        visual.blendAdd ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL,
       )
       .setVisible(true)
       .setActive(true)
-      .setTint(hook ? (this.art.isV2 ? 0xffffff : 0xffb4a0) : color)
+      .setTint(visual.tint)
       .setAlpha(1)
-      .setRotation(hook ? Math.atan2(vy, vx) : 0)
-      .setScale(
-        hook
-          ? this.art.isV2
-            ? 0.46
-            : 1.25
-          : s.kind === "frost-mother"
-            ? this.art.isV2
-              ? 0.5
-              : 1.8
-            : s.kind === "frost-child"
-              ? this.art.isV2
-                ? 0.26
-                : 1.0
-              : this.art.isV2
-                ? 0.36
-                : 1.35,
-      );
+      .setRotation(rotation)
+      .setScale(visual.scale);
     const pos = toScreen(x, y, 0.55);
     spr.setPosition(pos.x, pos.y).setDepth(depthOf(x, y) + 0.45);
+    // 枪口闪光：按弹体家族给方向性爆发，玩家能立刻读出“谁开火了”
+    const muzzlePreset =
+      visual.trail === "ice"
+        ? "ice"
+        : visual.trail === "smoke"
+          ? "smoke"
+          : visual.trail === "ember"
+            ? "ember"
+            : "spark";
+    const muzzleAngle = (Math.atan2(dirScreen.y, dirScreen.x) * 180) / Math.PI;
+    this.pf.burst(muzzlePreset, color, x, y, 5, {
+      z: 0.55,
+      angle: muzzleAngle,
+      spread: 40,
+    });
+    this.pf.burst("spark", visual.trailColor, x, y, 2, {
+      z: 0.5,
+      angle: muzzleAngle,
+      spread: 25,
+    });
+  }
+
+  private enemyShotImpactFx(s: EnemyShotEntity, strong: boolean): void {
+    const visual = enemyShotVisualSpec(s.kind, s.color, this.art.isV2);
+    const preset =
+      visual.trail === "ice"
+        ? "ice"
+        : visual.trail === "smoke"
+          ? "smoke"
+          : visual.trail === "ember"
+            ? "ember"
+            : "spark";
+    this.pf.burst(preset, visual.trailColor, s.x, s.y, strong ? 7 : 4, {
+      z: 0.4,
+    });
+    if (
+      s.kind === "boss-warden" ||
+      s.kind === "boss-magma" ||
+      s.kind === "boss-frost"
+    ) {
+      this.pf.burst("spark", 0xffe9a8, s.x, s.y, 3, { z: 0.4 });
+    }
   }
 
   private updateEnemyShots(dt: number): void {
@@ -9888,6 +11849,15 @@ export class GameScene extends Phaser.Scene {
       s.life -= dt;
       s.x = endX;
       s.y = endY;
+      // 拖尾粒子：镜面/暗影/冰晶/Boss 元素弹各有不同质感
+      s.trailTimer -= dt;
+      if (s.trailTimer <= 0 && this.art.isV2) {
+        s.trailTimer = 0.055;
+        const visual = enemyShotVisualSpec(s.kind, s.color, true);
+        if (visual.trail) {
+          this.pf.emit(visual.trail, visual.trailColor, s.x, s.y, 0.52);
+        }
+      }
 
       const wallT = firstProjectileBlockT(this.map, ox, oy, endX, endY);
       let shieldT = Number.POSITIVE_INFINITY;
@@ -9943,6 +11913,7 @@ export class GameScene extends Phaser.Scene {
         s.y = this.shotWallScratch.y;
         s.active = false;
         if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.enemyShotImpactFx(s, true);
         this.queueFrostBurst(s);
         continue;
       }
@@ -9951,6 +11922,7 @@ export class GameScene extends Phaser.Scene {
         s.y = oy + (endY - oy) * shieldT;
         s.active = false;
         if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.enemyShotImpactFx(s, true);
         this.pf.burst("heal", FX_COLOR.holy, s.x, s.y, 4, { z: 0.35 });
         if (run && run.hp < run.maxHp) heal(run, run.maxHp * 0.01);
         continue;
@@ -9960,6 +11932,7 @@ export class GameScene extends Phaser.Scene {
         s.y = oy + (endY - oy) * decoyT;
         s.active = false;
         if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.enemyShotImpactFx(s, false);
         this.pf.burst("smoke", 0x6b2a8f, s.x, s.y, 4, { z: 0.3 });
         continue;
       }
@@ -9968,7 +11941,9 @@ export class GameScene extends Phaser.Scene {
         s.y = oy + (endY - oy) * playerT;
         s.active = false;
         if (s.sprite) s.sprite.setVisible(false).setActive(false);
-        const dealt = this.handlePlayerHit(s.damage, true);
+        this.enemyShotImpactFx(s, true);
+        const attacker = this.enemyByActivation(s.sourceId);
+        const dealt = this.handlePlayerHit(s.damage, true, false, attacker);
         if (run && dealt && s.slowPct > 0) {
           applyPlayerSlow(run, s.slowPct, s.slowDuration, "skill");
         }
@@ -9999,12 +11974,39 @@ export class GameScene extends Phaser.Scene {
       if (s.life <= 0) {
         s.active = false;
         if (s.sprite) s.sprite.setVisible(false).setActive(false);
+        this.enemyShotImpactFx(s, false);
         this.queueFrostBurst(s);
         continue;
       }
       if (s.sprite) {
         const pos = toScreen(s.x, s.y, 0.55);
-        s.sprite.setPosition(pos.x, pos.y).setDepth(depthOf(s.x, s.y) + 0.45);
+        const visual = enemyShotVisualSpec(s.kind, s.color, this.art.isV2);
+        if (this.art.isV2) {
+          const spinSpeed =
+            s.kind === "arrow" || s.kind === "hook"
+              ? 0
+              : s.kind === "shadow" || s.kind === "boss-warden"
+                ? 5.5
+                : s.kind === "boss-magma"
+                  ? 2.2
+                  : 1.6;
+          if (spinSpeed > 0) s.phase += dt * spinSpeed;
+          const pulse =
+            s.kind === "arrow" || s.kind === "hook"
+              ? 1
+              : 0.94 + 0.1 * Math.sin((run?.time ?? 0) * 12 + s.phase);
+          s.sprite
+            .setPosition(pos.x, pos.y)
+            .setDepth(depthOf(s.x, s.y) + 0.45)
+            .setScale(visual.scale * pulse)
+            .setRotation(
+              s.kind === "arrow" || s.kind === "hook"
+                ? s.sprite.rotation
+                : s.phase,
+            );
+        } else {
+          s.sprite.setPosition(pos.x, pos.y).setDepth(depthOf(s.x, s.y) + 0.45);
+        }
       }
     }
     this.flushFrostBursts();
@@ -10022,6 +12024,7 @@ export class GameScene extends Phaser.Scene {
     q.damage = s.burstDamage;
     q.slowPct = s.slowPct;
     q.slowDuration = s.slowDuration;
+    q.sourceId = s.sourceId;
     this.frostBurstCount++;
   }
 
@@ -10057,6 +12060,7 @@ export class GameScene extends Phaser.Scene {
             radius: 0.16,
             slowPct: q.slowPct,
             slowDuration: q.slowDuration,
+            sourceId: q.sourceId,
           },
         );
       }
@@ -10359,6 +12363,7 @@ export class GameScene extends Phaser.Scene {
     decalTexture = "",
     healPctPerSec = 0,
     sourceTag?: string,
+    followPlayer = false,
   ): boolean {
     // 满载时回收最快结束的区域，避免玩家大招被池上限静默吞掉
     const acq = acquireRecyclableSlot(this.zones, (z) => z.timeLeft);
@@ -10376,6 +12381,7 @@ export class GameScene extends Phaser.Scene {
     slot.slowPct = slowPct;
     slot.slowDuration = slowDuration;
     slot.healPctPerSec = healPctPerSec;
+    slot.followPlayer = followPlayer;
     slot.sourceTag = sourceTag ?? this.damageTag;
     if (!slot.ring)
       slot.ring = this.add
@@ -10432,6 +12438,14 @@ export class GameScene extends Phaser.Scene {
     if (!run) return;
     for (const z of this.zones) {
       if (!z.active) continue;
+      if (z.followPlayer) {
+        z.x = this.player.x;
+        z.y = this.player.y;
+        const s = toScreen(z.x, z.y, 0.02);
+        z.ring?.setPosition(s.x, s.y);
+        z.fill?.setPosition(s.x, s.y);
+        z.decal?.setPosition(s.x, s.y);
+      }
       z.timeLeft -= dt;
       // 圣光池：站在区域内的玩家按秒回复生命
       if (
@@ -10463,15 +12477,16 @@ export class GameScene extends Phaser.Scene {
           );
         }
         if (z.damage > 0) {
-          const roll = this.rollPlayerDamage(
-            z.damage,
-            ultCritBonus(run),
-            false,
-            false,
-          );
+          let roll: { amount: number; crit: boolean } | null = null;
           this.resolveEnemyTargets(
             (e) => Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius,
             (e) => {
+              roll ??= this.rollPlayerDamage(
+                z.damage,
+                ultCritBonus(run),
+                false,
+                false,
+              );
               const activationId = e.activationId;
               this.damageEnemy(e, roll.amount, roll.crit, false, {
                 sourceTag: z.sourceTag ?? "skill",
@@ -10842,15 +12857,32 @@ export class GameScene extends Phaser.Scene {
    * 玩家受到一次「可闪避」的攻击（敌人接触、爆炸等）：
    * 无敌帧内先看是否处于冲刺完美闪避窗口，否则照常扣血。
    */
-  private handlePlayerHit(raw: number, refreshInvuln: boolean): boolean {
+  /** 按 activationId 定位仍存活的攻击者（用于武僧大招反震） */
+  private enemyByActivation(activationId: number): EnemyEntity | null {
+    if (activationId <= 0) return null;
+    for (const e of this.enemies) {
+      if (e.active && e.activationId === activationId) return e;
+    }
+    return null;
+  }
+
+  private handlePlayerHit(
+    raw: number,
+    refreshInvuln: boolean,
+    melee = false,
+    attacker: EnemyEntity | null = null,
+  ): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
+    if (isUltInvulnerable(run)) return false;
     if (run.invuln > 0) {
       if (run.perfectDodgeArmed) this.triggerPerfectDodge();
       return false;
     }
-    // 烟幕刃爆闪避：按概率完全避开本次伤害
-    if (rollEvasion(run, run.rng)) {
+    // 烟幕刃爆闪避 / 烟雾弹隐身结束后的近战闪避：按概率完全避开本次伤害
+    const evaded =
+      rollEvasion(run, run.rng) || (melee && rollMeleeEvasion(run, run.rng));
+    if (evaded) {
       this.spawnFloatLabel(
         this.player.x,
         this.player.y - 0.35,
@@ -10862,7 +12894,7 @@ export class GameScene extends Phaser.Scene {
       });
       return false;
     }
-    return this.hurtPlayer(raw, refreshInvuln);
+    return this.hurtPlayer(raw, refreshInvuln, attacker);
   }
 
   private triggerPerfectDodge(): void {
@@ -10896,7 +12928,11 @@ export class GameScene extends Phaser.Scene {
     this.syncHud();
   }
 
-  private hurtPlayer(raw: number, refreshInvuln: boolean): boolean {
+  private hurtPlayer(
+    raw: number,
+    refreshInvuln: boolean,
+    attacker: EnemyEntity | null = null,
+  ): boolean {
     const run = this.run;
     if (!run || this.mode !== "playing") return false;
     if (noteClassSkillPlayerHit(run) && run.classSkillTimer > 0) {
@@ -10914,9 +12950,83 @@ export class GameScene extends Phaser.Scene {
       run.invuln = Math.max(run.invuln, BALANCE.scene.hitInvulnDuration);
     }
     const after = run.hp + run.shield;
+    // 大地护盾只在本击未致死时消耗层数并回复；致命一击不触发，避免治疗复活或免死后白嫖层数
+    if (refreshInvuln && run.hp > 0 && hasEarthShield(run)) {
+      const res = consumeEarthShieldOnHit(run);
+      if (res) {
+        this.pf.burst("heal", 0xf4d37e, this.player.x, this.player.y, 7, {
+          z: 0.35,
+        });
+        this.spawnFloatLabel(
+          this.player.x,
+          this.player.y - 0.45,
+          res.chargesLeft > 0
+            ? `大地护盾 +${Math.round(res.healed)} (${res.chargesLeft})`
+            : `大地护盾碎裂 +${Math.round(res.healed)}`,
+          "#c8e6a0",
+        );
+      }
+    }
     if (after < before) {
+      // 武僧大招「烈酒豪饮」引导期间：按实际承伤（扣血 + 护盾吸收）的 50% 反震攻击者
+      const received = before - after;
+      const reflect = monkUltReflectDamage(run, received);
+      if (reflect > 0 && run.hp > 0 && attacker && attacker.active) {
+        const attackerActivation = attacker.activationId;
+        const ax = attacker.x;
+        const ay = attacker.y;
+        this.reflectDamageOpts.sourceX = this.player.x;
+        this.reflectDamageOpts.sourceY = this.player.y;
+        this.damageEnemy(
+          attacker,
+          reflect,
+          false,
+          true,
+          this.reflectDamageOpts,
+        );
+        if (isSameActiveTarget(attacker, attackerActivation)) {
+          this.spawnRing(ax, ay, 0xf4d37e, 1.0, 0.22, 0.78);
+          this.pf.burst("spark", 0xf4d37e, ax, ay, 6, { z: 0.45 });
+          this.spawnFloatLabel(ax, ay - 0.45, "反震!", "#f4d37e");
+        }
+      }
+      const stanceReflect = damageReflectAmount(run, received);
+      if (stanceReflect > 0 && run.hp > 0 && attacker && attacker.active) {
+        const attackerActivation = attacker.activationId;
+        const ax = attacker.x;
+        const ay = attacker.y;
+        this.reflectDamageOpts.sourceTag = "sword-fall";
+        this.reflectDamageOpts.sourceX = this.player.x;
+        this.reflectDamageOpts.sourceY = this.player.y;
+        this.damageEnemy(
+          attacker,
+          stanceReflect,
+          false,
+          true,
+          this.reflectDamageOpts,
+        );
+        if (isSameActiveTarget(attacker, attackerActivation)) {
+          this.spawnRing(ax, ay, 0xffd27a, 1.1, 0.24, 0.8);
+          this.pf.burst("spark", 0xffd27a, ax, ay, 7, { z: 0.45 });
+          this.spawnFloatLabel(ax, ay - 0.45, "盾反!", "#ffd27a");
+        }
+      }
       this.audio.sfx.hurt();
       this.cameras.main.shake(70, 0.004, true);
+      // 受击屏幕边缘暗红闪烁 + 方向性血花，混战中能立刻判断来袭方向
+      this.cameras.main.flash(80, 96, 10, 16, false);
+      const hurtAngle =
+        attacker && attacker.active
+          ? this.screenAngle(
+              this.player.x - attacker.x,
+              this.player.y - attacker.y,
+            )
+          : undefined;
+      this.pf.burst("spark", 0xff6b5a, this.player.x, this.player.y, 5, {
+        z: 0.4,
+        angle: hurtAngle,
+        spread: 70,
+      });
       this.spawnBurst(
         this.player.x,
         this.player.y,
@@ -10929,7 +13039,7 @@ export class GameScene extends Phaser.Scene {
       this.pf.burst("shard", FX_COLOR.blood, this.player.x, this.player.y, 4, {
         z: 0.35,
       });
-      if (run.classDef.id === "warrior" && run.hp > 0)
+      if (run.classDef.resource.kind === "rage" && run.hp > 0)
         this.gainClassResource(rageFromDamageTaken(hpLost, run.maxHp));
       if (run.hp > 0) {
         relicOnPlayerDamaged(run);
@@ -11058,9 +13168,13 @@ export class GameScene extends Phaser.Scene {
     this.mode = "dead";
     run.ultTimer = 0;
     run.ultPulseTimer = 0;
+    run.channelTimer = 0;
     run.classSkillTimer = 0;
     run.classSkillHalvedTimer = 0;
+    run.classSkillCharges = 0;
+    run.dashGuardTimer = 0;
     this.dashTimer = 0;
+    this.weaponTrail?.clear();
     this.resetStick();
     this.audio.setMode("dead");
     this.audio.sfx.defeat();
@@ -11075,7 +13189,7 @@ export class GameScene extends Phaser.Scene {
     };
     const walletGained = walletGoldForRun(metaInput);
     this.meta = applyRunResultToMeta(this.meta, metaInput);
-    persistMetaSave(this.meta);
+    const metaSaved = persistMetaSave(this.meta, browserMetaStorage());
     this.ui.updateMetaSummary(formatMetaSummary(this.meta));
     const breakdown = damageBreakdown(
       run.damageStats,
@@ -11103,6 +13217,7 @@ export class GameScene extends Phaser.Scene {
       totalHealed: run.totalHealed,
       peakDps: run.damageStats.peakDps,
       damageBreakdown: breakdown,
+      metaSaved,
     });
   }
 
@@ -11182,7 +13297,16 @@ export class GameScene extends Phaser.Scene {
       .setScale(rs.x, rs.y);
   }
 
-  /** 玩家所在格附近的特殊地形光晕：换格时才重建映射，避免每帧扫描全图 */
+  /** 主题氛围：写入 CSS 暗角色变量与 body 主题标记（遮罩层零运行时对象） */
+  private applyThemeAtmosphere(theme: MapTheme): void {
+    document.documentElement.style.setProperty(
+      "--theme-vignette",
+      groundPaletteFor(theme).vignette,
+    );
+    document.body.dataset.theme = theme;
+  }
+
+  /** 玩家所在格附近的特殊地形动态光斑：换格时才重建映射，避免每帧扫描全图 */
   private refreshTerrainFx(): void {
     const ptx = Math.floor(this.player.x);
     const pty = Math.floor(this.player.y);
@@ -11214,37 +13338,50 @@ export class GameScene extends Phaser.Scene {
         tx++
       ) {
         const kind = tileAt(this.map, tx, ty);
-        const cfg = TERRAIN_GLOW[kind];
-        if (!cfg) continue;
+        const sample = terrainGlowSampleFor(
+          this.map.theme,
+          kind,
+          tileHash(tx, ty, this.map.mapSeed),
+        );
+        if (!sample) continue;
         const g = this.terrainGlows[next++];
         g.active = true;
         g.kind = kind;
-        g.color = cfg.color;
-        g.speed = cfg.speed;
-        g.baseAlpha = cfg.alpha;
-        g.phase = (tileHash(tx, ty, this.map.mapSeed) % 628) / 100;
+        g.texture = sample.texture;
+        g.additive = sample.additive;
+        g.color = sample.color;
+        g.speed = sample.speed;
+        g.baseAlpha = sample.baseAlpha;
+        g.phase = sample.phase;
         const s = toScreen(tx + 0.5, ty + 0.5, 0.02);
         g.sx = s.x;
         g.sy = s.y;
-        const rs = ringScale(cfg.radius);
-        g.scaleX = rs.x;
-        g.scaleY = rs.y;
+        const rs = ringScale(sample.radius * sample.scaleMul);
+        const src = this.textures.get(sample.texture).getSourceImage() as {
+          width?: number;
+          height?: number;
+        };
+        const tw = Math.max(1, src.width ?? 128);
+        const th = Math.max(1, src.height ?? 128);
+        g.scaleX = (rs.x * 128) / tw;
+        g.scaleY = (rs.y * 128) / th;
         let spr = g.sprite;
         if (!spr) {
-          spr = this.add
-            .image(0, 0, "fx-burst")
-            .setOrigin(0.5, 0.5)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setDepth(-920);
+          spr = this.add.image(0, 0, sample.texture).setOrigin(0.5, 0.5);
           g.sprite = spr;
         }
         spr
+          .setTexture(sample.texture)
+          .setBlendMode(
+            sample.additive ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL,
+          )
+          .setDepth(-920)
           .setPosition(s.x, s.y)
           .setVisible(true)
           .setActive(true)
-          .setTint(cfg.color)
-          .setAlpha(cfg.alpha)
-          .setScale(rs.x, rs.y);
+          .setTint(sample.color)
+          .setAlpha(sample.baseAlpha)
+          .setScale(g.scaleX, g.scaleY);
       }
     }
   }
@@ -11260,15 +13397,32 @@ export class GameScene extends Phaser.Scene {
       const boosted = activeTile !== null && g.kind === activeTile;
       const speed = boosted ? g.speed * 1.9 : g.speed;
       const wave = Math.sin(t * speed + g.phase);
-      const alphaMul = boosted ? 1.55 : 1;
       const scaleAmp = boosted ? 0.14 : 0.07;
       g.sprite
-        .setAlpha(Math.min(0.95, g.baseAlpha * alphaMul * (0.65 + 0.35 * wave)))
+        .setAlpha(terrainGlowAlpha(g.baseAlpha, wave, boosted))
         .setScale(
           g.scaleX * (0.93 + scaleAmp * wave),
           g.scaleY * (0.93 + scaleAmp * wave),
         );
     }
+  }
+
+  /** 踩踏地面反馈：按移动距离节流，在玩家脚下按地形发 1–2 枚轻量粒子（固定池） */
+  private updateGroundFootsteps(dt: number): void {
+    this.groundStepTimer -= dt;
+    if (this.groundStepTimer > 0) return;
+    const p = this.player;
+    const dx = p.x - this.groundStepX;
+    const dy = p.y - this.groundStepY;
+    if (dx * dx + dy * dy < 0.0009) return;
+    this.groundStepX = p.x;
+    this.groundStepY = p.y;
+    this.groundStepTimer = BALANCE.scene.groundFootstepInterval;
+    if (this.art.fxLow) return;
+    const kind = tileAt(this.map, Math.floor(p.x), Math.floor(p.y));
+    const fx = groundStepFxFor(this.map.theme, kind);
+    if (!fx) return;
+    this.pf.burst(fx.preset, fx.color, p.x, p.y, fx.count, { z: 0.12 });
   }
 
   /** 大型怪（size === "large"）与精英头顶血条：单个 Graphics 每帧重绘，避免为每只怪建对象 */
@@ -11293,161 +13447,335 @@ export class GameScene extends Phaser.Scene {
       g.fillStyle(e.elite ? 0xffd75e : 0xe0564f, 1);
       g.fillRect(x, y, w * pct, h);
     }
-    // 冲锋蛮兵蓄力时的地面方向预警线
+    // 地面预警统一画在近地深度层，不再压住角色立牌；顶层只保留血条/闪电链/暗影鞭笞
+    const gg = this.enemyGroundWarnings;
+    gg.clear();
+    this.drawEnemyGroundWarnings(gg);
+    this.drawFieldHazards(gg);
+    this.drawChainBolts(g);
+    this.drawShadowWhips(g);
+  }
+
+  private drawEnemyGroundWarnings(g: Phaser.GameObjects.Graphics): void {
+    const time = this.run?.time ?? 0;
+    // 冲锋蛮兵：带进度填充与箭头的蓄力通道
     for (const e of this.enemies) {
       if (!e.active || e.def.role !== "charger" || e.phase !== "windup")
         continue;
+      const dur = 0.55;
+      const p = clamp(1 - e.aiTimer / dur, 0, 1);
       const from = toScreen(e.x, e.y, 0.06);
       const to = toScreen(
         e.x + e.aiDirX * CHARGER_TRIGGER_DIST,
         e.y + e.aiDirY * CHARGER_TRIGGER_DIST,
         0.06,
       );
-      g.lineStyle(16, 0xff4b36, 0.2);
+      g.lineStyle(22, ENEMY_WARN.base, 0.35);
       g.beginPath();
       g.moveTo(from.x, from.y);
       g.lineTo(to.x, to.y);
       g.strokePath();
-      g.lineStyle(3, 0xffb36b, 0.6);
+      g.lineStyle(6, ENEMY_WARN.fill, 0.55);
+      g.beginPath();
+      g.moveTo(from.x, from.y);
+      g.lineTo(from.x + (to.x - from.x) * p, from.y + (to.y - from.y) * p);
+      g.strokePath();
+      g.lineStyle(2, ENEMY_WARN.edge, 0.55 + 0.35 * p);
       g.beginPath();
       g.moveTo(from.x, from.y);
       g.lineTo(to.x, to.y);
       g.strokePath();
+      this.drawWarningChevrons(g, from.x, from.y, to.x, to.y, p, time);
     }
+    // Boss：专属元素色外环 + 统一赤红警示描边；蓄力时显示冲锋通道
     for (const e of this.enemies) {
       if (!e.active || !e.bossKind) continue;
-      const def = getBossDef(e.bossKind);
+      const visual = bossVisualSpec(e.bossKind);
       const gs = toScreen(e.x, e.y, 0.04);
       const rs = ringScale(e.radius * 1.5);
-      g.lineStyle(5, def.color, 0.35);
+      g.fillStyle(ENEMY_WARN.base, 0.22);
+      g.fillEllipse(gs.x, gs.y, rs.x * 128, rs.y * 128);
+      g.lineStyle(5, visual.warnColor, 0.4);
       g.strokeEllipse(gs.x, gs.y, rs.x * 128, rs.y * 128);
-      g.lineStyle(2, 0xffe9a8, 0.75);
+      g.lineStyle(2, ENEMY_WARN.hot, 0.75);
       g.strokeEllipse(gs.x, gs.y, rs.x * 122, rs.y * 122);
+      // Boss 专属地面环纹：典狱长锁链刻度 / 熔岩领主裂纹环 / 霜墓巫妖冰晶环
+      if (visual.castRing === "iron") {
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          const x1 = gs.x + Math.cos(a) * rs.x * 56;
+          const y1 = gs.y + Math.sin(a) * rs.y * 56;
+          const x2 = gs.x + Math.cos(a) * rs.x * 72;
+          const y2 = gs.y + Math.sin(a) * rs.y * 72;
+          g.lineStyle(3, visual.warnColor, 0.55);
+          g.beginPath();
+          g.moveTo(x1, y1);
+          g.lineTo(x2, y2);
+          g.strokePath();
+        }
+      } else if (visual.castRing === "magma") {
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 + time * 0.4;
+          g.fillStyle(visual.warnColor, 0.4);
+          g.fillEllipse(
+            gs.x + Math.cos(a) * rs.x * 64,
+            gs.y + Math.sin(a) * rs.y * 64,
+            10,
+            5,
+          );
+        }
+      } else {
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 - time * 0.3;
+          const px = gs.x + Math.cos(a) * rs.x * 64;
+          const py = gs.y + Math.sin(a) * rs.y * 64;
+          g.fillStyle(visual.warnColor, 0.55);
+          g.fillTriangle(px, py - 6, px - 4, py + 3, px + 4, py + 3);
+        }
+      }
       const brain = e.bossBrain;
       if (brain && brain.state === "windup") {
         const from = toScreen(e.x, e.y, 0.08);
         const to = toScreen(e.x + brain.dirX * 9, e.y + brain.dirY * 9, 0.08);
-        g.lineStyle(28, 0xff4b36, 0.22);
+        g.lineStyle(30, ENEMY_WARN.base, 0.36);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(to.x, to.y);
         g.strokePath();
-        g.lineStyle(5, 0xffb36b, 0.85);
+        g.lineStyle(6, visual.warnColor, 0.65);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(to.x, to.y);
         g.strokePath();
+        g.lineStyle(2, ENEMY_WARN.hot, 0.9);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(to.x, to.y);
+        g.strokePath();
+        this.drawWarningChevrons(g, from.x, from.y, to.x, to.y, 0.6, time);
       }
     }
     this.drawSpecialWarnings(g);
     this.drawEnemyHazards(g);
-    this.drawFieldHazards(g);
-    this.drawChainBolts(g);
-    this.drawShadowWhips(g);
   }
 
-  /** 爆桶膨胀预警圈、骨盾蓄力方向线、医师治疗范围与祭司召唤阵提示 */
+  /** 沿预警通道绘制前向箭头，替代单纯染色，让方向性危险不看颜色也能读懂 */
+  private drawWarningChevrons(
+    g: Phaser.GameObjects.Graphics,
+    fx: number,
+    fy: number,
+    tx: number,
+    ty: number,
+    progress: number,
+    time: number,
+  ): void {
+    const dx = tx - fx;
+    const dy = ty - fy;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    for (let i = 0; i < 4; i++) {
+      const t = (i + 0.35 + ((time * 1.6) % 1)) / 4;
+      const cx = fx + dx * Math.min(1, t);
+      const cy = fy + dy * Math.min(1, t);
+      const s = 9;
+      g.lineStyle(2, ENEMY_WARN.hot, 0.35 + 0.45 * progress);
+      g.beginPath();
+      g.moveTo(cx + ux * s + nx * s * 0.8, cy + uy * s + ny * s * 0.8);
+      g.lineTo(cx, cy);
+      g.lineTo(cx + ux * s - nx * s * 0.8, cy + uy * s - ny * s * 0.8);
+      g.strokePath();
+    }
+  }
+
+  /** 读取医师当前可治疗目标（只读收集，不改变 AI 状态） */
+  private medicTetherTargets(e: EnemyEntity): number {
+    return this.collectMedicTargets(e);
+  }
+
+  /** 敌人技能前摇预警：统一暗底 + 赤红描边 + 亮粉高光 + 形状/进度语言 */
   private drawSpecialWarnings(g: Phaser.GameObjects.Graphics): void {
+    const time = this.run?.time ?? 0;
     for (const e of this.enemies) {
-      if (!e.active || e.phase !== "windup" || !e.def.ability) continue;
+      if (!e.active || e.phase !== "windup") continue;
       const ab = e.def.ability;
-      const dur = Math.max(0.05, ab.windup ?? 0.6);
+      if (!ab) continue;
+      const dur = Math.max(
+        0.05,
+        e.def.role === "spitter"
+          ? 0.38
+          : e.def.role === "frostcaster"
+            ? 0.5
+            : (ab.windup ?? 0.6),
+      );
       const p = clamp(1 - e.aiTimer / dur, 0, 1);
       if (e.def.role === "bomber") {
         const r = ab.effectRadius ?? 2.2;
         const c = toScreen(e.x, e.y, 0.03);
         const rs = ringScale(r);
-        g.fillStyle(0xff5a36, 0.14 + 0.2 * p);
+        g.fillStyle(ENEMY_WARN.base, 0.2);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.fillStyle(ENEMY_WARN.fill, 0.28 + 0.25 * p);
         g.fillEllipse(c.x, c.y, rs.x * 2 * p, rs.y * 2 * p);
-        g.lineStyle(2, 0xff7a45, 0.75);
+        g.lineStyle(3, ENEMY_WARN.edge, 0.55 + 0.35 * p);
         g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.45 + 0.35 * p);
+        g.strokeEllipse(
+          c.x,
+          c.y,
+          rs.x * 2 * (1 - 0.5 * p),
+          rs.y * 2 * (1 - 0.5 * p),
+        );
       } else if (e.def.role === "bulwark") {
         const reach = ab.triggerRange ?? 2.2;
-        const from = toScreen(e.x, e.y, 0.05);
-        const to = toScreen(
+        const half = ((ab.angleDeg ?? 55) * Math.PI) / 180 / 2;
+        const baseAng = Math.atan2(e.aiDirY, e.aiDirX);
+        const o = toScreen(e.x, e.y, 0.05);
+        const spreadHalf = half * (0.4 + 0.6 * p);
+        let prevX = 0;
+        let prevY = 0;
+        for (let i = 0; i <= 6; i++) {
+          const a = baseAng - spreadHalf + (spreadHalf * 2 * i) / 6;
+          const pt = toScreen(
+            e.x + Math.cos(a) * reach,
+            e.y + Math.sin(a) * reach,
+            0.05,
+          );
+          if (i > 0) {
+            g.fillStyle(ENEMY_WARN.fill, 0.16 + 0.2 * p);
+            g.fillTriangle(o.x, o.y, prevX, prevY, pt.x, pt.y);
+          }
+          prevX = pt.x;
+          prevY = pt.y;
+        }
+        for (const sgn of [-1, 1]) {
+          const a = baseAng + sgn * half * (0.4 + 0.6 * p);
+          const tip = toScreen(
+            e.x + Math.cos(a) * reach,
+            e.y + Math.sin(a) * reach,
+            0.05,
+          );
+          g.lineStyle(2, ENEMY_WARN.edge, 0.65);
+          g.beginPath();
+          g.moveTo(o.x, o.y);
+          g.lineTo(tip.x, tip.y);
+          g.strokePath();
+        }
+        const mid = toScreen(
           e.x + e.aiDirX * reach,
           e.y + e.aiDirY * reach,
           0.05,
         );
-        g.lineStyle(18, 0x8fb8ff, 0.18);
-        g.beginPath();
-        g.moveTo(from.x, from.y);
-        g.lineTo(to.x, to.y);
-        g.strokePath();
-        g.lineStyle(3, 0xdbeafe, 0.75);
-        g.beginPath();
-        g.moveTo(from.x, from.y);
-        g.lineTo(to.x, to.y);
-        g.strokePath();
+        g.lineStyle(3, ENEMY_WARN.hot, 0.5 + 0.4 * p);
+        g.strokeEllipse(mid.x, mid.y, 18 + 12 * p, 9 + 6 * p);
       } else if (e.def.role === "medic") {
         const r = ab.effectRadius ?? 4.5;
         const c = toScreen(e.x, e.y, 0.03);
         const rs = ringScale(r);
-        g.fillStyle(0xe85d75, 0.1);
+        g.fillStyle(ENEMY_WARN.base, 0.16);
         g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
-        g.lineStyle(2, 0xe85d75, 0.55);
+        g.lineStyle(2, ENEMY_WARN.edge, 0.5 + 0.25 * p);
         g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        // 吟唱连线：从医师连向被治疗目标，暗底 + 赤红/亮粉双线脉冲
+        const n = this.medicTetherTargets(e);
+        for (let i = 0; i < n; i++) {
+          const slot = this.medicTargetsScratch[i];
+          if (!slot) continue;
+          const from = toScreen(e.x, e.y, 0.75);
+          const to = toScreen(slot.x, slot.y, 0.55);
+          g.lineStyle(7, ENEMY_WARN.base, 0.3);
+          g.beginPath();
+          g.moveTo(from.x, from.y);
+          g.lineTo(to.x, to.y);
+          g.strokePath();
+          g.lineStyle(2, ENEMY_WARN.edge, 0.35 + 0.35 * p);
+          g.beginPath();
+          g.moveTo(from.x, from.y);
+          g.lineTo(to.x, to.y);
+          g.strokePath();
+          g.lineStyle(1, ENEMY_WARN.hot, 0.4 + 0.3 * Math.sin(time * 14 + i));
+          g.beginPath();
+          g.moveTo(from.x, from.y);
+          g.lineTo(to.x, to.y);
+          g.strokePath();
+          g.strokeEllipse(to.x, to.y, 34 + 10 * p, 17 + 5 * p);
+        }
       } else if (e.def.role === "necro") {
         const r = ab.effectRadius ?? 3;
         const c = toScreen(e.x, e.y, 0.03);
         const rs = ringScale(r);
-        g.lineStyle(2, 0x5eead4, 0.5 + 0.4 * p);
-        g.strokeEllipse(
-          c.x,
-          c.y,
-          rs.x * 2 * (0.5 + 0.5 * p),
-          rs.y * 2 * (0.5 + 0.5 * p),
-        );
+        g.fillStyle(ENEMY_WARN.base, 0.2 + 0.12 * p);
+        g.fillEllipse(c.x, c.y, rs.x * 2 * p, rs.y * 2 * p);
+        g.lineStyle(2, ENEMY_WARN.edge, 0.55 + 0.35 * p);
+        for (let k = 0; k < 2; k++) {
+          const scale = (0.55 + 0.45 * p) * (k === 0 ? 1 : 0.62);
+          g.strokeEllipse(c.x, c.y, rs.x * 2 * scale, rs.y * 2 * scale);
+        }
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8 + time * 1.4;
+          const px = c.x + Math.cos(a) * rs.x * 0.55;
+          const py = c.y + Math.sin(a) * rs.y * 0.55;
+          g.lineStyle(2, ENEMY_WARN.hot, 0.45 + 0.35 * p);
+          g.beginPath();
+          g.moveTo(px - 4, py);
+          g.lineTo(px + 4, py);
+          g.strokePath();
+        }
       } else if (e.def.role === "nightwing") {
-        // 夜翼蝠扑击：紫蓝俯冲虚线通道 + 洋红落点
         const len = e.speed * (ab.diveSpeedMul ?? 3.3) * (ab.diveTime ?? 0.5);
         const from = toScreen(e.x, e.y, 0.06);
         const tip = toScreen(e.x + e.aiDirX * len, e.y + e.aiDirY * len, 0.06);
-        g.lineStyle(10, 0x7c5cff, 0.16 + 0.14 * p);
+        g.lineStyle(14 + 6 * p, ENEMY_WARN.base, 0.28);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(tip.x, tip.y);
         g.strokePath();
-        g.lineStyle(2, 0xc4b0ff, 0.5 + 0.35 * p);
+        g.lineStyle(2, ENEMY_WARN.edge, 0.55 + 0.35 * p);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(tip.x, tip.y);
         g.strokePath();
-        g.fillStyle(0xff7ad9, 0.6 + 0.3 * p);
-        g.fillEllipse(tip.x, tip.y, 12 + 4 * p, 6 + 2 * p);
+        g.fillStyle(ENEMY_WARN.edge, 0.25 + 0.35 * p);
+        g.fillEllipse(tip.x, tip.y, 26 + 14 * p, 13 + 7 * p);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.65);
+        g.strokeEllipse(tip.x, tip.y, 26 + 14 * p, 13 + 7 * p);
+        this.drawWarningChevrons(g, from.x, from.y, tip.x, tip.y, p, time);
       } else if (e.def.role === "gargoyle") {
-        // 石像鬼滑翔：地面宽幅暗影预警带 + 琥珀边线与落点圈
         const len = e.speed * (ab.diveSpeedMul ?? 10) * (ab.diveTime ?? 0.65);
         const from = toScreen(e.x, e.y, 0.06);
         const tip = toScreen(e.x + e.aiDirX * len, e.y + e.aiDirY * len, 0.06);
-        g.lineStyle(28, 0x090b12, 0.34 + 0.22 * p);
+        g.lineStyle(34, ENEMY_WARN.base, 0.4 + 0.15 * p);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(tip.x, tip.y);
         g.strokePath();
-        g.lineStyle(3, 0xffb347, 0.5 + 0.4 * p);
+        g.lineStyle(3, ENEMY_WARN.edge, 0.55 + 0.35 * p);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(tip.x, tip.y);
         g.strokePath();
         const ts = ringScale(0.85);
-        g.fillStyle(0x090b12, 0.32 + 0.2 * p);
+        g.fillStyle(ENEMY_WARN.fill, 0.25 + 0.25 * p);
         g.fillEllipse(tip.x, tip.y, ts.x * 2, ts.y * 2);
-        g.lineStyle(2, 0xffd28a, 0.55 + 0.35 * p);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.55 + 0.35 * p);
         g.strokeEllipse(tip.x, tip.y, ts.x * 2, ts.y * 2);
       } else if (e.def.role === "hurler") {
-        // 腐尸投手扬手蓄力：脚下酸绿缩圈 + 头顶凝聚的毒囊
         const c = toScreen(e.x, e.y, 0.04);
         const rs = ringScale(0.9 + 0.5 * p);
-        g.lineStyle(2, 0xc8f04a, 0.4 + 0.4 * p);
+        g.fillStyle(ENEMY_WARN.base, 0.25);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(3, ENEMY_WARN.edge, 0.55 + 0.35 * p);
         g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, 0xc8f04a, 0.7);
+        g.strokeEllipse(c.x, c.y, rs.x * 1.35, rs.y * 1.35);
         const h = toScreen(e.x, e.y, 1.25 + 0.25 * p);
-        g.fillStyle(0xb6ea4a, 0.55 + 0.35 * p);
+        g.fillStyle(0xb6ea4a, 0.6 + 0.35 * p);
         g.fillCircle(h.x, h.y, 5 + 5 * p);
-        g.fillStyle(0xe6ff9a, 0.6);
+        g.fillStyle(ENEMY_WARN.hot, 0.75);
         g.fillCircle(h.x - 1.5, h.y - 1.5, 2 + 2 * p);
       } else if (e.def.role === "butcher") {
-        // 钩魂屠夫：细红线锁定钩索方向 + 末端准星
         const reach = ab.attackRange ?? 7.4;
         const from = toScreen(e.x, e.y, 0.06);
         const tip = toScreen(
@@ -11455,23 +13783,78 @@ export class GameScene extends Phaser.Scene {
           e.y + e.aiDirY * reach,
           0.06,
         );
-        g.lineStyle(6, 0x7f1d1d, 0.16 + 0.1 * p);
+        g.lineStyle(7, ENEMY_WARN.base, 0.4);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(tip.x, tip.y);
         g.strokePath();
-        g.lineStyle(2, 0xff4b5c, 0.5 + 0.4 * p);
+        g.lineStyle(2, ENEMY_WARN.edge, 0.55 + 0.4 * p);
         g.beginPath();
         g.moveTo(from.x, from.y);
         g.lineTo(tip.x, tip.y);
         g.strokePath();
         const cs = ringScale(0.34);
-        g.lineStyle(2, 0xff7a86, 0.55 + 0.35 * p);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.55 + 0.35 * p);
         g.strokeEllipse(tip.x, tip.y, cs.x * 2, cs.y * 2);
+        g.beginPath();
+        g.moveTo(tip.x - 8, tip.y);
+        g.lineTo(tip.x + 8, tip.y);
+        g.moveTo(tip.x, tip.y - 4);
+        g.lineTo(tip.x, tip.y + 4);
+        g.strokePath();
+      } else if (e.def.role === "archer") {
+        const reach = ab.attackRange ?? 9;
+        const from = toScreen(e.x, e.y, 0.06);
+        const tip = toScreen(
+          e.x + e.aiDirX * reach,
+          e.y + e.aiDirY * reach,
+          0.06,
+        );
+        g.lineStyle(5, ENEMY_WARN.base, 0.4);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        g.lineStyle(2, ENEMY_WARN.edge, 0.5 + 0.4 * p);
+        g.beginPath();
+        g.moveTo(from.x, from.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
+        const cs = ringScale(0.3);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.55 + 0.35 * p);
+        g.strokeEllipse(tip.x, tip.y, cs.x * 2, cs.y * 2);
+        this.drawWarningChevrons(g, from.x, from.y, tip.x, tip.y, p, time);
+      } else if (e.def.role === "spitter" || e.def.role === "frostcaster") {
+        // 暗影萨满 / 霜语术士新增聚气前摇：收束环 + 朝向射线
+        const c = toScreen(e.x, e.y, 0.04);
+        const rs = ringScale(e.radius * (1.8 + 0.6 * p));
+        g.fillStyle(ENEMY_WARN.base, 0.25);
+        g.fillEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, ENEMY_WARN.edge, 0.55 + 0.35 * p);
+        g.strokeEllipse(c.x, c.y, rs.x * 2, rs.y * 2);
+        g.lineStyle(2, ENEMY_WARN.hot, 0.5 + 0.35 * p);
+        g.strokeEllipse(
+          c.x,
+          c.y,
+          rs.x * 2 * (1 - 0.55 * p),
+          rs.y * 2 * (1 - 0.55 * p),
+        );
+        const hx = toScreen(e.x + e.aiDirX * 0.55, e.y + e.aiDirY * 0.55, 0.8);
+        g.fillStyle(ENEMY_WARN.hot, 0.55 + 0.35 * p);
+        g.fillCircle(hx.x, hx.y, 4 + 5 * p);
+        const tip = toScreen(
+          e.x + e.aiDirX * (e.def.role === "spitter" ? 3.2 : 4.5),
+          e.y + e.aiDirY * (e.def.role === "spitter" ? 3.2 : 4.5),
+          0.05,
+        );
+        g.lineStyle(2, ENEMY_WARN.edge, 0.25 + 0.35 * p);
+        g.beginPath();
+        g.moveTo(c.x, c.y);
+        g.lineTo(tip.x, tip.y);
+        g.strokePath();
       }
     }
-    // 石像鬼落地石化硬直：脚下琥珀破裂圈标示可集火的增伤窗口
-    const time = this.run?.time ?? 0;
+    // 石像鬼落地石化硬直：脚下破裂圈标示可集火的增伤窗口
     for (const e of this.enemies) {
       if (
         !e.active ||
@@ -11755,6 +14138,28 @@ export class GameScene extends Phaser.Scene {
       terrainText = terrainText ? `${terrainText} · ${runeText}` : runeText;
       if (!terrainKind) terrainKind = "rune";
     }
+    const terrainBoonStatus = boon.active
+      ? {
+          label: boon.label,
+          speedMul: boon.speedMul,
+          cooldownMul: boon.cooldownMul,
+          damageTakenMul: boon.damageTakenMul,
+          regenPctPerSec: boon.regenPctPerSec,
+          remaining: activeEvent ? this.terrainEvent.remaining : 0,
+        }
+      : null;
+    let terrainHazardStatus: { name: string; detail: string } | null = null;
+    if (eff.kind === "lava" || eff.kind === "ice" || eff.kind === "swamp") {
+      const parts: string[] = [];
+      if (eff.speedMul < 1)
+        parts.push(`移速×${Number(eff.speedMul.toFixed(2))}`);
+      if (eff.dot > 0) parts.push(`每跳 -${Number(eff.dot.toFixed(1))}`);
+      terrainHazardStatus = { name: eff.label, detail: parts.join(" · ") };
+    }
+    const statusEffects = activeStatusEffects(run, {
+      terrainBoon: terrainBoonStatus,
+      terrainHazard: terrainHazardStatus,
+    });
     const startId = masteryStartCardId(run.classDef.id);
     const startEnergyCost = skillEnergyCostOf(run, run.classDef.startSkill);
     const skillSlots: HudData["skillSlots"] = [
@@ -11772,6 +14177,7 @@ export class GameScene extends Phaser.Scene {
         isStart: true,
       },
     ];
+    const freeLearnableCast = run.clearcastingReady || lockAndLoadReady(run);
     run.learnedSkills.forEach((id, idx) => {
       const d = getLearnableSkill(id);
       skillSlots.push({
@@ -11781,7 +14187,7 @@ export class GameScene extends Phaser.Scene {
         remaining: run.skillCooldowns[id] ?? 0,
         total: d ? skillCooldownTotal(run, d) : 1,
         mastery: masteryLevel(run, masterySkillCardId(id)),
-        manaCost: d ? skillManaCostOf(run, d) : 0,
+        manaCost: d && !freeLearnableCast ? skillManaCostOf(run, d) : 0,
         energyCost: d ? skillEnergyCostOf(run, d) : 0,
         rageCost: d ? skillRageCostOf(run, d) : 0,
         comboCost: d?.comboConsume ? 1 : 0,
@@ -11818,10 +14224,14 @@ export class GameScene extends Phaser.Scene {
       classSkillCooldownMax: run.classDef.classSkill
         ? run.classDef.classSkill.cooldown * run.modifiers.cooldownMul
         : 0,
-      classSkillActive: run.classSkillTimer > 0,
+      classSkillActive: run.classSkillTimer > 0 || run.classSkillCharges > 0,
       classSkillRemaining: run.classSkillTimer,
       classSkillHalved: run.classSkillHalvedTimer > 0,
+      classSkillCharges: run.classSkillCharges,
+      classSkillChargesMax: run.classDef.classSkill?.charges ?? 0,
+      statusEffects,
       finisherFlash: finisherFlashRatio(run),
+      finisherCooldown: run.finisherCooldown,
       sliceTimer: run.sliceTimer,
       sliceSpeedMul: run.sliceSpeedMul,
       bloodTimer: run.bloodTimer,
@@ -11829,8 +14239,12 @@ export class GameScene extends Phaser.Scene {
       bloodHealPct: run.bloodHealPct,
       stealthTimer: run.stealthTimer,
       evasionTimer: run.evasionTimer,
+      meleeEvasionTimer: run.meleeEvasionTimer,
       dashCooldown: run.dashCooldown,
-      dashCooldownMax: DASH_COOLDOWN * run.modifiers.cooldownMul,
+      dashCooldownMax:
+        DASH_COOLDOWN *
+        run.modifiers.cooldownMul *
+        run.modifiers.dashCooldownMul,
       terrainText,
       terrainKind,
       combo: run.combo,
@@ -11885,11 +14299,12 @@ export class GameScene extends Phaser.Scene {
     const prevTag = this.damageTag;
     this.damageTag = "storm-orb";
     try {
-      const roll = this.rollPlayerDamage(base, 0, false, false);
+      let roll: { amount: number; crit: boolean } | null = null;
       let bolts = 0;
       this.resolveEnemyTargets(
         (e) => Math.hypot(e.x - p.x, e.y - p.y) <= radius + e.radius,
         (e) => {
+          roll ??= this.rollPlayerDamage(base, 0, false, false);
           const ex = e.x;
           const ey = e.y;
           this.damageEnemy(e, roll.amount, roll.crit, false);
@@ -11919,13 +14334,14 @@ export class GameScene extends Phaser.Scene {
     const ty = target ? target.y : p.y;
     const radius = 2.6;
     const base = stormRingBaseDamage(run.level) * stormRingDamageMul(run);
-    const roll = this.rollPlayerDamage(base, 0, false, false);
     const prevTag = this.damageTag;
     this.damageTag = "relic";
     try {
+      let roll: { amount: number; crit: boolean } | null = null;
       this.resolveEnemyTargets(
         (e) => Math.hypot(e.x - tx, e.y - ty) <= radius + e.radius,
         (e) => {
+          roll ??= this.rollPlayerDamage(base, 0, false, false);
           this.damageEnemy(e, roll.amount, roll.crit, true);
         },
       );
@@ -12293,12 +14709,32 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(180, 0.006);
   }
 
-  private executeBossAction(a: BossAction): void {
+  private executeBossAction(a: BossAction, sourceId: number): void {
     if (this.mode !== "playing") return;
+    const bossKind = this.enemyByActivation(sourceId)?.bossKind ?? "warden";
+    const visual = bossVisualSpec(bossKind);
+    const castSigil = (x: number, y: number, radius: number, dur: number) => {
+      const scale = groundTextureScale(radius, 256);
+      this.skillFx.spawnEffectImage(visual.sigil, x, y, 0.04, {
+        tint: a.color,
+        blendAdd: true,
+        groundLayer: true,
+        scaleX: scale.x,
+        scaleY: scale.y,
+        dur,
+        alpha: 0.85,
+        fadeIn: 0.08,
+        depthBias: 0.02,
+      });
+    };
     switch (a.type) {
       case "charge-start":
-        this.spawnRing(a.x, a.y, a.color, 2.8, 0.4, 0.8);
-        this.pf.burst("smoke", 0xb7a58c, a.x, a.y, 8, { z: 0.3 });
+        this.spawnRing(a.x, a.y, visual.warnColor, 2.8, 0.4, 0.8);
+        castSigil(a.x, a.y, 2.2, 0.45);
+        this.pf.burst("smoke", FX_COLOR.dust, a.x, a.y, 8, { z: 0.3 });
+        this.pf.burst(visual.burstPreset, visual.warnColor, a.x, a.y, 10, {
+          z: 0.35,
+        });
         this.audio.sfx.dash();
         break;
       case "ring": {
@@ -12314,10 +14750,14 @@ export class GameScene extends Phaser.Scene {
             uy * a.speed,
             a.damage,
             a.color,
-            BOSS_SHOT_OPTS,
+            { ...BOSS_SHOT_OPTS, kind: visual.shotKind, sourceId },
           );
         }
-        this.spawnRing(a.x, a.y, a.color, 2.2, 0.3, 0.7);
+        this.spawnRing(a.x, a.y, visual.warnColor, 2.2, 0.3, 0.7);
+        castSigil(a.x, a.y, 2.4, 0.45);
+        this.pf.burst(visual.burstPreset, visual.warnColor, a.x, a.y, 12, {
+          z: 0.4,
+        });
         this.audio.sfx.skill("shadow");
         break;
       }
@@ -12337,16 +14777,37 @@ export class GameScene extends Phaser.Scene {
             uy * a.speed,
             a.damage,
             a.color,
-            BOSS_SHOT_OPTS,
+            { ...BOSS_SHOT_OPTS, kind: visual.shotKind, sourceId },
           );
         }
+        castSigil(a.x, a.y, 1.8, 0.35);
+        this.pf.burst(visual.burstPreset, visual.warnColor, a.x, a.y, 10, {
+          z: 0.45,
+          angle: this.screenAngle(a.dx, a.dy),
+          spread: 70,
+        });
         this.audio.sfx.skill("fire");
         break;
       }
       case "blast":
-        this.queueBlast(a.x, a.y, a.damage, a.radius, a.fuse, a.color, false);
+        castSigil(a.x, a.y, a.radius, a.fuse);
+        this.queueBlast(
+          a.x,
+          a.y,
+          a.damage,
+          a.radius,
+          a.fuse,
+          a.color,
+          false,
+          sourceId,
+        );
         break;
       case "summon": {
+        castSigil(a.x, a.y, 3.2, 0.7);
+        this.spawnRing(a.x, a.y, visual.warnColor, 3.2, 0.5, 0.7);
+        this.pf.burst(visual.burstPreset, visual.warnColor, a.x, a.y, 14, {
+          z: 0.35,
+        });
         for (let i = 0; i < a.count; i++) {
           const ang = (Math.PI * 2 * i) / a.count;
           const sx = a.x + Math.cos(ang) * 2.4;
@@ -12355,7 +14816,8 @@ export class GameScene extends Phaser.Scene {
           if (isBlockedAt(this.map, sx, sy, 0.35)) continue;
           const kind: EnemyKindId = i % 2 === 0 ? "runner" : "slime";
           this.placeEnemy(sx, sy, kind, { forceNoElite: true });
-          this.spawnBurst(sx, sy, 0x7be0ff, 0.2, 0.9, 0.2, 0.5);
+          this.spawnBurst(sx, sy, visual.warnColor, 0.2, 0.9, 0.2, 0.5);
+          this.pf.burst("smoke", visual.warnColor, sx, sy, 5, { z: 0.25 });
         }
         this.audio.sfx.skill("shadow");
         break;

@@ -11,7 +11,6 @@ import {
   computeBloodEdgeBuff,
   computeSliceBuff,
   splashDamageRatio,
-  SLICE_BUFF_DURATION,
   MAX_DOT_SOURCES,
   zoneFirstTickDelay,
 } from "./combat";
@@ -56,6 +55,7 @@ const BOOMERANG_TRAVEL_MUL = BALANCE.combat.boomerangTravelMul;
 /** 结构式输入：全部字段可选，兼容完整技能表与测试中的局部参数对象 */
 export interface SkillModelDef {
   id?: string;
+  classId?: string;
   kind?: SkillKind;
   role?: "burst" | "aoe";
   damage?: number;
@@ -85,13 +85,24 @@ export interface SkillModelDef {
   groundDuration?: number;
   groundRadiusMul?: number;
   groundDamageMul?: number;
+  groundFollowPlayer?: boolean;
+  zoneOnly?: boolean;
+  splitGenerations?: number;
+  splitRange?: number;
+  followUpHits?: number;
+  followUpRange?: number;
+  followUpDamageMul?: number;
   moveBleedMul?: number;
   moveBleedDur?: number;
   atkSpeedPerPoint?: number;
   atkSpeedCap?: number;
   basicDmgPerPoint?: number;
   basicDmgCap?: number;
+  basicDmgBonus?: number;
   basicHealPct?: number;
+  healDamagePct?: number;
+  durationPerCombo?: number;
+  castHealPctPerCombo?: number;
   dotSplashRadius?: number;
   dotSplashMax?: number;
   dotSplashScale?: number;
@@ -151,7 +162,12 @@ export function kindUsesSpecDotMul(kind: SkillKind): boolean {
 
 /** 场景里对直伤与对应 DoT 乘连击伤害倍率的形态 */
 function kindUsesComboMul(kind: SkillKind): boolean {
-  return kind === "projectile" || kind === "cone" || kind === "strike";
+  return (
+    kind === "projectile" ||
+    kind === "cone" ||
+    kind === "strike" ||
+    kind === "nova"
+  );
 }
 
 function degToRad(deg: number): number {
@@ -307,6 +323,8 @@ interface SimBullet {
   pierceLeft: number;
   hitIds: number[];
   lastHitIdx: number;
+  splitLeft?: number;
+  splitRange?: number;
   boomerang?: boolean;
   boomPhase?: number;
   boomTravel?: number;
@@ -495,6 +513,8 @@ function simulateOneCast(
       pierceLeft: boomerang ? 999 : Math.max(0, Math.floor(pierce)),
       hitIds: [],
       lastHitIdx,
+      splitLeft: 0,
+      splitRange: 0,
       boomerang,
       boomPhase: 0,
       boomTravel: 0,
@@ -583,22 +603,32 @@ function simulateOneCast(
           boomerang,
           boomMaxTravel,
         );
+        const last = bullets[bullets.length - 1]!;
+        last.splitLeft = def.splitGenerations ?? 0;
+        last.splitRange = def.splitRange ?? 0;
       }
       break;
     }
     case "nova": {
       const radius = (def.aoeRadius ?? 0) * area * (shape.radiusMul ?? 1);
-      const dot = def.dotDps ?? 0;
-      for (let i = 0; i < layout.length; i++) {
-        if (
-          Math.hypot(layout[i]!.x - px, layout[i]!.y - py) >
-          radius + layout[i]!.radius
-        )
-          continue;
-        addDirect(i, damageBase);
-        addDot(i, dot, dotDur);
+      const comboDamageBase = damageBase * comboMul;
+      const dot = (def.dotDps ?? 0) * comboMul;
+      // 跟随光环/zoneOnly 只走持续留场区域，不造成瞬发直伤；
+      // 模型里玩家固定在原点，跟随光环与原点留场区域等价。
+      const followAura = def.groundFollowPlayer === true;
+      const zoneOnly = followAura || def.zoneOnly === true;
+      if (!zoneOnly) {
+        for (let i = 0; i < layout.length; i++) {
+          if (
+            Math.hypot(layout[i]!.x - px, layout[i]!.y - py) >
+            radius + layout[i]!.radius
+          )
+            continue;
+          addDirect(i, comboDamageBase);
+          addDot(i, dot, dotDur);
+        }
       }
-      const ring = shape.ringBullets ?? 0;
+      const ring = zoneOnly ? 0 : (shape.ringBullets ?? 0);
       for (let i = 0; i < ring; i++) {
         const ang = (Math.PI * 2 * i) / ring;
         spawnBullet(
@@ -606,7 +636,7 @@ function simulateOneCast(
           py + Math.sin(ang) * 0.45,
           ang,
           AWAKEN_NOVA_RING_BULLET_SPEED,
-          damageBase * AWAKEN_NOVA_RING_BULLET_DAMAGE_MUL,
+          comboDamageBase * AWAKEN_NOVA_RING_BULLET_DAMAGE_MUL,
           0.22,
           0,
           AWAKEN_NOVA_RING_BULLET_LIFE,
@@ -627,7 +657,7 @@ function simulateOneCast(
           radius * (def.groundRadiusMul ?? 1),
           groundDur + (shape.zoneDuration ?? 0),
           0.5,
-          damageBase * (def.groundDamageMul ?? 0),
+          comboDamageBase * (def.groundDamageMul ?? 0),
         );
       } else if ((shape.zoneDuration ?? 0) > 0) {
         spawnZone(
@@ -636,7 +666,7 @@ function simulateOneCast(
           radius * (shape.zoneRadiusMul ?? 1),
           shape.zoneDuration ?? 0,
           0.5,
-          damageBase * (shape.zoneDamageMul ?? 0),
+          comboDamageBase * (shape.zoneDamageMul ?? 0),
         );
       }
       break;
@@ -738,6 +768,33 @@ function simulateOneCast(
           );
         }
       }
+      if (
+        (def.followUpHits ?? 0) > 0 &&
+        (def.followUpRange ?? 0) > 0 &&
+        (def.followUpDamageMul ?? 0) > 0
+      ) {
+        let lastIdx = targetIdx;
+        let cx = target.x;
+        let cy = target.y;
+        for (let h = 0; h < (def.followUpHits ?? 0); h++) {
+          const range = def.followUpRange ?? 0;
+          let best = -1;
+          let bestD = Number.POSITIVE_INFINITY;
+          for (let i = 0; i < layout.length; i++) {
+            if (i === lastIdx) continue;
+            const d = Math.hypot(layout[i]!.x - cx, layout[i]!.y - cy);
+            if (d <= range + layout[i]!.radius && d < bestD) {
+              bestD = d;
+              best = i;
+            }
+          }
+          if (best < 0) best = lastIdx;
+          addDirect(best, damageBase * (def.followUpDamageMul ?? 0.5));
+          cx = layout[best]!.x;
+          cy = layout[best]!.y;
+          lastIdx = best;
+        }
+      }
       break;
     }
     case "beam": {
@@ -755,6 +812,51 @@ function simulateOneCast(
         break;
       }
       const range = def.range ?? 10;
+      if (
+        def.id === "arcane-beam" &&
+        (def.duration ?? 0) > 0 &&
+        (def.tickInterval ?? 0) > 0
+      ) {
+        const targetIdx = nearestIdx(
+          layout,
+          px,
+          py,
+          range * area + SKILL_ACQUIRE_RANGE_BONUS,
+        );
+        if (targetIdx < 0) break;
+        const target = layout[targetIdx]!;
+        const baseAngle = Math.atan2(target.y - py, target.x - px);
+        const halfW = (def.beamWidth ?? 0.8) * area * (shape.widthMul ?? 1);
+        const length = range * area * (shape.lengthMul ?? 1);
+        const ticks = Math.max(
+          1,
+          Math.floor(
+            (def.duration ?? 0) / Math.max(0.05, def.tickInterval ?? 0.5) +
+              1e-6,
+          ),
+        );
+        for (let i = 0; i < layout.length; i++) {
+          const e = layout[i]!;
+          if (
+            beamFanHit(
+              e.x,
+              e.y,
+              px,
+              py,
+              baseAngle,
+              shape.count ?? def.count ?? 1,
+              shape.spreadRad ?? 0,
+              length,
+              halfW,
+              e.radius,
+            )
+          ) {
+            addDirect(i, damageBase * ticks);
+            addDot(i, def.dotDps ?? 0, dotDur);
+          }
+        }
+        break;
+      }
       const targetIdx =
         def.role === "burst"
           ? burstIdx(layout, px, py, range * area + SKILL_ACQUIRE_RANGE_BONUS)
@@ -850,14 +952,39 @@ function simulateOneCast(
           ((def.aoeRadius ?? 0) > 0 ? (def.aoeRadius ?? 0) : 1.6) *
           area *
           (def.groundRadiusMul ?? 1);
-        spawnZone(
-          target.x,
-          target.y,
-          gRadius,
-          def.groundDuration ?? 0,
-          0.5,
-          damageBase * (def.groundDamageMul ?? 0),
-        );
+        const count = Math.max(1, shape.count ?? def.count ?? 1);
+        const spread = shape.spreadRad ?? 0;
+        const line = def.id === "seismic-rend";
+        for (let bi = 0; bi < count; bi++) {
+          const ang =
+            count <= 1
+              ? baseAngle
+              : baseAngle + (bi - (count - 1) / 2) * (spread / (count - 1));
+          const bx = Math.cos(ang);
+          const by = Math.sin(ang);
+          if (line) {
+            for (let k = 0; k < 4; k++) {
+              const f = 0.22 + (0.72 * k) / 3;
+              spawnZone(
+                px + bx * length * f,
+                py + by * length * f,
+                gRadius,
+                def.groundDuration ?? 0,
+                0.5,
+                damageBase * (def.groundDamageMul ?? 0),
+              );
+            }
+          } else {
+            spawnZone(
+              px + bx * length,
+              py + by * length,
+              gRadius,
+              def.groundDuration ?? 0,
+              0.5,
+              damageBase * (def.groundDamageMul ?? 0),
+            );
+          }
+        }
       }
       break;
     }
@@ -1057,6 +1184,43 @@ function simulateOneCast(
       const nextDamage = b.damage * b.bounceMul;
       damageBulletToEnemy(b, hitIdx, bx, by);
       b.active = false;
+      const splitLeft = b.splitLeft ?? 0;
+      if (splitLeft > 0 && (b.splitRange ?? 0) > 0) {
+        const range = b.splitRange ?? 0;
+        const cands: { idx: number; d: number }[] = [];
+        for (let i = 0; i < layout.length; i++) {
+          if (i === hitIdx) continue;
+          const d = Math.hypot(layout[i]!.x - bx, layout[i]!.y - by);
+          if (d <= range + layout[i]!.radius) cands.push({ idx: i, d });
+        }
+        cands.sort((a, c) => a.d - c.d);
+        for (const c of cands.slice(0, 2)) {
+          const target = layout[c.idx]!;
+          const ang = Math.atan2(target.y - by, target.x - bx);
+          bullets.push({
+            active: true,
+            x: bx,
+            y: by,
+            vx: Math.cos(ang) * b.speed,
+            vy: Math.sin(ang) * b.speed,
+            speed: b.speed,
+            life: Math.min(1.2, b.life + 0.6),
+            radius: b.radius,
+            aoeRadius: b.aoeRadius,
+            damage: b.damage,
+            dotDps: b.dotDps,
+            dotDur: b.dotDur,
+            splashMul: b.splashMul,
+            bounceMul: b.bounceMul,
+            bouncesLeft: 0,
+            pierceLeft: 0,
+            hitIds: [],
+            lastHitIdx: hitIdx,
+            splitLeft: splitLeft - 1,
+            splitRange: b.splitRange,
+          });
+        }
+      }
       if (nextBounces >= 0) {
         let bestNext = -1;
         let bestD = BOUNCE_RANGE * BOUNCE_RANGE;
@@ -1412,32 +1576,30 @@ export function computeCastParts(
 
   if (kind === "buff") {
     let perWindow = 0;
-    if ((def.basicDmgPerPoint ?? 0) > 0) {
+    const durationPerCombo =
+      (def.durationPerCombo ?? 0) > 0
+        ? def.durationPerCombo!
+        : (def.duration ?? 0) / Math.max(1, comboPoints);
+    if ((def.basicDmgBonus ?? 0) > 0 || (def.basicDmgPerPoint ?? 0) > 0) {
       const decision = computeBloodEdgeBuff(
-        0,
         comboPoints,
-        def.basicDmgPerPoint ?? 0.1,
-        def.basicDmgCap ?? 2,
+        def.basicDmgBonus ?? def.basicDmgPerPoint ?? 0.1,
         1,
-        def.duration ?? SLICE_BUFF_DURATION,
+        durationPerCombo,
+        def.castHealPctPerCombo ?? 0,
       );
-      const dmgBonus = decision.canCast ? decision.bloodDmgMul - 1 : 0;
-      perWindow =
-        SLICE_MODEL_AUTO_DPS * dmgBonus * (def.duration ?? SLICE_BUFF_DURATION);
+      const dmgBonus = decision.bloodDmgMul - 1;
+      perWindow = SLICE_MODEL_AUTO_DPS * dmgBonus * decision.bloodTimer;
     } else {
       const decision = computeSliceBuff(
-        0,
         comboPoints,
         def.atkSpeedPerPoint ?? 0.1,
         def.atkSpeedCap ?? 2,
         1,
-        def.duration ?? SLICE_BUFF_DURATION,
+        durationPerCombo,
       );
-      const speedBonus = decision.canCast ? decision.sliceSpeedMul - 1 : 0;
-      perWindow =
-        SLICE_MODEL_AUTO_DPS *
-        speedBonus *
-        (def.duration ?? SLICE_BUFF_DURATION);
+      const speedBonus = decision.sliceSpeedMul - 1;
+      perWindow = SLICE_MODEL_AUTO_DPS * speedBonus * decision.sliceTimer;
     }
     return {
       singleDirect: perWindow,

@@ -27,6 +27,7 @@ import {
   learnableSkillCandidates,
   learnableSkillsOf,
   skillCooldownTotal,
+  type LearnableSkillDef,
 } from "./skills";
 import {
   MASTERY_DPS_GROWTH,
@@ -66,19 +67,30 @@ describe("方案 A：职能分桶技能池与平均化预算", () => {
       expect(bursts).toHaveLength(1);
       expect(aoes).toHaveLength(expectedAoe);
       const burst = bursts[0]!;
-      expect(burst.cooldown).toBeGreaterThanOrEqual(8);
-      expect(burst.cooldown).toBeLessThanOrEqual(14);
+      const noCdComboBuff = (s: LearnableSkillDef) =>
+        s.cooldown === 0 && (s.comboConsume ?? false) && s.kind === "buff";
+      if (noCdComboBuff(burst)) {
+        expect(burst.cooldown).toBe(0);
+      } else {
+        expect(burst.cooldown).toBeGreaterThanOrEqual(8);
+        expect(burst.cooldown).toBeLessThanOrEqual(14);
+      }
       for (const a of aoes) {
-        if ((a.energyCost ?? 0) > 0) {
+        if ((a.energyCost ?? 0) > 0 || noCdComboBuff(a)) {
           expect(a.cooldown).toBe(0);
           continue;
         }
-        expect(a.cooldown).toBeGreaterThanOrEqual(5.5);
-        expect(a.cooldown).toBeLessThanOrEqual(a.boomerang ? 10 : 8);
+        expect(a.cooldown).toBeGreaterThanOrEqual(4);
+        expect(a.cooldown).toBeLessThanOrEqual(10);
       }
       for (const s of inPool) {
-        if ((s.energyCost ?? 0) > 0) expect(s.desc).not.toContain("0 秒");
-        else expect(s.desc).toContain(`${s.cooldown} 秒`);
+        if ((s.energyCost ?? 0) > 0) {
+          expect(s.desc).toContain("无冷却");
+          expect(s.desc).not.toContain("0 秒");
+        } else if (noCdComboBuff(s)) {
+          expect(s.desc).toContain("无冷却");
+          expect(s.desc).not.toContain("冷却 0 秒");
+        } else expect(s.desc).toContain(`${s.cooldown} 秒`);
       }
     }
     const generalPool = LEARNABLE_SKILLS.filter(
@@ -87,7 +99,7 @@ describe("方案 A：职能分桶技能池与平均化预算", () => {
     expect(generalPool).toHaveLength(GENERAL_POOL_SKILL_COUNT);
     for (const g of generalPool) {
       expect(g.role).toBe("aoe");
-      expect(g.cooldown).toBeGreaterThanOrEqual(5.5);
+      expect(g.cooldown).toBeGreaterThanOrEqual(4);
     }
     expect(
       LEARNABLE_SKILLS.filter((s) => s.inPool).every(
@@ -132,15 +144,23 @@ describe("方案 A：职能分桶技能池与平均化预算", () => {
     expect(ratio).toBeLessThanOrEqual(3.0);
   });
 
-  it("DPS 计算计入冷却时间：冷却翻倍 / 能量消耗翻倍则模型 DPS 精确减半", () => {
+  it("DPS 计算计入冷却/资源时间：冷却或能量消耗翻倍则模型 DPS 减半，无冷却连击增益时长翻倍则 DPS 翻倍", () => {
     for (const s of defaultPoolLearnables()) {
       const d1 = estimateLearnableSkillDps(s, 0);
-      const doubled =
-        s.cooldown > 0
-          ? { ...s, cooldown: s.cooldown * 2 }
-          : { ...s, energyCost: (s.energyCost ?? 0) * 2 };
-      const d2 = estimateLearnableSkillDps(doubled, 0);
-      expect(d2).toBeCloseTo(d1 / 2, 8);
+      if (s.cooldown > 0) {
+        const doubled = { ...s, cooldown: s.cooldown * 2 };
+        expect(estimateLearnableSkillDps(doubled, 0)).toBeCloseTo(d1 / 2, 8);
+      } else if ((s.energyCost ?? 0) > 0) {
+        const doubled = { ...s, energyCost: (s.energyCost ?? 0) * 2 };
+        expect(estimateLearnableSkillDps(doubled, 0)).toBeCloseTo(d1 / 2, 8);
+      } else {
+        expect(s.comboConsume).toBe(true);
+        const doubled = {
+          ...s,
+          durationPerCombo: (s.durationPerCombo ?? 0) * 2,
+        };
+        expect(estimateLearnableSkillDps(doubled, 0)).toBeCloseTo(d1 * 2, 8);
+      }
     }
   });
 
@@ -489,7 +509,13 @@ describe("近战 4 格内可攻击距离与片伤覆盖半径", () => {
     const manaIds = CLASSES.filter((c) => c.resource.kind === "mana")
       .map((c) => c.id)
       .sort();
-    expect(manaIds).toEqual(["hunter", "mage", "paladin", "priest"]);
+    expect(manaIds).toEqual([
+      "demon-hunter",
+      "hunter",
+      "mage",
+      "paladin",
+      "priest",
+    ]);
     for (const c of CLASSES) {
       expect(c.startSkill.manaCost ?? 0).toBe(0);
       if (c.resource.kind === "mana") {

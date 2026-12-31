@@ -145,27 +145,29 @@ export class SpriteFxPools {
         .setActive(true);
     }
 
-    // 焦痕贴花（前 0.16 秒等爆炸起来后再显出，随后缓慢淡出）
+    // 元素化地面残留：暖色留烧焦、冰霜留冰裂、暗影留紫痕、圣光留柔光余晖（不再统一留黑焦痕）
     const scorch = this.acquire();
     if (scorch) {
       scorch.kind = "scorch";
       scorch.active = true;
       scorch.t = -0.16;
-      scorch.dur = 3.2;
+      scorch.dur = mode.decalDuration;
       const scorchPx = radiusTiles * 2 * ISO_K * 0.95;
       scorch.baseScaleX = scorchPx / 128;
       scorch.baseScaleY = scorch.baseScaleX * 0.5;
       scorch.startRot = Math.abs(wx * 17 + wy * 31) % 6.28;
       scorch.spinRad = 0;
-      const spr = this.ensureSprite(scorch, "fx-vfx-scorch");
+      const spr = this.ensureSprite(scorch, mode.decalKey);
       const sx = this.originScreenX + (wx - wy) * ISO_K;
       const sy = this.originScreenY + (wx + wy) * 0.5 * ISO_K - 0.03 * ISO_K;
       spr
         .setPosition(sx, sy)
         .setOrigin(0.5, 0.5)
         .setDepth(-480)
-        .setBlendMode(Phaser.BlendModes.NORMAL)
-        .setTint(0x2b221c)
+        .setBlendMode(
+          mode.decalAdditive ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL,
+        )
+        .setTint(mode.decalTint)
         .setAlpha(0)
         .setScale(scorch.baseScaleX, scorch.baseScaleY)
         .setRotation(scorch.startRot)
@@ -182,6 +184,7 @@ export class SpriteFxPools {
     dirScreenDeg: number,
     color: number,
     spanTiles: number,
+    opts?: { key?: string; duration?: number; spinDeg?: number },
   ): void {
     if (!this.enabled) return;
     const slot = this.acquire();
@@ -189,13 +192,14 @@ export class SpriteFxPools {
     slot.kind = "slash";
     slot.active = true;
     slot.t = 0;
-    slot.dur = 0.17;
+    slot.dur = opts?.duration ?? 0.17;
     const px = spanTiles * 2 * ISO_K * 1.15;
     slot.baseScaleX = px / 256;
     slot.baseScaleY = slot.baseScaleX * 0.78;
-    slot.startRot = (dirScreenDeg - 90 - 24) * DEG_TO_RAD;
-    slot.spinRad = 52 * DEG_TO_RAD;
-    const spr = this.ensureSprite(slot, "fx-vfx-slash");
+    const spinDeg = opts?.spinDeg ?? 52;
+    slot.startRot = (dirScreenDeg - 90 - spinDeg * 0.46) * DEG_TO_RAD;
+    slot.spinRad = spinDeg * DEG_TO_RAD;
+    const spr = this.ensureSprite(slot, opts?.key ?? "fx-vfx-slash");
     const sx = this.originScreenX + (wx - wy) * ISO_K;
     const sy = this.originScreenY + (wx + wy) * 0.5 * ISO_K - 0.32 * ISO_K;
     spr

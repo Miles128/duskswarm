@@ -208,6 +208,9 @@ describe("技能解锁等级与类别角标", () => {
       "rogue",
       "priest",
       "paladin",
+      "shaman",
+      "demon-hunter",
+      "monk",
     ] as const) {
       const run = createRun(classId, 7);
       const totalPoolSkills = skillCardsFor(run).length;
@@ -255,11 +258,14 @@ describe("职业被动天赋卡", () => {
     "rogue",
     "priest",
     "paladin",
+    "shaman",
+    "demon-hunter",
+    "monk",
   ] as const;
 
   it("每职业恰好 4 张天赋卡，类别/权重/层数合法，且只进本职业卡池", () => {
     const talents = CARDS.filter((c) => c.category === "talent");
-    expect(talents).toHaveLength(24);
+    expect(talents).toHaveLength(36);
     for (const classId of CLASS_IDS) {
       const own = talents.filter((c) => c.classId === classId);
       expect(own).toHaveLength(4);
@@ -298,7 +304,7 @@ describe("职业被动天赋卡", () => {
     expect(skillLevelRolled.every((c) => c.category === "skill")).toBe(true);
   });
 
-  it("24 张天赋卡逐张选取后写入对应机制参数", () => {
+  it("36 张天赋卡逐张选取后写入对应机制参数", () => {
     const cases: Array<{
       classId: (typeof CLASS_IDS)[number];
       id: string;
@@ -512,8 +518,98 @@ describe("职业被动天赋卡", () => {
           expect(r.modifiers.reckoningDamageMul).toBeCloseTo(1.5);
         },
       },
+      {
+        classId: "demon-hunter",
+        id: "talent-demon-hunter-fel-carapace",
+        check: (r) => {
+          expect(r.modifiers.dhTransformExtraDr).toBeCloseTo(0.2);
+          expect(r.modifiers.dhTransformHealPct).toBeCloseTo(0.15);
+        },
+      },
+      {
+        classId: "demon-hunter",
+        id: "talent-demon-hunter-soul-harvest",
+        check: (r) => {
+          expect(r.modifiers.dhKillHealPct).toBeCloseTo(0.02);
+        },
+      },
+      {
+        classId: "demon-hunter",
+        id: "talent-demon-hunter-evasive-leap",
+        check: (r) => {
+          expect(r.modifiers.dhDashShieldPct).toBeCloseTo(0.08);
+          expect(r.modifiers.dhDashShieldDur).toBe(4);
+        },
+      },
+      {
+        classId: "demon-hunter",
+        id: "talent-demon-hunter-relentless-hunt",
+        check: (r) => {
+          expect(r.modifiers.dhKillUltCdCut).toBeCloseTo(1.5);
+        },
+      },
+      {
+        classId: "shaman",
+        id: "talent-shaman-earth-ward",
+        check: (r) => {
+          expect(r.modifiers.shamanEarthExtraDr).toBeCloseTo(0.1);
+          expect(r.modifiers.shamanEarthHealBonusPct).toBeCloseTo(0.015);
+        },
+      },
+      {
+        classId: "shaman",
+        id: "talent-shaman-storm-renewal",
+        check: (r) => {
+          expect(r.modifiers.shamanFinisherHealPct).toBeCloseTo(0.06);
+        },
+      },
+      {
+        classId: "shaman",
+        id: "talent-shaman-conduction",
+        check: (r) => {
+          expect(r.modifiers.critDotPct).toBeCloseTo(0.25);
+          expect(r.modifiers.critDotDur).toBe(4);
+        },
+      },
+      {
+        classId: "shaman",
+        id: "talent-shaman-earth-resonance",
+        check: (r) => {
+          expect(r.modifiers.shamanEarthDamageBonus).toBeCloseTo(0.12);
+        },
+      },
+      {
+        classId: "monk",
+        id: "talent-monk-drunk-guard",
+        check: (r) => {
+          expect(r.modifiers.monkShieldDr).toBeCloseTo(0.12);
+        },
+      },
+      {
+        classId: "monk",
+        id: "talent-monk-breath",
+        check: (r) => {
+          expect(r.modifiers.monkComboHealPct).toBeCloseTo(0.01);
+        },
+      },
+      {
+        classId: "monk",
+        id: "talent-monk-iron-step",
+        check: (r) => {
+          expect(r.modifiers.dashGuardDuration).toBe(2);
+          expect(r.modifiers.dashGuardDr).toBeCloseTo(0.2);
+        },
+      },
+      {
+        classId: "monk",
+        id: "talent-monk-flowing-dodge",
+        check: (r) => {
+          expect(r.modifiers.perfectDodgeExtraHealPct).toBeCloseTo(0.05);
+          expect(r.modifiers.perfectDodgeExtraResource).toBe(1);
+        },
+      },
     ];
-    expect(cases).toHaveLength(24);
+    expect(cases).toHaveLength(36);
     for (const item of cases) {
       const run = createRun(item.classId);
       const def = CARDS.find((c) => c.id === item.id);

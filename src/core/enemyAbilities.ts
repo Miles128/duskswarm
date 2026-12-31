@@ -318,6 +318,38 @@ export function radialShotVelocity(
   return out;
 }
 
+/**
+ * 弩手起手瞄准方向：优先锁定当前朝玩家方向的单位向量；
+ * 目标与自身重合时退化沿用上次瞄准方向，再无则默认 +x，写入 out 复用对象。
+ */
+export function archerAimDirection(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  lastX: number,
+  lastY: number,
+  out: { x: number; y: number },
+): { x: number; y: number } {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const len = Math.hypot(dx, dy);
+  if (len > 1e-4) {
+    out.x = dx / len;
+    out.y = dy / len;
+    return out;
+  }
+  const lastLen = Math.hypot(lastX, lastY);
+  if (lastLen > 1e-4) {
+    out.x = lastX / lastLen;
+    out.y = lastY / lastLen;
+    return out;
+  }
+  out.x = 1;
+  out.y = 0;
+  return out;
+}
+
 /** 限制落点在 maxRange 内，并沿连线退到首个阻挡格之前的可通行点 */
 export function resolveCastPoint(
   fromX: number,

@@ -12,7 +12,8 @@ import type { MapTheme, TerrainEffect, TileKind } from "./terrain";
 export type TileTerrainEventKind =
   "lava-surge" | "frost-snap" | "miasma" | "rune-surge";
 
-export type FieldTerrainEventKind = "flame-wall" | "minefield" | "supply-drop";
+export type FieldTerrainEventKind =
+  "flame-wall" | "minefield" | "supply-drop" | "meteor-rain" | "blight-pools";
 
 export type TerrainEventKind = TileTerrainEventKind | FieldTerrainEventKind;
 
@@ -27,6 +28,8 @@ export const FIELD_TERRAIN_EVENT_KINDS: readonly FieldTerrainEventKind[] = [
   "flame-wall",
   "minefield",
   "supply-drop",
+  "meteor-rain",
+  "blight-pools",
 ];
 
 export function isTileTerrainEvent(
@@ -178,6 +181,28 @@ export const TERRAIN_EVENT_DEFS: Record<TerrainEventKind, TerrainEventDef> = {
     boonDesc: "",
     duration: BALANCE.fieldEvents.supplyDrop.duration,
   },
+  "meteor-rain": {
+    kind: "meteor-rain",
+    mode: "field",
+    title: "陨石天降",
+    subtitle: "大范围陨石连续轰击 · 预警圈内重创怪物并留下余烬灼烧",
+    color: "#ff7a3d",
+    boonTiles: [],
+    boonLabel: "",
+    boonDesc: "",
+    duration: BALANCE.fieldEvents.meteorRain.duration,
+  },
+  "blight-pools": {
+    kind: "blight-pools",
+    mode: "field",
+    title: "腐蚀毒池",
+    subtitle: "周围涌现多片大范围腐蚀池 · 持续侵蚀并减速区域内目标",
+    color: "#b678e8",
+    boonTiles: [],
+    boonLabel: "",
+    boonDesc: "",
+    duration: BALANCE.fieldEvents.blightPools.duration,
+  },
 };
 
 export const TERRAIN_EVENT_PULSES: Record<
@@ -217,6 +242,8 @@ const FIELD_EVENT_WEIGHTS: Record<FieldTerrainEventKind, number> = {
   "flame-wall": BALANCE.fieldEvents.flameWall.weight,
   minefield: BALANCE.fieldEvents.minefield.weight,
   "supply-drop": BALANCE.fieldEvents.supplyDrop.weight,
+  "meteor-rain": BALANCE.fieldEvents.meteorRain.weight,
+  "blight-pools": BALANCE.fieldEvents.blightPools.weight,
 };
 
 const ALL_EVENT_KINDS: readonly TerrainEventKind[] = [
@@ -471,5 +498,9 @@ export function terrainEventParticle(kind: TerrainEventKind): {
       return { preset: "spark", color: 0xffb347 };
     case "supply-drop":
       return { preset: "spark", color: 0x8ce0d0 };
+    case "meteor-rain":
+      return { preset: "ember", color: 0xff7a3d };
+    case "blight-pools":
+      return { preset: "smoke", color: 0xb678e8 };
   }
 }

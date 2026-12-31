@@ -2,7 +2,15 @@ import { BALANCE } from "./balance";
 import classesJson from "../data/classes.json";
 
 export type ClassId =
-  "warrior" | "mage" | "hunter" | "rogue" | "priest" | "paladin";
+  | "warrior"
+  | "mage"
+  | "hunter"
+  | "rogue"
+  | "priest"
+  | "paladin"
+  | "shaman"
+  | "demon-hunter"
+  | "monk";
 export type SkillKind =
   | "cone"
   | "strike"
@@ -103,6 +111,12 @@ export interface SkillDef {
   comboDmgPerPoint?: number;
   /** 施放成功时回复的最大生命比例（0.05 = 5%），用于圣骑士 / 牧师等圣光续航技能 */
   healPct?: number;
+  /** 施放成功时立即回复的最大生命比例（0.05 = 5%），通用施放回血字段（如血刃） */
+  castHealPct?: number;
+  /** 增益类终结技：每消耗 1 点连击点提升的增益持续秒数（血刃 1s/点、切割 2s/点） */
+  durationPerCombo?: number;
+  /** 增益类终结技：施放时每消耗 1 点连击点立即回复的最大生命比例（0.008 = 每点 0.8%） */
+  castHealPctPerCombo?: number;
   /** 近战扇形命中后的击退距离（格） */
   knockback?: number;
   /** 向后甩击：沿角色当前朝向的反方向挥出扇形，不转身、适合风筝（不击退） */
@@ -125,6 +139,23 @@ export interface SkillDef {
   groundRadiusMul?: number;
   /** 留场区域每跳伤害 = 本次命中伤害 × 此倍率（每 0.5 秒一跳） */
   groundDamageMul?: number;
+  /** 留场光环跟随玩家移动：仅 nova 使用，改为不造成瞬发直伤、只生成跟随光环（如献祭光环） */
+  groundFollowPlayer?: boolean;
+  /** 引导类持续技能：引导期间普通攻击停止（如武僧旋风腿） */
+  channeled?: boolean;
+  /** 仅生成留场区域、不造成瞬发直伤（如萨满熔岩图腾放置） */
+  zoneOnly?: boolean;
+  /** 扇形吸附：将命中敌人拉到面前该距离处（格） */
+  pullTo?: number;
+  /** 施放后短时反射敌方伤害比例与持续秒数（duration） */
+  reflectPct?: number;
+  /** 投射物命中分裂：代数与搜索半径（1→2→4→8） */
+  splitGenerations?: number;
+  splitRange?: number;
+  /** 突进落点后的追击段数/范围/伤害倍率（如武僧疾风连踢） */
+  followUpHits?: number;
+  followUpRange?: number;
+  followUpDamageMul?: number;
   /** 留场区域每秒为站在其中的玩家回复的最大生命比例 */
   groundHealPctPerSec?: number;
   /** 处决阈值：目标生命比例不高于该值时触发额外伤害 */
@@ -152,6 +183,12 @@ export interface SkillDef {
   /** 施放后提升的闪避率（0–1，例如 0.5 = +50%） */
   evasionBonus?: number;
   evasionDuration?: number;
+  /** 隐身结束后才开启的闪避率（0–1，例如 0.5 = +50%） */
+  postStealthEvasionBonus?: number;
+  /** 隐身结束后开启的闪避持续秒数 */
+  postStealthEvasionDuration?: number;
+  /** 隐身结束后的闪避是否仅对近战攻击生效 */
+  postStealthEvasionMeleeOnly?: boolean;
   /** 终结技：每消耗 1 点连击点提升的攻击速度比例（0.1 = +10%） */
   atkSpeedPerPoint?: number;
   /** 终结技：攻击速度倍率上限（2 = 200% 攻速） */
@@ -160,8 +197,12 @@ export interface SkillDef {
   basicDmgPerPoint?: number;
   /** 终结技：普通攻击伤害倍率上限（2 = +100% 伤害） */
   basicDmgCap?: number;
+  /** 终结技：固定普通攻击伤害加成（0.1 = +10%，随精研成长，不随连击点变化） */
+  basicDmgBonus?: number;
   /** 终结技：普通攻击造成伤害回复生命的比例（0.1 = 10% 吸血） */
   basicHealPct?: number;
+  /** 终结技：血刃回复生命转额外伤害比例（实际回复量 × 此值，0.1 = 10% 转伤） */
+  healDamagePct?: number;
 }
 
 /** 职业资源类型：怒气 / 连击点 / 法力 */
@@ -192,13 +233,33 @@ export interface ClassSkillDef {
   name: string;
   desc: string;
   cooldown: number;
-  duration: number;
-  /** 每秒回复最大法力与最大生命的比例（0.1 = 10%/秒） */
-  pctPerSec: number;
-  /** 被攻击后效果减半的持续秒数 */
-  hitHalveDuration: number;
-  /** 被攻击后效果倍率（0.5 = 减半） */
-  hitHalveMul: number;
+  /** 唤醒类持续技能的总时长（秒）；护盾层数类技能可省略 */
+  duration?: number;
+  /** 每秒回复最大法力与最大生命的比例（0.1 = 10%/秒，仅唤醒类） */
+  pctPerSec?: number;
+  /** 被攻击后效果减半的持续秒数（仅唤醒类） */
+  hitHalveDuration?: number;
+  /** 被攻击后效果倍率（0.5 = 减半，仅唤醒类） */
+  hitHalveMul?: number;
+  /** 护盾层数类技能：可触发受击回血的层数（如萨满大地护盾 6 层） */
+  charges?: number;
+  /** 护盾层数类技能：每次被直接攻击触发回复的最大生命比例 */
+  hitHealPct?: number;
+  /** 护盾层数类技能：层数存在期间受到伤害的倍率（0.8 = 减伤 20%） */
+  damageTakenMul?: number;
+  /** 瞬发类职业技能：施放成功时立即回复的最大生命比例（0.1 = 10%） */
+  healPct?: number;
+  /** 瞬发类职业技能：向身后跳跃距离 = 冲刺距离 × 该倍率（3 = 3 倍冲刺距离） */
+  backDashDistanceMul?: number;
+}
+
+/** 职业主动技能向后跳跃的实际距离（格）：冲刺速度 × 冲刺时长 × 倍率 */
+export function classSkillBackJumpDistance(
+  skill: ClassSkillDef | undefined,
+): number {
+  const mul = skill?.backDashDistanceMul ?? 0;
+  if (!(mul > 0)) return 0;
+  return BALANCE.scene.dashSpeed * BALANCE.scene.dashTime * mul;
 }
 
 export interface AwakenDef {
@@ -227,13 +288,16 @@ export interface ClassDef {
   classSkill?: ClassSkillDef;
 }
 
-const CLASS_IDS: readonly ClassId[] = [
+export const CLASS_IDS: readonly ClassId[] = [
   "warrior",
   "mage",
   "hunter",
   "rogue",
   "priest",
   "paladin",
+  "shaman",
+  "demon-hunter",
+  "monk",
 ];
 
 export const CLASSES: readonly ClassDef[] = (
@@ -272,14 +336,36 @@ export const CLASSES: readonly ClassDef[] = (
     const sk = c.classSkill;
     if (!sk.name || !sk.desc)
       throw new Error(`职业 ${c.id}: 固定职业技能缺少名称或描述`);
-    if (!(sk.cooldown > 0 && sk.duration > 0))
-      throw new Error(`职业 ${c.id}: 固定职业技能冷却与时长必须大于 0`);
-    if (!(sk.pctPerSec > 0 && sk.pctPerSec <= 1))
-      throw new Error(`职业 ${c.id}: 固定职业技能每秒回复比例应在 (0, 1]`);
-    if (!(sk.hitHalveDuration > 0))
-      throw new Error(`职业 ${c.id}: 固定职业技能受击减半时长必须大于 0`);
-    if (!(sk.hitHalveMul > 0 && sk.hitHalveMul <= 1))
-      throw new Error(`职业 ${c.id}: 固定职业技能受击减伤倍率应在 (0, 1]`);
+    if (!(sk.cooldown > 0))
+      throw new Error(`职业 ${c.id}: 固定职业技能冷却必须大于 0`);
+    const chargeShield = sk.charges !== undefined;
+    const channelSkill =
+      sk.duration !== undefined ||
+      sk.pctPerSec !== undefined ||
+      sk.hitHalveDuration !== undefined ||
+      sk.hitHalveMul !== undefined;
+    if (chargeShield) {
+      if (!Number.isInteger(sk.charges) || (sk.charges ?? 0) < 1)
+        throw new Error(`职业 ${c.id}: 固定职业技能护盾层数必须为正整数`);
+      if (!((sk.hitHealPct ?? 0) > 0 && (sk.hitHealPct ?? 0) <= 1))
+        throw new Error(`职业 ${c.id}: 固定职业技能受击回血比例应在 (0, 1]`);
+      if (!((sk.damageTakenMul ?? 0) > 0 && (sk.damageTakenMul ?? 0) <= 1))
+        throw new Error(`职业 ${c.id}: 固定职业技能减伤倍率应在 (0, 1]`);
+    } else if (channelSkill) {
+      if (!((sk.duration ?? 0) > 0))
+        throw new Error(`职业 ${c.id}: 固定职业技能时长必须大于 0`);
+      if (!((sk.pctPerSec ?? 0) > 0 && (sk.pctPerSec ?? 0) <= 1))
+        throw new Error(`职业 ${c.id}: 固定职业技能每秒回复比例应在 (0, 1]`);
+      if (!((sk.hitHalveDuration ?? 0) > 0))
+        throw new Error(`职业 ${c.id}: 固定职业技能受击减半时长必须大于 0`);
+      if (!((sk.hitHalveMul ?? 0) > 0 && (sk.hitHalveMul ?? 0) <= 1))
+        throw new Error(`职业 ${c.id}: 固定职业技能受击减伤倍率应在 (0, 1]`);
+    } else {
+      if (!((sk.healPct ?? 0) > 0 && (sk.healPct ?? 0) <= 1))
+        throw new Error(`职业 ${c.id}: 瞬发固定职业技能回血比例应在 (0, 1]`);
+      if (!((sk.backDashDistanceMul ?? 0) > 0))
+        throw new Error(`职业 ${c.id}: 瞬发固定职业技能跳跃倍率必须大于 0`);
+    }
   }
   if ((c.startSkill.manaCost ?? 0) !== 0)
     throw new Error(`职业 ${c.id}: 初始技能为自动连续攻击，不应消耗法力`);
@@ -305,10 +391,17 @@ export function getClass(id: ClassId): ClassDef {
   return def;
 }
 
-/** 近战职业（战士 / 潜行者 / 圣骑士）自动普攻距离上限：必须严格小于 4 格 */
+/** 近战职业（战士 / 潜行者 / 圣骑士 / 恶魔猎手 / 武僧 / 萨满）自动普攻距离上限：必须严格小于 4 格 */
 export const MELEE_AUTO_ATTACK_RANGE_LIMIT =
   BALANCE.classRules.meleeAutoAttackRangeLimit;
-const MELEE_CLASS_IDS: readonly ClassId[] = ["warrior", "rogue", "paladin"];
+const MELEE_CLASS_IDS: readonly ClassId[] = [
+  "warrior",
+  "rogue",
+  "paladin",
+  "demon-hunter",
+  "monk",
+  "shaman",
+];
 
 /** 战士非突进攻击距离上限：法师火球术初始射程的 75% */
 export const WARRIOR_ATTACK_REACH_RATIO =

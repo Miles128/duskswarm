@@ -44,8 +44,9 @@ describe("beam / call / orbit / cone 精研形态模型", () => {
     expect(learnableOrbitSpec(halo, true).count).toBe(7);
 
     const hammer = getLearnableSkill("hammer-toss")!;
-    expect(learnableOrbitSpec(hammer, false).count).toBe(4);
-    expect(learnableOrbitSpec(hammer, true).count).toBe(7);
+    expect(hammer.kind).toBe("cone");
+    expect(learnableConeSpec(hammer, false).rangeMul).toBe(1);
+    expect(learnableConeSpec(hammer, true).rangeMul).toBeGreaterThan(1);
 
     const sweep = getLearnableSkill("sword-wave")!;
     expect(learnableConeSpec(sweep, false).halfAngleMul).toBe(1);

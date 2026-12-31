@@ -86,9 +86,9 @@ describe("真实数据校验", () => {
     }
   });
 
-  it("六个职业与十五种敌人的数据完整", () => {
-    expect(CLASSES).toHaveLength(6);
-    expect(ENEMIES).toHaveLength(15);
+  it("九个职业与十六种敌人的数据完整", () => {
+    expect(CLASSES).toHaveLength(9);
+    expect(ENEMIES).toHaveLength(16);
     for (const c of CLASSES) {
       expect(getClass(c.id)).toBe(c);
       expect(c.startSkill.name.length).toBeGreaterThan(0);
@@ -110,11 +110,11 @@ describe("真实数据校验", () => {
   it("刷怪节奏在 10 分钟内保持有界", () => {
     for (let t = 0; t <= 600; t += 10) {
       const s = spawnTuning(t);
-      expect(s.batch).toBeGreaterThanOrEqual(2);
-      expect(s.batch).toBeLessThanOrEqual(5);
-      expect(s.interval).toBeGreaterThanOrEqual(0.64);
-      expect(s.interval).toBeLessThanOrEqual(2.5);
+      expect(s.interval).toBeCloseTo(0.5);
+      expect(s.rate).toBeGreaterThanOrEqual(0.8);
+      expect(s.rate).toBeLessThanOrEqual(5 / 0.964 + 1e-9);
     }
-    expect(spawnTuning(600).hpMul).toBeGreaterThan(spawnTuning(600).dmgMul);
+    expect(spawnTuning(600).hpMul).toBeCloseTo(18.4);
+    expect(spawnTuning(600).dmgMul).toBeCloseTo(2.8);
   });
 });

@@ -65,10 +65,11 @@ describe("地形事件纯逻辑", () => {
       }
       seen.add(k);
     }
-    expect(seen.size).toBe(7);
+    expect(seen.size).toBe(9);
+    expect(TILE_TERRAIN_EVENT_KINDS.length).toBe(4);
   });
 
-  it("主题权重偏向对应地形事件，低权重场地事件合计约占四分之一", () => {
+  it("主题权重偏向对应地形事件，多样场地事件合计占合理份额", () => {
     const rng = new Rng(7);
     let forgeLava = 0;
     let forgeFrost = 0;
@@ -85,8 +86,8 @@ describe("地形事件纯逻辑", () => {
       else field++;
     }
     expect(forgeLava).toBeGreaterThan(forgeFrost * 2);
-    expect(field).toBeGreaterThan(total * 0.15);
-    expect(field).toBeLessThan(total * 0.35);
+    expect(field).toBeGreaterThan(total * 0.25);
+    expect(field).toBeLessThan(total * 0.5);
     expect(tile).toBeGreaterThan(field);
 
     let frostIce = 0;
@@ -217,10 +218,10 @@ describe("地形事件纯逻辑", () => {
     expect(TERRAIN_EVENT_PULSES.miasma.dotDps).toBeGreaterThan(0);
   });
 
-  it("状态机按 60 秒总间隔推进，事件到期自动结束并支持周期脉冲", () => {
+  it("状态机按 45 秒总间隔推进，事件到期自动结束并支持周期脉冲", () => {
     const rng = new Rng(123);
     const state = createTerrainEventState();
-    expect(TERRAIN_EVENT_INTERVAL).toBe(60);
+    expect(TERRAIN_EVENT_INTERVAL).toBe(45);
     expect(state.nextIn).toBe(TERRAIN_EVENT_FIRST_TIME);
     expect(state.pulseTimer).toBe(TERRAIN_EVENT_PULSE_INTERVAL);
     expect(stepTerrainPulse(state, 10)).toBe(false);

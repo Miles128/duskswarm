@@ -75,6 +75,8 @@ export class AudioCore {
   private musicBusNode: GainNode | null = null;
   private sfxBusNode: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private backgroundHidden = false;
+  private lifecycle: Promise<void> = Promise.resolve();
   private currentSettings: AudioSettings = loadAudioSettings();
 
   get settings(): AudioSettings {
@@ -107,7 +109,8 @@ export class AudioCore {
    */
   unlock(): boolean {
     if (this.ctx) {
-      if (this.ctx.state === "suspended") {
+      // 兼容 iOS 的 interrupted 等非 running 状态
+      if (this.ctx.state !== "running") {
         void this.ctx.resume().catch(() => {});
       }
       return true;
@@ -145,7 +148,7 @@ export class AudioCore {
       this.sfxBusNode = sfxBus;
       this.noiseBuffer = buf;
       this.applyVolumes();
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      if (ctx.state !== "running") void ctx.resume().catch(() => {});
       return true;
     } catch {
       this.ctx = null;
@@ -157,15 +160,20 @@ export class AudioCore {
     }
   }
 
-  /** 页面切后台时挂起，回到前台时恢复（需已解锁） */
+  /** 页面切后台时挂起，回到前台时恢复（需已解锁）；按调用顺序串行执行，避免 suspend/resume 竞态 */
   setBackground(hidden: boolean): void {
+    this.backgroundHidden = hidden;
     const ctx = this.ctx;
     if (!ctx) return;
-    if (hidden) {
-      if (ctx.state === "running") void ctx.suspend().catch(() => {});
-    } else if (ctx.state === "suspended") {
-      void ctx.resume().catch(() => {});
-    }
+    this.lifecycle = this.lifecycle.then(async () => {
+      const c = this.ctx;
+      if (!c) return;
+      if (this.backgroundHidden) {
+        if (c.state === "running") await c.suspend().catch(() => {});
+      } else if (c.state !== "running") {
+        await c.resume().catch(() => {});
+      }
+    });
   }
 
   toggleMute(): boolean {

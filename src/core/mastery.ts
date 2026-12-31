@@ -9,6 +9,7 @@
 import { zoneFirstTickDelay } from "./combat";
 import { BALANCE } from "./balance";
 import {
+  CLASSES,
   getClass,
   type ClassId,
   type SkillDef,
@@ -90,6 +91,12 @@ export const AWAKEN_DASH_AREA_MUL = BALANCE.mastery.awakenDashAreaMul;
 export const AWAKEN_SHIELD_MUL = BALANCE.mastery.awakenShieldMul;
 export const AWAKEN_SHIELD_NOVA_RADIUS = BALANCE.mastery.awakenShieldNovaRadius;
 export const AWAKEN_SHIELD_NOVA_HP_PCT = BALANCE.mastery.awakenShieldNovaHpPct;
+export const AWAKEN_SHAMAN_CHAIN_BOUNCES =
+  BALANCE.mastery.awakenShamanChainBounces;
+export const AWAKEN_SHAMAN_CHAIN_DAMAGE_MUL =
+  BALANCE.mastery.awakenShamanChainDamageMul;
+export const AWAKEN_SHAMAN_CHAIN_EFFICIENCY =
+  BALANCE.mastery.awakenShamanChainEfficiency;
 
 /** 初始技能精研卡 id */
 export function masteryStartCardId(classId: ClassId): string {
@@ -178,8 +185,23 @@ function modelTargetsInSector(range: number, halfAngle: number): number {
   return Math.min(1.6, Math.max(1, area * REF_CROWD_DENSITY * 0.55));
 }
 
-function standardCritExpected(critBonus = 0): number {
-  return 1 + Math.min(1, 0.05 + critBonus) * (2 - 1);
+function classCritChance(classId: ClassId): number {
+  let chance = BALANCE.run.baseCritChance;
+  if (classId === "hunter") {
+    chance += BALANCE.run.classPassives.hunterCritChanceAdd;
+  } else if (classId === "demon-hunter") {
+    chance += BALANCE.run.classPassives.demonHunterCritChanceAdd;
+  }
+  return chance;
+}
+
+function standardCritExpected(critBonus = 0, classId?: ClassId): number {
+  const baseCrit =
+    classId !== undefined
+      ? classCritChance(classId)
+      : BALANCE.run.baseCritChance;
+  const critDmg = BALANCE.run.baseCritDmgMul;
+  return 1 + Math.min(1, baseCrit + critBonus) * (critDmg - 1);
 }
 
 export const PIERCE_GROUP_EFFICIENCY = BALANCE.mastery.pierceGroupEfficiency;
@@ -249,6 +271,7 @@ interface ModelSkillFields extends LearnableProjectileInput {
   groundDuration?: number;
   groundRadiusMul?: number;
   groundDamageMul?: number;
+  groundFollowPlayer?: boolean;
   groundHealPctPerSec?: number;
   executeThreshold?: number;
   executeBonusMul?: number;
@@ -256,6 +279,11 @@ interface ModelSkillFields extends LearnableProjectileInput {
   /** 增益类终结技：每点连击点攻速加成 / 上限 */
   atkSpeedPerPoint?: number;
   atkSpeedCap?: number;
+  /** 增益类终结技：固定普攻增伤、回血转伤、每点连击点持续时间与施放回复比例 */
+  basicDmgBonus?: number;
+  healDamagePct?: number;
+  durationPerCombo?: number;
+  castHealPctPerCombo?: number;
   /** 冻结 / 溅射字段（供场景与模型共用） */
   freezeDur?: number;
   dotSplashRadius?: number;
@@ -486,13 +514,27 @@ function getEstimateSpecAndParts(
   };
 }
 
-/** 技能等效冷却：普通技能取 cooldown；无冷却能量技能按能量回复折算（能量消耗 / 每秒回复） */
+/**
+ * 技能等效冷却：普通技能取 cooldown；无冷却连击技能按连击点累积时间折算
+ * （参考连击点 / 影袭每击 1 点速率）；无冷却能量技能按能量回复折算（能量消耗 / 每秒回复）。
+ */
 export function skillModelCooldown(def: {
   cooldown?: number;
   energyCost?: number;
   classId?: string;
+  comboConsume?: boolean;
 }): number {
   if ((def.cooldown ?? 0) > 0) return def.cooldown as number;
+  if (def.comboConsume) {
+    const owner = CLASSES.find((c) => c.id === def.classId);
+    const attackInterval = (
+      owner && owner.resource.kind === "combo" ? owner : getClass("rogue")
+    ).startSkill.cooldown;
+    return Math.max(
+      0.05,
+      COMBO_CONSUME_MODEL_POINTS * Math.max(0.05, attackInterval),
+    );
+  }
   const regen =
     def.classId === "rogue" ? (getClass("rogue").energy?.regen ?? 20) : 20;
   return Math.max(0.05, (def.energyCost ?? 0) / Math.max(1, regen));
@@ -537,7 +579,8 @@ export function learnableProjectileSpec(
             dotMul: 1,
           };
           break;
-        case "wind-piercer": {
+        case "wind-piercer":
+        case "piercing-shot": {
           const basePierce = def.pierce ?? 0;
           shape = {
             ...base,
@@ -619,16 +662,39 @@ export function learnableProjectileSpec(
             dotMul: 1,
           };
           break;
+        case "thunder-chain":
+          shape = {
+            ...base,
+            bounces: baseBounces + 2,
+            radiusMul: 1.2,
+          };
+          break;
+        case "arc-chain":
+          shape = {
+            ...base,
+            bounces: baseBounces + 2,
+            radiusMul: 1.15,
+          };
+          break;
+        case "glaive-toss":
+          shape = {
+            ...base,
+            count: 1,
+            spreadRad: 0,
+            radiusMul: 1.25,
+          };
+          break;
         case "flame-volley":
           shape = {
-            count: 5,
-            spreadRad: degToRad(6),
-            aoeRadius: def.aoeRadius,
-            bounces: baseBounces,
+            ...base,
+            count: 1,
+            spreadRad: 0,
+            aoeRadius: def.aoeRadius * 1.15,
+            bounces: baseBounces + 2,
             pierce: base.pierce,
             damageMul: 1,
             slowMul: 1,
-            dotMul: 1.1,
+            dotMul: 1,
           };
           break;
         case "serpent-sting":
@@ -778,15 +844,15 @@ export function learnableNovaSpec(
       let shape: LearnableNovaSpec;
       switch (def.id) {
         case "thunderclap":
-          shape = {
-            ...base,
-            radiusMul: 1.15,
-            zoneDuration: 3,
-            zoneRadiusMul: 0.85,
-            zoneDamageMul: 0.22,
-          };
+          shape = { ...base, radiusMul: 1.15 };
           break;
         case "frost-nova":
+          shape = { ...base, radiusMul: 1.2 };
+          break;
+        case "magma-totem":
+          shape = { ...base, radiusMul: 1.15 };
+          break;
+        case "earthquake":
           shape = { ...base, radiusMul: 1.2 };
           break;
         case "fan-of-knives":
@@ -881,8 +947,20 @@ export function learnableConeSpec(
             ...base,
             rangeMul: 1.08,
             halfAngleMul: 1.2,
-            slowOverride: 0.35,
-            shieldMul: 1.35,
+          };
+          break;
+        case "hammer-toss":
+          shape = {
+            ...base,
+            rangeMul: 1.1,
+            halfAngleMul: 1.2,
+          };
+          break;
+        case "palm-wave":
+          shape = {
+            ...base,
+            rangeMul: 1.12,
+            halfAngleMul: 1.15,
           };
           break;
         case "fan-of-knives":
@@ -1098,9 +1176,8 @@ export function learnableBeamSpec(
         case "seismic-rend":
           shape = {
             ...base,
-            count: 3,
-            spreadRad: degToRad(24),
-            lengthMul: 1.08,
+            count: 1,
+            widthMul: 1.25,
           };
           break;
         case "shadow-cross":
@@ -1130,6 +1207,15 @@ export function learnableBeamSpec(
           break;
         case "shadow-whip":
           shape = { ...base, lengthMul: 1.15, widthMul: 1.2 };
+          break;
+        case "eye-beam":
+          shape = {
+            ...base,
+            count: 2,
+            spreadRad: degToRad(12),
+            widthMul: 1.05,
+            lengthMul: 1.08,
+          };
           break;
       }
       return { ...shape, damageMul, dotMul: dotMul ?? shape.dotMul ?? 1 };
@@ -1184,6 +1270,9 @@ export function learnableCallSpec(
           break;
         case "judgement":
           shape = { ...base, count: 1, radiusMul: 1.3 };
+          break;
+        case "holy-beacon":
+          shape = { ...base, count: 9, radiusMul: 1.08, scatterMul: 1.15 };
           break;
       }
       return { ...shape, damageMul, dotMul: dotMul ?? shape.dotMul ?? 1 };
@@ -1351,7 +1440,9 @@ function startSkillPower(
   if (skill.kind === "cone") {
     const targets = Math.max(1, modelTargetsInSector(range, skill.halfAngle));
     const main =
-      skill.damage * targets * standardCritExpected(skill.critBonus ?? 0);
+      skill.damage *
+      targets *
+      standardCritExpected(skill.critBonus ?? 0, classId);
     let extra = 0;
     if (awakened && classId === "paladin") {
       const zoneTargets = Math.max(
@@ -1374,18 +1465,18 @@ function startSkillPower(
         skill.damage *
         AWAKEN_CONE_RING_DAMAGE_MUL *
         ringTargets *
-        standardCritExpected(skill.critBonus ?? 0);
+        standardCritExpected(skill.critBonus ?? 0, classId);
     }
     return { power: (main + extra) * s, targets: targets + (awakened ? 1 : 0) };
   }
   if (skill.kind === "strike") {
     const critBonus =
       (skill.critBonus ?? 0) + (awakened ? AWAKEN_STRIKE_CRIT_BONUS : 0);
-    const main = skill.damage * standardCritExpected(critBonus);
+    const main = skill.damage * standardCritExpected(critBonus, classId);
     const extra = awakened
       ? skill.damage *
         AWAKEN_STRIKE_EXTRA_DAMAGE_MUL *
-        standardCritExpected(critBonus)
+        standardCritExpected(critBonus, classId)
       : 0;
     return { power: (main + extra) * s, targets: awakened ? 1.6 : 1 };
   }
@@ -1399,7 +1490,9 @@ function startSkillPower(
       ? Math.max(1, Math.min(2.0, modelTargetsInRadius(mainAoe) * 0.6))
       : 1;
   const main =
-    skill.damage * mainTargets * standardCritExpected(skill.critBonus ?? 0);
+    skill.damage *
+    mainTargets *
+    standardCritExpected(skill.critBonus ?? 0, classId);
   let extra = 0;
   if (awakened && classId === "mage") {
     const sideAoe = skill.aoeRadius * AWAKEN_MAGE_SIDE_AOE_MUL;
@@ -1412,13 +1505,20 @@ function startSkillPower(
       skill.damage *
       AWAKEN_MAGE_SIDE_DAMAGE_MUL *
       sideTargets *
-      standardCritExpected(skill.critBonus ?? 0);
+      standardCritExpected(skill.critBonus ?? 0, classId);
   } else if (awakened && classId === "hunter") {
     extra =
       2 *
       skill.damage *
       AWAKEN_HUNTER_SIDE_DAMAGE_MUL *
-      standardCritExpected(skill.critBonus ?? 0);
+      standardCritExpected(skill.critBonus ?? 0, classId);
+  } else if (awakened && classId === "shaman") {
+    extra =
+      skill.damage *
+      AWAKEN_SHAMAN_CHAIN_DAMAGE_MUL *
+      AWAKEN_SHAMAN_CHAIN_BOUNCES *
+      AWAKEN_SHAMAN_CHAIN_EFFICIENCY *
+      standardCritExpected(skill.critBonus ?? 0, classId);
   }
   // 牧师觉醒惩击把主弹爆炸半径改为 AWAKEN_PRIEST_AOE_RADIUS
   const priestTargets =
@@ -1434,12 +1534,8 @@ function startSkillPower(
 
 /** 初始技能单目标结算的期望暴击倍率（与场景基础 Modifiers + 职业被动一致，不 import run 避免循环依赖） */
 function startClassCritExpected(classId: ClassId, skillCritBonus = 0): number {
-  const baseCrit =
-    BALANCE.run.baseCritChance +
-    (classId === "hunter" ? BALANCE.run.classPassives.hunterCritChanceAdd : 0);
-  const critDmg =
-    BALANCE.run.baseCritDmgMul +
-    (classId === "rogue" ? BALANCE.run.classPassives.rogueCritDmgAdd : 0);
+  const baseCrit = classCritChance(classId);
+  const critDmg = BALANCE.run.baseCritDmgMul;
   const chance = Math.min(1, Math.max(0, baseCrit + skillCritBonus));
   return 1 + chance * (critDmg - 1);
 }
@@ -1482,7 +1578,9 @@ export function startSkillSingleTargetExpected(
       ? BALANCE.skillModel.startLifeMage
       : classId === "hunter"
         ? BALANCE.skillModel.startLifeHunter
-        : BALANCE.skillModel.startLifePriest;
+        : classId === "shaman"
+          ? BALANCE.skillModel.startLifeShaman
+          : BALANCE.skillModel.startLifePriest;
   const mainTravel = 0.45 + skill.projSpeed * mainLife;
   let total = dist <= mainTravel + r + skill.projRadius ? skill.damage * ce : 0;
   if (awakened && includeExtras) {

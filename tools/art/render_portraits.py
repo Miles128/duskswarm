@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import argparse
 import pathlib
 import sys
 
@@ -38,11 +39,27 @@ def render_portrait(spec: dict, ref_offsets: dict) -> None:
     bpy.context.view_layer.update()
     lo, hi = posed_bounds(visible_character_meshes(arm))
     full_h = max(hi.z - lo.z, 0.5)
-    # 胸像构图：锚点取脖颈/下巴附近，头顶略低于画面顶部、胸口占下半部并靠下方渐隐
     head_bone_z = float((arm.matrix_world @ arm.pose.bones["head"].matrix.translation).z) if "head" in arm.pose.bones else hi.z - full_h * 0.22
-    anchor_world = Vector((0.0, 0.0, head_bone_z - full_h * 0.06))
-    c = 130.0  # Z 每米像素数：头肩与法师宽帽檐完整入画
-    make_ortho_camera(scene, 384, 384, c, (192.0, 198.0), anchor_world)
+    if spec.get("portrait_square"):
+        scene.render.resolution_x = 256
+        scene.render.resolution_y = 256
+        scene.render.resolution_percentage = 100
+        head_mesh_name = {"hero-shaman": "Barbarian_Head", "hero-demon-hunter": "Knight_Head", "hero-monk": "Rogue_Head"}[spec["key"]]
+        head_ob = next(o for o in scene.objects if o.name.split(".")[0] == head_mesh_name and o.type == "MESH")
+        crown_z = max((head_ob.matrix_world @ v.co).z for v in head_ob.data.vertices)
+        chest_z = float((arm.matrix_world @ arm.pose.bones["chest"].matrix.translation).z)
+        bot_z = chest_z - 0.22
+        dz = max(crown_z - bot_z, 0.5)
+        mid_z = (crown_z + bot_z) * 0.5
+        hb_w = arm.matrix_world @ arm.pose.bones["head"].matrix.translation
+        anchor_world = Vector((hb_w.x, hb_w.y, mid_z))
+        c = (256.0 * 0.76) / dz
+        make_ortho_camera(scene, 256, 256, c, (128.0, 128.0), anchor_world)
+    else:
+        # 胸像构图：锚点取脖颈/下巴附近，头顶略低于画面顶部、胸口占下半部并靠下方渐隐
+        anchor_world = Vector((0.0, 0.0, head_bone_z - full_h * 0.06))
+        c = 130.0  # Z 每米像素数：头肩与法师宽帽檐完整入画
+        make_ortho_camera(scene, 384, 384, c, (192.0, 198.0), anchor_world)
     add_hero_lighting(scene, anchor_world)
     tmp = SRC / "_preview" / f"_portrait_{spec['key']}_raw.png"
     scene.render.filepath = str(tmp)
@@ -90,13 +107,22 @@ def render_torch() -> None:
 
 
 def main() -> None:
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only", type=str, default="")
+    args = parser.parse_args(argv)
+    only = {s for s in args.only.split(",") if s}
     (SRC / "_preview").mkdir(parents=True, exist_ok=True)
     (SRC / "_env_raw").mkdir(parents=True, exist_ok=True)
     ref_offsets = compute_reference_offsets()
     for spec in UNITS:
-        if spec["key"].startswith("hero-"):
-            render_portrait(spec, ref_offsets)
-    render_torch()
+        if not spec["key"].startswith("hero-"):
+            continue
+        if only and spec["key"] not in only and spec["key"].removeprefix("hero-") not in only:
+            continue
+        render_portrait(spec, ref_offsets)
+    if not only:
+        render_torch()
 
 
 if __name__ == "__main__":

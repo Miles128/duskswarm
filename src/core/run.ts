@@ -47,10 +47,16 @@ export interface Modifiers {
   skillDmgMul: number;
   /** 受到伤害倍率（越低越肉） */
   damageTakenMul: number;
+  /** 对近战攻击的常驻闪避率（0–1） */
+  meleeDodgeChance: number;
   /** 击杀触发尸爆的概率（0–0.75） */
   corpseExplosionChance: number;
   /** 投射物额外弹射次数 */
   bounceCount: number;
+  /** 投射物弹射每跳伤害额外倍率（遗物 / 天赋等外部加成，萨满被动不再提供） */
+  bounceDmgMul: number;
+  /** 冲刺冷却倍率（武僧被动「轻身」；独立于通用 cooldownMul） */
+  dashCooldownMul: number;
   /** 投射物命中触发连锁闪电的概率 */
   chainLightningChance: number;
   /* ------------------------- 职业被动天赋卡 ------------------------- */
@@ -142,6 +148,33 @@ export interface Modifiers {
   /** 清算：受击触发概率与必暴击增伤倍率 */
   reckoningChance: number;
   reckoningDamageMul: number;
+  /* ------------------------- 萨满 / 恶魔猎手 / 武僧天赋卡 ------------------------- */
+  /** 邪能甲壳：恶魔变形额外减伤与开启回血比例 */
+  dhTransformExtraDr: number;
+  dhTransformHealPct: number;
+  /** 噬魂：击杀回复最大生命比例；不倦追猎：击杀缩短大招冷却秒数 */
+  dhKillHealPct: number;
+  dhKillUltCdCut: number;
+  /** 猎魔身法：冲刺后获得护盾比例与持续秒数 */
+  dhDashShieldPct: number;
+  dhDashShieldDur: number;
+  /** 大地守护：大地护盾额外减伤与受击回血加成比例 */
+  shamanEarthExtraDr: number;
+  shamanEarthHealBonusPct: number;
+  /** 雷鸣新生：元素过载触发回血比例 */
+  shamanFinisherHealPct: number;
+  /** 大地共鸣：拥有大地护盾期间伤害加成比例 */
+  shamanEarthDamageBonus: number;
+  /** 醉意护体：拥有护盾期间受到伤害降低比例 */
+  monkShieldDr: number;
+  /** 吐纳：每消耗 1 点真气回复的最大生命比例 */
+  monkComboHealPct: number;
+  /** 轻身铁步：冲刺后减伤持续时间与减伤比例 */
+  dashGuardDuration: number;
+  dashGuardDr: number;
+  /** 闪转腾挪：完美闪避额外回复生命比例与资源量 */
+  perfectDodgeExtraHealPct: number;
+  perfectDodgeExtraResource: number;
 }
 
 export function createModifiers(): Modifiers {
@@ -162,8 +195,11 @@ export function createModifiers(): Modifiers {
     energyRegenAdd: 0,
     skillDmgMul: 1,
     damageTakenMul: 1,
+    meleeDodgeChance: 0,
     corpseExplosionChance: 0,
     bounceCount: 0,
+    bounceDmgMul: 1,
+    dashCooldownMul: 1,
     chainLightningChance: 0,
     flurryPerStack: 0,
     flurryMaxStacks: 0,
@@ -230,6 +266,22 @@ export function createModifiers(): Modifiers {
     ardentDefenderCooldown: 0,
     reckoningChance: 0,
     reckoningDamageMul: 1,
+    dhTransformExtraDr: 0,
+    dhTransformHealPct: 0,
+    dhKillHealPct: 0,
+    dhKillUltCdCut: 0,
+    dhDashShieldPct: 0,
+    dhDashShieldDur: 0,
+    shamanEarthExtraDr: 0,
+    shamanEarthHealBonusPct: 0,
+    shamanFinisherHealPct: 0,
+    shamanEarthDamageBonus: 0,
+    monkShieldDr: 0,
+    monkComboHealPct: 0,
+    dashGuardDuration: 0,
+    dashGuardDr: 0,
+    perfectDodgeExtraHealPct: 0,
+    perfectDodgeExtraResource: 0,
   };
 }
 
@@ -243,6 +295,8 @@ export interface RunState {
   landmarks: LandmarkStore;
   /** 各片区滞留计时与探访记忆，key 为 "片区dx,片区dy" */
   regions: RegionStore;
+  /** 已触发过屋内宝箱的小屋 id 集合（每局重置） */
+  lootedHouseChests: Record<string, boolean>;
   classDef: ClassDef;
   time: number;
   level: number;
@@ -271,6 +325,13 @@ export interface RunState {
   startSkillCooldown: number;
   /** 可学习技能的剩余冷却（秒），键为技能 id */
   skillCooldowns: Record<string, number>;
+  /** 引导类技能剩余秒数（如武僧旋风腿）；>0 时普通攻击停止 */
+  channelTimer: number;
+  /** 盾反等短时反射敌方伤害：剩余秒数与反射比例 */
+  damageReflectTimer: number;
+  damageReflectPct: number;
+  /** 恶魔猎手邪能冲锋强化窗口：下一次战刃横扫增伤并回能 */
+  felEmpowerTimer: number;
   /** 冲刺冷却（秒）；dashCdMax 由 modifiers.cooldownMul 推导 */
   dashCooldown: number;
   /** 冲刺无敌 / 受击保护剩余秒数 */
@@ -283,13 +344,16 @@ export interface RunState {
   ultPulseTimer: number;
   /** 最近一次自动终结技释放时的局内时间（用于 HUD 闪光反馈，未释放过为 -1） */
   lastFinisherTime: number;
+  /** 战士自动终结技（狂怒旋风）剩余冷却（秒） */
+  finisherCooldown: number;
   /** 切割：普攻攻速增益剩余秒数与当前倍率（未生效为 0 / 1） */
   sliceTimer: number;
   sliceSpeedMul: number;
-  /** 血刃：普攻增伤与吸血增益剩余秒数、当前增伤倍率与吸血比例（未生效为 0 / 1 / 0） */
+  /** 血刃：普攻增伤与吸血增益剩余秒数、当前增伤倍率、吸血比例与回血转伤比例（未生效为 0 / 1 / 0 / 0） */
   bloodTimer: number;
   bloodDmgMul: number;
   bloodHealPct: number;
+  bloodHealDmgPct: number;
   /** 敌方减速剩余秒数与移速乘数（全局取最强不叠乘，上限 30%） */
   slowTimer: number;
   slowMul: number;
@@ -300,6 +364,13 @@ export interface RunState {
   /** 烟幕刃爆：闪避增益剩余秒数与闪避率（0–1） */
   evasionTimer: number;
   evasionBonus: number;
+  /** 烟雾弹：隐身结束后开启的近战闪避待触发参数与生效计时 */
+  pendingPostStealthEvasion: boolean;
+  pendingPostStealthEvasionDuration: number;
+  pendingPostStealthEvasionBonus: number;
+  pendingPostStealthEvasionMeleeOnly: boolean;
+  meleeEvasionTimer: number;
+  meleeEvasionBonus: number;
   /** 暗影步：下一次伤害是否必定暴击 */
   guaranteedCrit: boolean;
   /** 暗影步：原地残影剩余秒数与位置（吸引敌人） */
@@ -377,6 +448,10 @@ export interface RunState {
   classSkillCooldown: number;
   classSkillTimer: number;
   classSkillHalvedTimer: number;
+  /** 护盾层数类固定职业技能（萨满大地护盾）剩余层数 */
+  classSkillCharges: number;
+  /** 冲刺后减伤增益剩余秒数（武僧轻身铁步） */
+  dashGuardTimer: number;
 }
 
 /** 每局初始免费重抽次数 */
@@ -462,6 +537,7 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     fxRng: new Rng((seed ^ 0x9e3779b9) >>> 0),
     landmarks: createLandmarkStore(),
     regions: createRegionStore(),
+    lootedHouseChests: {},
     classDef,
     time: 0,
     level: 1,
@@ -484,17 +560,23 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     learnedSkills: [],
     startSkillCooldown: 0,
     skillCooldowns: {},
+    channelTimer: 0,
+    damageReflectTimer: 0,
+    damageReflectPct: 0,
+    felEmpowerTimer: 0,
     dashCooldown: 0,
     invuln: 0,
     ultCooldown: 0,
     ultTimer: 0,
     ultPulseTimer: 0,
     lastFinisherTime: -1,
+    finisherCooldown: 0,
     sliceTimer: 0,
     sliceSpeedMul: 1,
     bloodTimer: 0,
     bloodDmgMul: 1,
     bloodHealPct: 0,
+    bloodHealDmgPct: 0,
     slowTimer: 0,
     slowMul: 1,
     slowZoneTimer: 0,
@@ -502,6 +584,12 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     stealthTimer: 0,
     evasionTimer: 0,
     evasionBonus: 0,
+    pendingPostStealthEvasion: false,
+    pendingPostStealthEvasionDuration: 0,
+    pendingPostStealthEvasionBonus: 0,
+    pendingPostStealthEvasionMeleeOnly: false,
+    meleeEvasionTimer: 0,
+    meleeEvasionBonus: 0,
     guaranteedCrit: false,
     decoyTimer: 0,
     decoyX: 0,
@@ -547,6 +635,8 @@ export function createRun(classId: ClassId, seed = 20261223): RunState {
     classSkillCooldown: 0,
     classSkillTimer: 0,
     classSkillHalvedTimer: 0,
+    classSkillCharges: 0,
+    dashGuardTimer: 0,
   };
 }
 
@@ -566,10 +656,22 @@ export function applyClassPassive(def: ClassDef, mods: Modifiers): void {
       mods.critChance += BALANCE.run.classPassives.hunterCritChanceAdd;
       break;
     case "rogue":
-      mods.critDmgMul += BALANCE.run.classPassives.rogueCritDmgAdd;
+      mods.meleeDodgeChance += BALANCE.run.classPassives.rogueMeleeDodgeChance;
       break;
     case "priest":
       mods.regen += BALANCE.run.classPassives.priestRegenAdd;
+      break;
+    case "shaman":
+      mods.rageRegenAdd += BALANCE.run.classPassives.shamanRageRegenAdd;
+      break;
+    case "demon-hunter":
+      mods.meleeDodgeChance +=
+        BALANCE.run.classPassives.demonHunterMeleeDodgeChance;
+      mods.critChance += BALANCE.run.classPassives.demonHunterCritChanceAdd;
+      break;
+    case "monk":
+      mods.moveSpeedMul *= BALANCE.run.classPassives.monkMoveSpeedMul;
+      mods.dashCooldownMul *= BALANCE.run.classPassives.monkDashCooldownMul;
       break;
   }
 }
@@ -680,12 +782,18 @@ export function resolvePerfectDodge(
   disarmPerfectDodge(run);
   run.perfectDodgeCount += 1;
   run.dashCooldown = 0;
-  const resourceGain = Math.max(
-    1,
-    Math.round(run.classDef.resource.max * PERFECT_DODGE_RESOURCE_PCT),
-  );
+  const resourceGain =
+    Math.max(
+      1,
+      Math.round(run.classDef.resource.max * PERFECT_DODGE_RESOURCE_PCT),
+    ) + Math.max(0, Math.round(run.modifiers.perfectDodgeExtraResource));
   const before = run.hp;
-  heal(run, run.maxHp * PERFECT_DODGE_HEAL_PCT);
+  heal(
+    run,
+    run.maxHp *
+      (PERFECT_DODGE_HEAL_PCT +
+        Math.max(0, run.modifiers.perfectDodgeExtraHealPct)),
+  );
   return { resourceGain, healed: run.hp - before };
 }
 
@@ -757,7 +865,8 @@ export function moveSpeedOf(run: RunState): number {
     run.modifiers.moveSpeedMul *
     mul *
     runeMul *
-    frenzyMoveMul(run.frenzyTimer)
+    frenzyMoveMul(run.frenzyTimer) *
+    ultMoveSpeedMul(run)
   );
 }
 
@@ -796,6 +905,10 @@ export function ultAttackSpeedMul(run: RunState): number {
     return BALANCE.run.ultBuffs.hunterAttackSpeedMul;
   if (run.classDef.id === "rogue")
     return BALANCE.run.ultBuffs.rogueAttackSpeedMul;
+  if (run.classDef.id === "shaman")
+    return BALANCE.run.ultBuffs.shamanAttackSpeedMul;
+  if (run.classDef.id === "demon-hunter")
+    return BALANCE.run.ultBuffs.demonHunterAttackSpeedMul;
   return 1;
 }
 
@@ -804,21 +917,104 @@ export function ultCritBonus(run: RunState): number {
   if (run.ultTimer <= 0) return 0;
   if (run.classDef.id === "hunter") return BALANCE.run.ultBuffs.hunterCritBonus;
   if (run.classDef.id === "rogue") return BALANCE.run.ultBuffs.rogueCritBonus;
+  if (run.classDef.id === "demon-hunter")
+    return BALANCE.run.ultBuffs.demonHunterCritBonus;
   return 0;
 }
 
-/** 大招增益：伤害倍率 */
-export function ultDamageMul(run: RunState): number {
+/** 大招增益：移动速度倍率（萨满嗜血术 / 恶魔猎手恶魔变形） */
+export function ultMoveSpeedMul(run: RunState): number {
   if (run.ultTimer <= 0) return 1;
-  if (run.classDef.id === "paladin")
-    return BALANCE.run.ultBuffs.paladinDamageMul;
+  if (run.classDef.id === "shaman")
+    return BALANCE.run.ultBuffs.shamanMoveSpeedMul;
+  if (run.classDef.id === "demon-hunter")
+    return BALANCE.run.ultBuffs.demonHunterMoveSpeedMul;
   return 1;
 }
 
-/** 大招增益：受伤倍率（盾墙） */
+/** 大招增益：冷却恢复速度倍率（萨满嗜血术，乘在冷却计时推进速率上） */
+export function ultCooldownRecoveryMul(run: RunState): number {
+  if (run.ultTimer <= 0) return 1;
+  if (run.classDef.id === "shaman")
+    return BALANCE.run.ultBuffs.shamanCooldownRecoveryMul;
+  return 1;
+}
+
+/** 大招增益：伤害倍率 */
+export function ultDamageMul(_run: RunState): number {
+  return 1;
+}
+
+/** 圣骑士大招（圣佑术）：持续期间免疫一切伤害 */
+export function isUltInvulnerable(run: RunState): boolean {
+  return run.ultTimer > 0 && run.classDef.id === "paladin";
+}
+
+/** 是否处于武僧大招「烈酒豪饮」原地引导中：期间无法移动、冲刺、施放技能与自动普攻 */
+export function isChannelingUlt(run: RunState): boolean {
+  return run.ultTimer > 0 && run.classDef.id === "monk";
+}
+
+/** 是否处于技能引导中（如武僧旋风腿）：期间普通攻击停止 */
+export function isChannelingSkill(run: RunState): boolean {
+  return run.channelTimer > 0;
+}
+
+/** 开启短时伤害反射（战士盾反等） */
+export function grantDamageReflect(
+  run: RunState,
+  pct: number,
+  durationSec: number,
+): void {
+  if (
+    !Number.isFinite(pct) ||
+    !Number.isFinite(durationSec) ||
+    pct <= 0 ||
+    durationSec <= 0
+  )
+    return;
+  run.damageReflectPct = Math.min(1, Math.max(run.damageReflectPct, pct));
+  run.damageReflectTimer = Math.max(run.damageReflectTimer, durationSec);
+}
+
+/** 当前反射姿态按实际承伤返回反弹伤害（无姿态或非法伤害返回 0） */
+export function damageReflectAmount(
+  run: RunState,
+  damageReceived: number,
+): number {
+  if (run.damageReflectTimer <= 0) return 0;
+  if (!Number.isFinite(damageReceived) || damageReceived <= 0) return 0;
+  return damageReceived * Math.max(0, run.damageReflectPct);
+}
+
+/** 邪能冲锋后开启 4 秒强化窗口 */
+export function armFelEmpower(run: RunState, durationSec = 4): void {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return;
+  run.felEmpowerTimer = Math.max(run.felEmpowerTimer, durationSec);
+}
+
+/** 消耗邪能冲锋强化窗口：激活时返回 true */
+export function consumeFelEmpower(run: RunState): boolean {
+  if (run.felEmpowerTimer <= 0) return false;
+  run.felEmpowerTimer = 0;
+  return true;
+}
+
+/** 大招增益：受伤倍率（盾墙减伤 / 圣佑术无敌） */
 export function ultDamageTakenMul(run: RunState): number {
-  if (run.ultTimer > 0 && run.classDef.id === "warrior")
+  if (run.ultTimer <= 0) return 1;
+  if (run.classDef.id === "warrior")
     return BALANCE.run.ultBuffs.warriorDamageTakenMul;
+  if (run.classDef.id === "demon-hunter") {
+    const extraDr = Math.min(
+      0.9,
+      Math.max(0, run.modifiers.dhTransformExtraDr),
+    );
+    return BALANCE.run.ultBuffs.demonHunterDamageTakenMul * (1 - extraDr);
+  }
+  if (run.classDef.id === "monk")
+    return BALANCE.run.ultBuffs.monkDamageTakenMul;
+  if (run.classDef.id === "paladin") return 0;
   return 1;
 }
 
@@ -828,6 +1024,72 @@ export function ultRegenPerSec(run: RunState): number {
   if (run.classDef.id === "paladin")
     return run.maxHp * BALANCE.run.ultBuffs.paladinRegenMaxHpPerSec;
   return 0;
+}
+
+/** 武僧大招「烈酒豪饮」：引导期间将实际承伤的 50% 反弹给攻击者 */
+export const ULT_MONK_DAMAGE_REFLECT_PCT = BALANCE.run.ultMonkDamageReflectPct;
+export function ultDamageReflectPct(run: RunState): number {
+  if (!isChannelingUlt(run)) return 0;
+  return Math.max(0, ULT_MONK_DAMAGE_REFLECT_PCT);
+}
+/** 按实际受到的伤害（扣血 + 护盾吸收之和）计算反弹伤害 */
+export function monkUltReflectDamage(
+  run: RunState,
+  damageReceived: number,
+): number {
+  if (!Number.isFinite(damageReceived) || damageReceived <= 0) return 0;
+  return damageReceived * ultDamageReflectPct(run);
+}
+
+/** 武僧大招「烈酒豪饮」：原地引导 6 秒，每秒回复 15% 最大生命，溢出治疗转为永久保留护盾（不随大招结束消失） */
+export const ULT_MONK_HEAL_PCT_PER_SEC = BALANCE.run.ultMonkHealPctPerSec;
+
+/** 原地结算武僧大招回复（不分配对象；非武僧/未引导时直接返回） */
+export function tickMonkUltDrinkInPlace(run: RunState, dt: number): void {
+  if (run.classDef.id !== "monk" || run.ultTimer <= 0) return;
+  const d = Math.min(Number.isFinite(dt) ? Math.max(0, dt) : 0, run.ultTimer);
+  if (d <= 0) return;
+  const amount = run.maxHp * ULT_MONK_HEAL_PCT_PER_SEC * d;
+  const hpBefore = run.hp;
+  heal(run, amount);
+  const healed = run.hp - hpBefore;
+  const overflow = amount - healed;
+  if (overflow > 1e-9) {
+    grantShield(run, overflow / run.maxHp, 0);
+  }
+}
+
+/** 测试/统计用包装：返回本次实际回血与护盾增量 */
+export function tickMonkUltDrink(
+  run: RunState,
+  dt: number,
+): { healed: number; shieldGained: number } {
+  if (run.classDef.id !== "monk" || run.ultTimer <= 0) {
+    return { healed: 0, shieldGained: 0 };
+  }
+  const hpBefore = run.hp;
+  const shieldBefore = run.shield;
+  tickMonkUltDrinkInPlace(run, dt);
+  return {
+    healed: run.hp - hpBefore,
+    shieldGained: run.shield - shieldBefore,
+  };
+}
+
+/** 推进大招计时与限时护盾计时；无时限护盾（shieldTimer=0，如烈酒豪饮溢出盾）保留至被击破 */
+export function tickUltAndShieldTimers(run: RunState, dt: number): void {
+  const d = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  if (d <= 0) return;
+  if (run.ultTimer > 0) {
+    run.ultTimer = Math.max(0, run.ultTimer - d);
+  }
+  if (run.shieldTimer > 0) {
+    run.shieldTimer -= d;
+    if (run.shieldTimer <= 0) {
+      run.shieldTimer = 0;
+      run.shield = 0;
+    }
+  }
 }
 
 /** 大招开启时叠加护盾：上限为 60% 最大生命，持续时间取较长者 */
@@ -928,7 +1190,7 @@ export function hasManaResource(run: RunState): boolean {
   return run.classDef.resource.kind === "mana";
 }
 
-/** 是否为怒气职业（战士） */
+/** 是否为怒气/满值自动终结技槽职业（战士怒气、萨满漩涡值） */
 export function hasRageResource(run: RunState): boolean {
   return run.classDef.resource.kind === "rage";
 }
@@ -1028,13 +1290,27 @@ export function paladinBasicAttackManaGain(run: RunState): number {
   return run.resource - before;
 }
 
+/** 恶魔猎手普通攻击每次命中回复的邪能 */
+export const DEMON_HUNTER_BASIC_ATTACK_MANA_GAIN =
+  BALANCE.run.demonHunterBasicAttackManaGain;
+/** 恶魔猎手普通攻击施放成功回复邪能（其他职业为 0），返回实际回复量 */
+export function demonHunterBasicAttackManaGain(run: RunState): number {
+  if (run.classDef.id !== "demon-hunter") return 0;
+  const before = run.resource;
+  run.resource = Math.min(
+    run.classDef.resource.max,
+    run.resource + DEMON_HUNTER_BASIC_ATTACK_MANA_GAIN,
+  );
+  return run.resource - before;
+}
+
 /** 怒气职业每秒额外回复的怒气（回蓝宝珠等物品提供）；非怒气职业为 0 */
 export function rageRegenOf(run: RunState): number {
   if (run.classDef.resource.kind !== "rage") return 0;
   return Math.max(0, run.modifiers.rageRegenAdd);
 }
 
-/** 推进怒气自动回复；从非满值跨到满值时返回 true（供场景触发自动终结技） */
+/** 推进怒气自动回复；从非满值跨到满值时返回 true（供场景判定自动终结技） */
 export function regenRage(run: RunState, dt: number): boolean {
   const perSec = rageRegenOf(run);
   if (perSec <= 0) return false;
@@ -1044,33 +1320,124 @@ export function regenRage(run: RunState, dt: number): boolean {
   return run.resource >= max;
 }
 
-/* ------------------------- 固定职业主动技能（唤醒） ------------------------- */
+/* ------------------------- 战士自动终结技（狂怒旋风） ------------------------- */
 
-/** 是否可以施放固定职业主动技能（法师唤醒：非持续中且冷却完毕） */
+/** 狂怒旋风每次消耗的怒气 */
+export const WARRIOR_FINISHER_RAGE_COST = BALANCE.run.warriorFinisherRageCost;
+/** 狂怒旋风基础冷却（秒，受 cooldownMul 缩短） */
+export const WARRIOR_FINISHER_COOLDOWN = BALANCE.run.warriorFinisherCooldown;
+
+/** 怒气满值且狂怒旋风冷却完毕时可自动施放 */
+export function canAutoCastFinisher(run: RunState): boolean {
+  if (run.classDef.resource.kind !== "rage") return false;
+  return (
+    run.resource + 1e-9 >= run.classDef.resource.max &&
+    run.finisherCooldown <= 0
+  );
+}
+
+/** 推进狂怒旋风冷却（仅 playing 逻辑帧调用，dt 已含冷却恢复倍率） */
+export function tickFinisherCooldown(run: RunState, dt: number): void {
+  const d = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  if (run.finisherCooldown > 0) {
+    run.finisherCooldown = Math.max(0, run.finisherCooldown - d);
+  }
+}
+
+/** 当前怒气职业的自动终结技资源消耗（战士狂怒旋风 40、萨满元素过载 100） */
+export function finisherResourceCostOf(run: RunState): number {
+  if (run.classDef.id === "shaman")
+    return BALANCE.run.shamanFinisherResourceCost;
+  return WARRIOR_FINISHER_RAGE_COST;
+}
+
+/** 当前怒气职业的自动终结技基础冷却（未乘 cooldownMul） */
+export function finisherCooldownBaseOf(run: RunState): number {
+  if (run.classDef.id === "shaman") return BALANCE.run.shamanFinisherCooldown;
+  return WARRIOR_FINISHER_COOLDOWN;
+}
+
+/** 释放自动终结技：按职业扣除资源并进入冷却；条件不满足返回 false 且不改状态 */
+export function triggerAutoFinisher(run: RunState): boolean {
+  if (!canAutoCastFinisher(run)) return false;
+  const cdMul = run.modifiers.cooldownMul > 0 ? run.modifiers.cooldownMul : 1;
+  run.resource = Math.max(0, run.resource - finisherResourceCostOf(run));
+  run.finisherCooldown = finisherCooldownBaseOf(run) * cdMul;
+  run.lastFinisherTime = run.time;
+  return true;
+}
+
+/* ------------------------- 固定职业主动技能（唤醒 / 大地护盾） ------------------------- */
+
+/** 固定职业技能是否为护盾层数类（萨满大地护盾） */
+export function isClassSkillChargeShield(run: RunState): boolean {
+  return (run.classDef.classSkill?.charges ?? 0) > 0;
+}
+
+/** 是否可以施放固定职业主动技能（唤醒不可叠加持续；大地护盾冷却完毕即可刷新层数） */
 export function canStartClassSkill(run: RunState): boolean {
-  if (!run.classDef.classSkill) return false;
+  const def = run.classDef.classSkill;
+  if (!def) return false;
+  if ((def.charges ?? 0) > 0) return run.classSkillCooldown <= 0;
   return run.classSkillCooldown <= 0 && run.classSkillTimer <= 0;
 }
 
-/** 施放固定职业主动技能；成功进入持续并开始冷却（受 cooldownMul 影响） */
+/** 施放固定职业主动技能；成功进入持续/刷新区数并开始冷却（受 cooldownMul 影响） */
 export function startClassSkill(run: RunState): boolean {
   const def = run.classDef.classSkill;
   if (!def || !canStartClassSkill(run)) return false;
   const cdMul = run.modifiers.cooldownMul > 0 ? run.modifiers.cooldownMul : 1;
   run.classSkillCooldown = def.cooldown * cdMul;
-  run.classSkillTimer = def.duration;
+  run.classSkillTimer = 0;
   run.classSkillHalvedTimer = 0;
+  if ((def.charges ?? 0) > 0) {
+    run.classSkillCharges = Math.floor(def.charges ?? 0);
+  } else {
+    run.classSkillTimer = def.duration ?? 0;
+  }
+  if ((def.healPct ?? 0) > 0) {
+    heal(run, run.maxHp * Math.min(1, Math.max(0, def.healPct ?? 0)));
+  }
   return true;
 }
 
-/** 玩家被攻击：固定职业主动技能持续期间进入（或刷新）效果减半计时，返回是否新进入减半 */
+/** 大地护盾是否生效中（剩余层数 > 0） */
+export function hasEarthShield(run: RunState): boolean {
+  return isClassSkillChargeShield(run) && run.classSkillCharges > 0;
+}
+
+/** 大地护盾存在期间受到的伤害倍率（基础 0.8 × 天赋「大地守护」额外减伤） */
+export function earthShieldDamageTakenMul(run: RunState): number {
+  if (!hasEarthShield(run)) return 1;
+  const def = run.classDef.classSkill;
+  const base = Math.min(1, Math.max(0, def?.damageTakenMul ?? 1));
+  const extra = Math.min(1, Math.max(0, run.modifiers.shamanEarthExtraDr));
+  return base * (1 - extra);
+}
+
+/** 被直接攻击时结算大地护盾：消耗 1 层并回复最大生命（含天赋加成）；无护盾返回 null */
+export function consumeEarthShieldOnHit(
+  run: RunState,
+): { chargesLeft: number; healed: number } | null {
+  if (!hasEarthShield(run)) return null;
+  const def = run.classDef.classSkill;
+  run.classSkillCharges = Math.max(0, run.classSkillCharges - 1);
+  const healPct =
+    Math.max(0, def?.hitHealPct ?? 0) +
+    Math.max(0, run.modifiers.shamanEarthHealBonusPct);
+  const healed = heal(run, run.maxHp * healPct);
+  return { chargesLeft: run.classSkillCharges, healed };
+}
+
+/** 玩家被攻击：唤醒类技能持续期间进入（或刷新）效果减半计时，返回是否新进入减半 */
 export function noteClassSkillPlayerHit(run: RunState): boolean {
   const def = run.classDef.classSkill;
-  if (!def || run.classSkillTimer <= 0) return false;
+  if (!def || !(def.pctPerSec && def.pctPerSec > 0)) return false;
+  if (run.classSkillTimer <= 0) return false;
   const newly = run.classSkillHalvedTimer <= 0;
   run.classSkillHalvedTimer = Math.max(
     run.classSkillHalvedTimer,
-    def.hitHalveDuration,
+    def.hitHalveDuration ?? 0,
   );
   return newly;
 }
@@ -1078,15 +1445,22 @@ export function noteClassSkillPlayerHit(run: RunState): boolean {
 /** 当前固定职业主动技能回复倍率（被攻击后的减半窗口内为 hitHalveMul） */
 export function classSkillRateMul(run: RunState): number {
   const def = run.classDef.classSkill;
-  if (!def || run.classSkillTimer <= 0 || run.classSkillHalvedTimer <= 0)
+  if (
+    !def ||
+    !(def.pctPerSec && def.pctPerSec > 0) ||
+    run.classSkillTimer <= 0 ||
+    run.classSkillHalvedTimer <= 0
+  )
     return 1;
-  return def.hitHalveMul;
+  return def.hitHalveMul ?? 1;
 }
 
-/** 推进固定职业主动技能（唤醒）：每秒回复最大生命与最大法力，受击减半窗口内按倍率折算 */
+/** 推进唤醒类固定职业技能：每秒回复最大生命与最大法力，受击减半窗口内按倍率折算 */
 export function tickClassSkill(run: RunState, dt: number): void {
   const def = run.classDef.classSkill;
-  if (!def || run.classSkillTimer <= 0) return;
+  if (!def || !(def.pctPerSec && def.pctPerSec > 0)) return;
+  if (run.classSkillTimer <= 0) return;
+  const halveMul = def.hitHalveMul ?? 1;
   let remain = Number.isFinite(dt) ? Math.max(0, dt) : 0;
   let guard = 0;
   while (remain > 1e-9 && run.classSkillTimer > 1e-9 && guard++ < 8) {
@@ -1094,7 +1468,7 @@ export function tickClassSkill(run: RunState, dt: number): void {
     let step = Math.min(remain, run.classSkillTimer);
     if (halved) step = Math.min(step, run.classSkillHalvedTimer);
     if (step <= 0) break;
-    const rate = def.pctPerSec * (halved ? def.hitHalveMul : 1);
+    const rate = def.pctPerSec * (halved ? halveMul : 1);
     const hpGain = run.maxHp * rate * step;
     if (hpGain > 0) heal(run, hpGain);
     if (run.classDef.resource.kind === "mana") {
@@ -1189,6 +1563,11 @@ export function basicAttackLifestealPct(run: RunState): number {
   return run.bloodTimer > 0 ? Math.max(0, run.bloodHealPct) : 0;
 }
 
+/** 当前血刃增益提供的回血转伤比例（未生效为 0） */
+export function bloodEdgeHealDamagePct(run: RunState): number {
+  return run.bloodTimer > 0 ? Math.max(0, run.bloodHealDmgPct) : 0;
+}
+
 /** 普攻实际造成伤害按血刃吸血比例回复生命，返回实际回复量（满血为 0） */
 export function applyBasicAttackLifesteal(
   run: RunState,
@@ -1200,9 +1579,38 @@ export function applyBasicAttackLifesteal(
   return heal(run, dealt * pct);
 }
 
+/** 合并同类限时增益：不同倍率与时长不互相拼接，更强增益整组覆盖，同倍率取较长时长 */
+export function mergeTimedBonusBuff(
+  currentTimer: number,
+  currentBonus: number,
+  newTimer: number,
+  newBonus: number,
+): { timer: number; bonus: number } {
+  const nt = Number.isFinite(newTimer) ? Math.max(0, newTimer) : 0;
+  const nb = Number.isFinite(newBonus) ? Math.max(0, newBonus) : 0;
+  const ct = Number.isFinite(currentTimer) ? Math.max(0, currentTimer) : 0;
+  const cb =
+    ct > 0 && Number.isFinite(currentBonus) ? Math.max(0, currentBonus) : 0;
+  if (nt <= 0 || nb <= 0) return { timer: ct, bonus: cb };
+  if (ct <= 0) return { timer: nt, bonus: nb };
+  if (nb > cb) return { timer: nt, bonus: nb };
+  if (nb === cb) return { timer: Math.max(ct, nt), bonus: nb };
+  return { timer: ct, bonus: cb };
+}
+
 /** 推进跨帧战斗增益计时：切割 / 隐身 / 闪避 / 残影；到期自动复位 */
 export function tickCombatBuffs(run: RunState, dt: number): void {
-  const d = Math.max(0, dt);
+  const d = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  if (run.channelTimer > 0) {
+    run.channelTimer = Math.max(0, run.channelTimer - d);
+  }
+  if (run.damageReflectTimer > 0) {
+    run.damageReflectTimer = Math.max(0, run.damageReflectTimer - d);
+    if (run.damageReflectTimer <= 0) run.damageReflectPct = 0;
+  }
+  if (run.felEmpowerTimer > 0) {
+    run.felEmpowerTimer = Math.max(0, run.felEmpowerTimer - d);
+  }
   if (run.sliceTimer > 0) {
     run.sliceTimer = Math.max(0, run.sliceTimer - d);
     if (run.sliceTimer <= 0) run.sliceSpeedMul = 1;
@@ -1212,13 +1620,42 @@ export function tickCombatBuffs(run: RunState, dt: number): void {
     if (run.bloodTimer <= 0) {
       run.bloodDmgMul = 1;
       run.bloodHealPct = 0;
+      run.bloodHealDmgPct = 0;
     }
   }
-  if (run.stealthTimer > 0)
-    run.stealthTimer = Math.max(0, run.stealthTimer - d);
+  if (run.meleeEvasionTimer > 0) {
+    run.meleeEvasionTimer = Math.max(0, run.meleeEvasionTimer - d);
+    if (run.meleeEvasionTimer <= 0) run.meleeEvasionBonus = 0;
+  }
   if (run.evasionTimer > 0) {
     run.evasionTimer = Math.max(0, run.evasionTimer - d);
     if (run.evasionTimer <= 0) run.evasionBonus = 0;
+  }
+  if (run.stealthTimer > 0)
+    run.stealthTimer = Math.max(0, run.stealthTimer - d);
+  if (run.pendingPostStealthEvasion && run.stealthTimer <= 0) {
+    run.pendingPostStealthEvasion = false;
+    const dur = run.pendingPostStealthEvasionDuration;
+    const bonus = run.pendingPostStealthEvasionBonus;
+    if (run.pendingPostStealthEvasionMeleeOnly) {
+      const merged = mergeTimedBonusBuff(
+        run.meleeEvasionTimer,
+        run.meleeEvasionBonus,
+        dur,
+        bonus,
+      );
+      run.meleeEvasionTimer = merged.timer;
+      run.meleeEvasionBonus = merged.bonus;
+    } else {
+      const merged = mergeTimedBonusBuff(
+        run.evasionTimer,
+        run.evasionBonus,
+        dur,
+        bonus,
+      );
+      run.evasionTimer = merged.timer;
+      run.evasionBonus = merged.bonus;
+    }
   }
   if (run.decoyTimer > 0) run.decoyTimer = Math.max(0, run.decoyTimer - d);
   if (run.slowTimer > 0) {
@@ -1257,12 +1694,44 @@ export function tickCombatBuffs(run: RunState, dt: number): void {
       0,
       run.ardentDefenderCooldownTimer - d,
     );
+  if (run.dashGuardTimer > 0)
+    run.dashGuardTimer = Math.max(0, run.dashGuardTimer - d);
+}
+
+/** 预约隐身结束后的闪避增益：隐身计时归零（自然结束或主动出手打破）后生效 */
+export function armPostStealthEvasion(
+  run: RunState,
+  bonus: number,
+  duration: number,
+  meleeOnly: boolean,
+): void {
+  if (!Number.isFinite(bonus) || !Number.isFinite(duration)) return;
+  if (bonus <= 0 || duration <= 0) return;
+  run.pendingPostStealthEvasion = true;
+  run.pendingPostStealthEvasionBonus = Math.min(1, bonus);
+  run.pendingPostStealthEvasionDuration = duration;
+  run.pendingPostStealthEvasionMeleeOnly = meleeOnly;
 }
 
 /** 闪避判定：处于闪避增益期间按概率完全避开一次可闪避伤害（消费玩法随机流） */
 export function rollEvasion(run: RunState, rng: Rng): boolean {
   if (run.evasionTimer <= 0 || run.evasionBonus <= 0) return false;
   return rng.next() < Math.min(1, run.evasionBonus);
+}
+
+/** 当前对近战攻击的闪避率：常驻被动 + 烟雾弹隐身结束后窗口加成（上限 100%） */
+export function meleeDodgeChanceOf(run: RunState): number {
+  const base = Math.max(0, run.modifiers.meleeDodgeChance);
+  const buff =
+    run.meleeEvasionTimer > 0 ? Math.max(0, run.meleeEvasionBonus) : 0;
+  return Math.min(1, base + buff);
+}
+
+/** 近战闪避判定：按当前近战闪避率完全避开一次近战攻击（消费玩法随机流） */
+export function rollMeleeEvasion(run: RunState, rng: Rng): boolean {
+  const chance = meleeDodgeChanceOf(run);
+  if (chance <= 0) return false;
+  return rng.next() < chance;
 }
 
 /** 消耗一次暗影步留下的必暴击标记；存在返回 true */
@@ -1321,6 +1790,13 @@ export function skillBaseDamage(
 /** 受到伤害时的最终倍率 */
 export function damageTakenMul(run: RunState): number {
   let mul = run.modifiers.damageTakenMul * ultDamageTakenMul(run);
+  mul *= earthShieldDamageTakenMul(run);
+  if (run.shield > 0 && run.modifiers.monkShieldDr > 0) {
+    mul *= 1 - Math.min(1, Math.max(0, run.modifiers.monkShieldDr));
+  }
+  if (run.dashGuardTimer > 0 && run.modifiers.dashGuardDr > 0) {
+    mul *= 1 - Math.min(1, Math.max(0, run.modifiers.dashGuardDr));
+  }
   const threshold = run.modifiers.ardentDefenderThreshold;
   if (threshold > 0 && run.hp > 0 && run.hp <= run.maxHp * threshold) {
     const dr = Math.min(1, Math.max(0, run.modifiers.ardentDefenderLowHpDr));

@@ -18,7 +18,7 @@ import {
   damageTargetWithFollowup,
   computeBloodEdgeBuff,
   computeSliceBuff,
-  SLICE_BUFF_DURATION,
+  bloodEdgeHealDamage,
   MAX_DOT_SOURCES,
   createDotSourceSlots,
   resetDotSourceSlots,
@@ -241,6 +241,8 @@ describe("P0 场景与模型共享纯规则（隐身、初始索敌、切割）"
     expect(canAutoCastStartSkill(0)).toBe(true);
     expect(canAutoCastStartSkill(2.4)).toBe(false);
     expect(canAutoCastStartSkill(0.01)).toBe(false);
+    expect(canAutoCastStartSkill(0, true)).toBe(false);
+    expect(canAutoCastStartSkill(2.4, true)).toBe(false);
   });
 
   it("初始技能索敌取射程内最近目标而非最高血量目标", () => {
@@ -254,36 +256,26 @@ describe("P0 场景与模型共享纯规则（隐身、初始索敌、切割）"
     expect(pickStartSkillTarget(0, 0, 10, [deadClose])).toBeNull();
   });
 
-  it("切割存续期拒绝重复施放、不锁历史最高倍率、固定时长且每层精研增益 +25%", () => {
-    const first = computeSliceBuff(0, 8, 0.1, 2, 1, SLICE_BUFF_DURATION);
-    expect(first.canCast).toBe(true);
-    if (!first.canCast) return;
-    expect(first.sliceTimer).toBe(SLICE_BUFF_DURATION);
+  it("切割无冷却可随时覆盖、持续 2 秒/点、不锁历史最高倍率且每层精研增益 +25%", () => {
+    const first = computeSliceBuff(8, 0.1, 2, 1, 2);
+    expect(first.sliceTimer).toBe(16);
     expect(first.sliceSpeedMul).toBeCloseTo(1.8, 8);
 
-    // buff 剩余时间 > 1 时拒绝再次施放（场景收到 false 后返回，不扣连击不进冷却）
-    expect(computeSliceBuff(11, 1, 0.1, 2, 1).canCast).toBe(false);
+    // 无冷却低连击可立即覆盖倍率与持续时间，而不是永久锁在 1.8
+    const lowAfter = computeSliceBuff(1, 0.1, 2, 1, 2);
+    expect(lowAfter.sliceSpeedMul).toBeCloseTo(1.1, 8);
+    expect(lowAfter.sliceTimer).toBe(2);
 
-    // 过期后低连击施放覆盖倍率，而不是永久锁在 1.8
-    const lowAfter = computeSliceBuff(
-      first.sliceTimer <= 1 ? 1 : 0,
-      1,
-      0.1,
-      2,
-      1,
-    );
-    expect(lowAfter.canCast).toBe(true);
-    if (lowAfter.canCast) {
-      expect(lowAfter.sliceSpeedMul).toBeCloseTo(1.1, 8);
-      expect(lowAfter.sliceTimer).toBe(SLICE_BUFF_DURATION);
-    }
+    // 10 点连击：持续 20 秒、攻速 200%
+    const full = computeSliceBuff(10, 0.1, 2, 1, 2);
+    expect(full.sliceTimer).toBe(20);
+    expect(full.sliceSpeedMul).toBeCloseTo(2, 8);
 
     // growthMul = masteryDamageMul(lv) 时，3 点连击下攻速增益幅度每层精确 ×1.25
     const muls = [1, 1.25, 1.5625, 1.953125];
-    const uplifts = muls.map((m) => {
-      const d = computeSliceBuff(0, 3, 0.1, 2, m, SLICE_BUFF_DURATION);
-      return d.canCast ? d.sliceSpeedMul - 1 : 0;
-    });
+    const uplifts = muls.map(
+      (m) => computeSliceBuff(3, 0.1, 2, m, 2).sliceSpeedMul - 1,
+    );
     for (let i = 1; i < uplifts.length; i++) {
       expect(uplifts[i]! / uplifts[i - 1]!).toBeCloseTo(1.25, 8);
     }
@@ -291,24 +283,29 @@ describe("P0 场景与模型共享纯规则（隐身、初始索敌、切割）"
 });
 
 describe("血刃普攻增伤/吸血增益纯规则", () => {
-  it("按连击点线性增伤、10 点达 +100% 上限，存续期拒绝重复施放且精研每层 +25%", () => {
-    const first = computeBloodEdgeBuff(0, 10, 0.1, 2, 1, 12);
-    expect(first.canCast).toBe(true);
-    if (!first.canCast) return;
-    expect(first.bloodTimer).toBe(12);
-    expect(first.bloodDmgMul).toBeCloseTo(2, 8);
-    expect(computeBloodEdgeBuff(11, 3, 0.1, 2, 1, 12).canCast).toBe(false);
-    const low = computeBloodEdgeBuff(0, 1, 0.1, 2, 1, 12);
-    expect(low.canCast).toBe(true);
-    if (low.canCast) {
-      expect(low.bloodDmgMul).toBeCloseTo(1.1, 8);
-    }
-    const capped = computeBloodEdgeBuff(0, 99, 0.1, 2, 1, 12);
-    if (capped.canCast) expect(capped.bloodDmgMul).toBeCloseTo(2, 8);
-    const grown = computeBloodEdgeBuff(0, 3, 0.1, 2, 1.25, 12);
-    if (grown.canCast) {
-      expect(grown.bloodDmgMul - 1).toBeCloseTo(0.3 * 1.25, 8);
-    }
+  it("无冷却可随时覆盖、持续 1 秒/点、普攻增伤固定 +10%、每点立即回复 0.8% 最大生命且精研每层 +25%", () => {
+    const first = computeBloodEdgeBuff(10, 0.1, 1, 1, 0.008);
+    expect(first.bloodTimer).toBe(10);
+    expect(first.bloodDmgMul).toBeCloseTo(1.1, 8);
+    expect(first.castHealPct).toBeCloseTo(0.08, 8);
+
+    const low = computeBloodEdgeBuff(1, 0.1, 1, 1, 0.008);
+    expect(low.bloodTimer).toBe(1);
+    expect(low.bloodDmgMul).toBeCloseTo(1.1, 8);
+    expect(low.castHealPct).toBeCloseTo(0.008, 8);
+
+    const grown = computeBloodEdgeBuff(3, 0.1, 1.25, 1, 0.008);
+    expect(grown.bloodDmgMul - 1).toBeCloseTo(0.1 * 1.25, 8);
+    expect(grown.castHealPct).toBeCloseTo(0.024, 8);
+  });
+
+  it("血刃回血转伤：实际回复生命 × 10% 造成额外伤害，无效输入为 0", () => {
+    expect(bloodEdgeHealDamage(10, 0.1)).toBeCloseTo(1, 8);
+    expect(bloodEdgeHealDamage(7.5, 0.1)).toBeCloseTo(0.75, 8);
+    expect(bloodEdgeHealDamage(0, 0.1)).toBe(0);
+    expect(bloodEdgeHealDamage(-5, 0.1)).toBe(0);
+    expect(bloodEdgeHealDamage(10, 0)).toBe(0);
+    expect(bloodEdgeHealDamage(Number.NaN, 0.1)).toBe(0);
   });
 });
 

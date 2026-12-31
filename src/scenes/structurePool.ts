@@ -4,6 +4,7 @@
  * 所有墙片与屋顶均为固定槽位复用；屋顶在玩家走近/被遮挡时平滑淡出。
  */
 import Phaser from "phaser";
+import { BALANCE } from "../core/balance";
 import { depthOf, ISO_K } from "../core/iso";
 import {
   tileAt,
@@ -14,8 +15,8 @@ import {
 import { wallTextureKey, type ArtStyleSpec } from "../core/artStyle";
 import { ensureRoofTexture, type RoofLayout } from "./structureTextures";
 
-const MAX_STRUCTURE_WALLS = 1100;
-const MAX_ROOFS = 44;
+const MAX_STRUCTURE_WALLS = BALANCE.scene.maxStructureWalls;
+const MAX_ROOFS = BALANCE.scene.maxRoofs;
 const SCAN_RADIUS = 30;
 const WALL_Y_OFFSET = 20;
 
@@ -38,6 +39,13 @@ interface RoofSlot {
   bottom: number;
   /** 屋顶绘制深度：玩家在其后方（深度更小）时才需要淡出 */
   depth: number;
+  /** 可进入小屋：玩家走到屋内时屋顶大幅淡出，露出室内与宝箱 */
+  enterable: boolean;
+  /** 建筑世界格包围盒（用于判断玩家是否进入可进入小屋） */
+  wx: number;
+  wy: number;
+  ww: number;
+  wh: number;
 }
 
 interface StructureVisual {
@@ -158,6 +166,11 @@ export class StructurePool {
         right: 0,
         bottom: 0,
         depth: 0,
+        enterable: false,
+        wx: 0,
+        wy: 0,
+        ww: 0,
+        wh: 0,
       });
     }
     this.wallSeen = new Uint32Array(MAX_STRUCTURE_WALLS);
@@ -390,6 +403,11 @@ export class StructurePool {
     const tints = ROOF_TINTS[map.theme] ?? ROOF_TINTS.dungeon;
     const tint = tints[s.variant % tints.length] as number;
     slot.alpha = 1;
+    slot.enterable = s.roofed && s.role !== "sealed";
+    slot.wx = s.x;
+    slot.wy = s.y;
+    slot.ww = s.w;
+    slot.wh = s.h;
     slot.depth = depthOf(s.x + s.w - 0.4, s.y + s.h - 0.4) + 0.02;
     slot.sprite
       .setPosition(ax, ay)
@@ -408,13 +426,20 @@ export class StructurePool {
     const k = Math.min(1, Math.max(0.08, dt * 8));
     for (const r of this.roofs) {
       if (!r.active || !r.sprite) continue;
+      const insideHouse =
+        r.enterable &&
+        px >= r.wx - 0.25 &&
+        py >= r.wy - 0.25 &&
+        px <= r.wx + r.ww + 0.25 &&
+        py <= r.wy + r.wh + 0.25;
       const inside =
-        px + py < r.depth - 0.5 &&
-        psx > r.left - 8 &&
-        psx < r.right + 8 &&
-        psy > r.top - 8 &&
-        psy < r.bottom + 8;
-      const target = inside ? 0.55 : 1;
+        insideHouse ||
+        (px + py < r.depth - 0.5 &&
+          psx > r.left - 8 &&
+          psx < r.right + 8 &&
+          psy > r.top - 8 &&
+          psy < r.bottom + 8);
+      const target = inside ? (r.enterable ? 0.1 : 0.55) : 1;
       if (Math.abs(r.alpha - target) > 0.01) {
         r.alpha += (target - r.alpha) * k;
         r.sprite.setAlpha(r.alpha);

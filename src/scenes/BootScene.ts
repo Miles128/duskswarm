@@ -26,12 +26,16 @@ import enemyNightwingUrl from "../assets/sprites/enemy-nightwing.png";
 import enemyGargoyleUrl from "../assets/sprites/enemy-gargoyle.png";
 import enemyHurlerUrl from "../assets/sprites/enemy-hurler.png";
 import enemyButcherUrl from "../assets/sprites/enemy-butcher.png";
+import enemyArcherUrl from "../assets/sprites/enemy-archer.png";
 import heroHunterUrl from "../assets/sprites/hero-hunter.png";
 import heroMageUrl from "../assets/sprites/hero-mage.png";
 import heroPaladinUrl from "../assets/sprites/hero-paladin.png";
 import heroPriestUrl from "../assets/sprites/hero-priest.png";
 import heroRogueUrl from "../assets/sprites/hero-rogue.png";
 import heroWarriorUrl from "../assets/sprites/hero-warrior.png";
+import heroShamanUrl from "../assets/sprites/hero-shaman.png";
+import heroDemonHunterUrl from "../assets/sprites/hero-demon-hunter.png";
+import heroMonkUrl from "../assets/sprites/hero-monk.png";
 import propPillarUrl from "../assets/sprites/prop-pillar.png";
 import fxCoinUrl from "../assets/sprites/fx-coin.png";
 import propBannerUrl from "../assets/sprites/prop-banner.png";
@@ -53,6 +57,9 @@ import heroMageV2 from "../assets/sprites/v2/hero-mage.webp";
 import heroPriestV2 from "../assets/sprites/v2/hero-priest.webp";
 import heroHunterV2 from "../assets/sprites/v2/hero-hunter.webp";
 import heroRogueV2 from "../assets/sprites/v2/hero-rogue.webp";
+import heroShamanV2 from "../assets/sprites/v2/hero-shaman.webp";
+import heroDemonHunterV2 from "../assets/sprites/v2/hero-demon-hunter.webp";
+import heroMonkV2 from "../assets/sprites/v2/hero-monk.webp";
 import enemySlimeV2 from "../assets/sprites/v2/enemy-slime.webp";
 import enemyRunnerV2 from "../assets/sprites/v2/enemy-runner.webp";
 import enemyBruteV2 from "../assets/sprites/v2/enemy-brute.webp";
@@ -68,6 +75,10 @@ import enemyNightwingV2 from "../assets/sprites/v2/enemy-nightwing.webp";
 import enemyGargoyleV2 from "../assets/sprites/v2/enemy-gargoyle.webp";
 import enemyHurlerV2 from "../assets/sprites/v2/enemy-hurler.webp";
 import enemyButcherV2 from "../assets/sprites/v2/enemy-butcher.webp";
+import enemyArcherV2 from "../assets/sprites/v2/enemy-archer.webp";
+import bossWardenV2 from "../assets/sprites/v2/boss-warden.webp";
+import bossMagmaLordV2 from "../assets/sprites/v2/boss-magma-lord.webp";
+import bossFrostLichV2 from "../assets/sprites/v2/boss-frost-lich.webp";
 import propWallV2 from "../assets/sprites/v2/prop-wall.webp";
 import propWall1V2 from "../assets/sprites/v2/prop-wall-1.webp";
 import propWall2V2 from "../assets/sprites/v2/prop-wall-2.webp";
@@ -111,6 +122,7 @@ import fxVfxScorch from "../assets/vfx/fx-vfx-scorch.webp";
 import explosionSheetUrl from "../assets/vfx/explosion-sheet.webp";
 import burstSheetUrl from "../assets/vfx/burst-sheet.webp";
 import { bakeSkillSignatureTextures } from "./skillSignatureTextures";
+import { allHeroAttackSheetKeys } from "../core/attackAnim";
 
 const V2_SHEETS: ReadonlyArray<readonly [string, string]> = [
   ["hero-warrior", heroWarriorV2],
@@ -119,6 +131,9 @@ const V2_SHEETS: ReadonlyArray<readonly [string, string]> = [
   ["hero-priest", heroPriestV2],
   ["hero-hunter", heroHunterV2],
   ["hero-rogue", heroRogueV2],
+  ["hero-shaman", heroShamanV2],
+  ["hero-demon-hunter", heroDemonHunterV2],
+  ["hero-monk", heroMonkV2],
   ["enemy-slime", enemySlimeV2],
   ["enemy-runner", enemyRunnerV2],
   ["enemy-brute", enemyBruteV2],
@@ -134,6 +149,10 @@ const V2_SHEETS: ReadonlyArray<readonly [string, string]> = [
   ["enemy-gargoyle", enemyGargoyleV2],
   ["enemy-hurler", enemyHurlerV2],
   ["enemy-butcher", enemyButcherV2],
+  ["enemy-archer", enemyArcherV2],
+  ["boss-warden", bossWardenV2],
+  ["boss-magma-lord", bossMagmaLordV2],
+  ["boss-frost-lich", bossFrostLichV2],
 ];
 
 const V2_TILES: ReadonlyArray<readonly [string, string]> = [
@@ -218,6 +237,9 @@ const EXTRA_UNIT_KEYS: readonly string[] = [
   "hero-priest",
   "hero-hunter",
   "hero-rogue",
+  "hero-shaman",
+  "hero-demon-hunter",
+  "hero-monk",
   "enemy-slime",
   "enemy-runner",
   "enemy-brute",
@@ -233,6 +255,10 @@ const EXTRA_UNIT_KEYS: readonly string[] = [
   "enemy-gargoyle",
   "enemy-hurler",
   "enemy-butcher",
+  "enemy-archer",
+  "boss-warden",
+  "boss-magma-lord",
+  "boss-frost-lich",
 ];
 
 const EXTRA_BULLET_KEYS: readonly string[] = [
@@ -242,6 +268,11 @@ const EXTRA_BULLET_KEYS: readonly string[] = [
   "fx-v2-knife",
   "fx-v2-hook",
   "fx-v2-holy",
+  "fx-enemy-shadow",
+  "fx-enemy-frost",
+  "fx-enemy-warden",
+  "fx-enemy-magma",
+  "fx-enemy-frost-lich",
 ];
 
 const EXTRA_LINEAR_KEYS: readonly string[] = [
@@ -252,13 +283,23 @@ const EXTRA_LINEAR_KEYS: readonly string[] = [
   "fx-cast-shadow",
 ];
 
-const EXTRA_HERO_ATTACK_KEYS: readonly string[] = [
-  "hero-warrior",
-  "hero-paladin",
-  "hero-mage",
-  "hero-priest",
-  "hero-hunter",
-  "hero-rogue",
+const EXTRA_HERO_ATTACK_KEYS: readonly string[] = allHeroAttackSheetKeys();
+
+const EXTRA_ENEMY_ATTACK_KEYS: readonly string[] = [
+  "enemy-charger",
+  "enemy-bulwark",
+  "enemy-bomber",
+  "enemy-spitter",
+  "enemy-frostcaster",
+  "enemy-medic",
+  "enemy-necro",
+  "enemy-hurler",
+  "enemy-butcher",
+  "enemy-archer",
+  "enemy-weaver",
+  "boss-warden",
+  "boss-magma-lord",
+  "boss-frost-lich",
 ].map((k) => `${k}-attack`);
 
 const EXTRA_PROP_FILES: readonly string[] = [
@@ -271,6 +312,15 @@ const EXTRA_PROP_FILES: readonly string[] = [
   "prop-wall-frost-1",
   "prop-pillar-forge",
   "prop-pillar-frost",
+  "prop-tree-dungeon-a",
+  "prop-tree-dungeon-b",
+  "prop-tree-dungeon-c",
+  "prop-tree-forge-a",
+  "prop-tree-forge-b",
+  "prop-tree-forge-c",
+  "prop-tree-frost-a",
+  "prop-tree-frost-b",
+  "prop-tree-frost-c",
 ];
 
 const GROUND_AUTOTILE_SHEETS: readonly string[] = [
@@ -355,6 +405,7 @@ const EXTRA_THEME_TILE_FILES: readonly string[] = [
 
 const MORE_LINEAR_FILES_KEYS: readonly string[] = [
   ...EXTRA_HERO_ATTACK_KEYS,
+  ...EXTRA_ENEMY_ATTACK_KEYS,
   ...EXTRA_PROP_FILES,
   ...EXTRA_THEME_TILE_FILES,
   ...GROUND_AUTOTILE_KEYS,
@@ -397,12 +448,16 @@ const SHEET_TEXTURES: ReadonlyArray<readonly [string, string]> = [
   ["enemy-gargoyle", enemyGargoyleUrl],
   ["enemy-hurler", enemyHurlerUrl],
   ["enemy-butcher", enemyButcherUrl],
+  ["enemy-archer", enemyArcherUrl],
   ["hero-warrior", heroWarriorUrl],
   ["hero-mage", heroMageUrl],
   ["hero-hunter", heroHunterUrl],
   ["hero-rogue", heroRogueUrl],
   ["hero-priest", heroPriestUrl],
   ["hero-paladin", heroPaladinUrl],
+  ["hero-shaman", heroShamanUrl],
+  ["hero-demon-hunter", heroDemonHunterUrl],
+  ["hero-monk", heroMonkUrl],
 ];
 
 /** 站立 / 行走动画帧数（前 4 帧待机，后 4 帧奔跑） */
@@ -1645,6 +1700,12 @@ export class BootScene extends Phaser.Scene {
       this.load.image("fx-cast-shadow", extraVfxUrl("fx-cast-shadow.webp"));
       for (const hk of EXTRA_HERO_ATTACK_KEYS) {
         this.load.spritesheet(hk, extraSpriteUrl(`${hk}.webp`), {
+          frameWidth: 128,
+          frameHeight: 144,
+        });
+      }
+      for (const ak of EXTRA_ENEMY_ATTACK_KEYS) {
+        this.load.spritesheet(ak, extraSpriteUrl(`${ak}.webp`), {
           frameWidth: 128,
           frameHeight: 144,
         });

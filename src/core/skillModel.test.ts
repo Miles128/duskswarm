@@ -129,30 +129,36 @@ describe("统一几何伤害模型（skillModel）与精研跨层契约", () => 
     }
   });
 
-  it("冷却翻倍与能量消耗翻倍时，群伤与对单模型 DPS 均精确减半（缓存不串参）", () => {
+  it("冷却/能量消耗翻倍时群伤与对单模型 DPS 精确减半，无冷却连击增益时长翻倍则翻倍（缓存不串参）", () => {
     for (const def of pool) {
       const cd = def.cooldown ?? 0;
-      const scaled =
-        cd > 0
+      const noCdComboBuff = cd === 0 && (def.energyCost ?? 0) <= 0;
+      const scaled = noCdComboBuff
+        ? {
+            ...def,
+            durationPerCombo: (def.durationPerCombo ?? 0) * 2,
+          }
+        : cd > 0
           ? { ...def, cooldown: cd * 2 }
           : { ...def, cooldown: 0, energyCost: (def.energyCost ?? 10) * 2 };
+      const factor = noCdComboBuff ? 2 : 0.5;
       expect(estimateLearnableSkillDps(scaled, 0), def.id).toBeCloseTo(
-        estimateLearnableSkillDps(def, 0) / 2,
+        estimateLearnableSkillDps(def, 0) * factor,
         8,
       );
       expect(estimateLearnableSkillDps(scaled, 3), def.id).toBeCloseTo(
-        estimateLearnableSkillDps(def, 3) / 2,
+        estimateLearnableSkillDps(def, 3) * factor,
         8,
       );
       expect(estimateLearnableSingleTargetDps(scaled, 3), def.id).toBeCloseTo(
-        estimateLearnableSingleTargetDps(def, 3) / 2,
+        estimateLearnableSingleTargetDps(def, 3) * factor,
         8,
       );
     }
   });
 
   it("精研模型与 skillModel 结算一致：对单每层保护正增长、对群每层正增长，等级间曲线单调", () => {
-    expect(pool.length).toBe(31);
+    expect(pool.length).toBe(46);
     for (const def of pool) {
       const g = [0, 1, 2, 3].map((lv) => estimateLearnableSkillDps(def, lv));
       const st = [0, 1, 2, 3].map((lv) =>
@@ -319,7 +325,7 @@ describe("向后甩击与回旋飞刃模型", () => {
     expect(parts.groupDirect).toBeGreaterThan(parts.singleDirect);
     expect(parts.groupDirect).toBeGreaterThan(def.damage ?? 0);
     expect(estimateLearnableSkillDps(def, 0)).toBeCloseTo(
-      parts.groupDirect / 10,
+      parts.groupDirect / def.cooldown!,
       8,
     );
     expect(M.estimateLearnableSingleTargetDps(def, 0)).toBeGreaterThan(0);

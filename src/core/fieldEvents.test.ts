@@ -1,20 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { BALANCE } from "./balance";
 import {
+  BLIGHT_POOL_LIFE,
+  BLIGHT_RADIUS,
+  BLIGHT_TICK_INTERVAL,
   FLAME_WALL_HALF_LENGTH,
   FLAME_WALL_HALF_WIDTH,
+  METEOR_RADIUS,
+  METEOR_WARN_TIME,
   MINE_ARM_DELAY,
   MINE_LIFETIME,
   MINE_TRIGGER_RADIUS,
   flameWallLayout,
+  insideBlightPool,
   insideFlameWall,
   mineCanSpreadChain,
   mineCanTrigger,
   pickSpotAround,
   pointToSegmentDistance,
+  resetBlightPool,
+  resetMeteorStrike,
   resetMineState,
   rollSupplyReward,
   scheduleMineChain,
+  stepBlightPool,
+  stepMeteorStrike,
   stepMineState,
 } from "./fieldEvents";
 import { magnetOrbDropChanceAtLevel } from "./loot";
@@ -52,9 +62,11 @@ describe("场地事件纯逻辑", () => {
     expect(pointToSegmentDistance(0, 0, -5, 0, 5, 0)).toBe(0);
     expect(pointToSegmentDistance(7, 0, -5, 0, 5, 0)).toBeCloseTo(2);
     const wall = { x1: -4, y1: 0, x2: 4, y2: 0 };
-    expect(insideFlameWall(0, 0.4, wall)).toBe(true);
-    expect(insideFlameWall(0, 0.7, wall)).toBe(false);
-    expect(insideFlameWall(0, 0.7, wall, 0.2)).toBe(true);
+    expect(insideFlameWall(0, FLAME_WALL_HALF_WIDTH - 0.1, wall)).toBe(true);
+    expect(insideFlameWall(0, FLAME_WALL_HALF_WIDTH + 0.1, wall)).toBe(false);
+    expect(insideFlameWall(0, FLAME_WALL_HALF_WIDTH + 0.1, wall, 0.2)).toBe(
+      true,
+    );
     expect(insideFlameWall(5, 0, wall)).toBe(false);
     expect(insideFlameWall(4.4, 0, wall, 0.5)).toBe(true);
   });
@@ -101,6 +113,37 @@ describe("场地事件纯逻辑", () => {
     result = stepMineState(mine, 0.2);
     expect(result).toBe("expired");
     expect(mine.armed).toBe(false);
+  });
+
+  it("陨石雨状态机：预警倒计时归零触发一次 impact 并失效，范围覆盖大落点", () => {
+    const strike = { active: false, warnTimer: 0, impacted: false };
+    resetMeteorStrike(strike);
+    expect(strike.active).toBe(true);
+    expect(strike.warnTimer).toBeCloseTo(METEOR_WARN_TIME);
+    expect(stepMeteorStrike(strike, METEOR_WARN_TIME - 0.01)).toBe("idle");
+    expect(strike.active).toBe(true);
+    expect(stepMeteorStrike(strike, 0.02)).toBe("impact");
+    expect(strike.active).toBe(false);
+    expect(strike.impacted).toBe(true);
+    expect(stepMeteorStrike(strike, 1)).toBe("idle");
+    expect(METEOR_RADIUS).toBeGreaterThan(2.5);
+  });
+
+  it("腐蚀毒池状态机：按周期返回 tick，寿命耗尽返回 expired，范围判定含目标半径", () => {
+    const pool = { active: false, life: 0, tickTimer: 0 };
+    resetBlightPool(pool);
+    expect(pool.active).toBe(true);
+    expect(pool.life).toBeCloseTo(BLIGHT_POOL_LIFE);
+    expect(stepBlightPool(pool, BLIGHT_TICK_INTERVAL - 0.01)).toBe("idle");
+    expect(stepBlightPool(pool, 0.02)).toBe("tick");
+    expect(stepBlightPool(pool, BLIGHT_POOL_LIFE + 1)).toBe("expired");
+    expect(pool.active).toBe(false);
+    expect(insideBlightPool(0, 0, 0, 0)).toBe(true);
+    expect(insideBlightPool(BLIGHT_RADIUS - 0.1, 0, 0, 0)).toBe(true);
+    expect(insideBlightPool(BLIGHT_RADIUS + 0.1, 0, 0, 0)).toBe(false);
+    expect(
+      insideBlightPool(BLIGHT_RADIUS + 0.1, 0, 0, 0, BLIGHT_RADIUS, 0.3),
+    ).toBe(true);
   });
 
   it("pickSpotAround 遵守距离区间、回调校验与重试次数，且种子可复现", () => {
