@@ -31,6 +31,7 @@ BLENDER_BIN="${BLENDER_BIN:-blender}"
 
 "$BLENDER_BIN" -b --factory-startup -P tools/art/render_ground_props.py
 "$PYTHON_BIN" tools/art/build_ground_materials.py
+"$PYTHON_BIN" tools/art/build_theme_nature.py
 
 "$PYTHON_BIN" tools/art/build_terrain.py
 "$PYTHON_BIN" tools/art/build_theme_tiles.py

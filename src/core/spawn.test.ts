@@ -1,42 +1,91 @@
 import { describe, expect, it } from "vitest";
 import {
+  BOSS_ALIVE_SPAWN_RATE_MUL,
   ELITE_AFFIXES,
   ELITE_MAX_CHANCE,
   ELITE_START_TIME,
+  MINI_BOSS_DAMAGE_MUL,
+  MINI_BOSS_HP_MUL,
+  MINI_BOSS_RADIUS_MUL,
+  SPAWN_INITIAL_BUDGET,
   SPAWN_INTERVAL_MIN,
   SPAWN_INTERVAL_START,
   SPAWN_RATE_MUL,
+  SPAWN_TICK_INTERVAL,
+  bossAliveSpawnRateMul,
   eliteChance,
+  enemyDamageScale,
   getEliteAffix,
   makeEliteRoll,
   miniBossAffixAt,
   newEnemyShare,
   pickEnemyKind,
   rollElite,
+  spawnRatePerSecond,
   spawnTuning,
+  stepSpawnBudget,
 } from "./spawn";
 import { Rng } from "./rng";
 import { getEnemy, type EnemyKindId } from "./enemies";
 
 describe("刷怪节奏", () => {
-  it("间隔随时间缩短但有下限，批量有上限，刷怪速率按倍率砍半", () => {
-    let last = Infinity;
-    for (let t = 0; t <= 900; t += 15) {
-      const s = spawnTuning(t);
-      expect(s.interval).toBeGreaterThanOrEqual(SPAWN_INTERVAL_MIN);
-      expect(s.interval).toBeLessThanOrEqual(last + 1e-9);
-      expect(s.batch).toBeGreaterThanOrEqual(2);
-      expect(s.batch).toBeLessThanOrEqual(5);
-      last = s.interval;
-    }
+  it("刷怪检查间隔恒为 0.5 秒，速率随时间增长且与间隔无关", () => {
+    expect(SPAWN_TICK_INTERVAL).toBeCloseTo(0.5);
+    expect(SPAWN_INITIAL_BUDGET).toBeGreaterThan(0);
     expect(SPAWN_RATE_MUL).toBe(0.5);
     expect(SPAWN_INTERVAL_START).toBeCloseTo(2.5);
     expect(SPAWN_INTERVAL_MIN).toBeCloseTo(0.64);
-    expect(spawnTuning(0).interval).toBeCloseTo(2.5);
-    expect(spawnTuning(0).batch / spawnTuning(0).interval).toBeCloseTo(0.8);
-    expect(spawnTuning(600).interval).toBeCloseTo(0.64);
-    expect(spawnTuning(300).interval).toBeLessThan(spawnTuning(60).interval);
+    let lastRate = 0;
+    for (let t = 0; t <= 900; t += 15) {
+      const s = spawnTuning(t);
+      expect(s.interval).toBeCloseTo(SPAWN_TICK_INTERVAL);
+      expect(s.rate).toBeGreaterThanOrEqual(lastRate - 1e-9);
+      expect(s.rate).toBeGreaterThanOrEqual(0.8 - 1e-9);
+      expect(s.rate).toBeLessThanOrEqual(7.8125 + 1e-9);
+      lastRate = s.rate;
+    }
+    expect(spawnTuning(0).interval).toBeCloseTo(0.5);
+    expect(spawnTuning(0).rate).toBeCloseTo(0.8);
+    expect(spawnRatePerSecond(0)).toBeCloseTo(0.8);
+    expect(spawnTuning(600).rate).toBeCloseTo(5 / 0.964);
+    expect(spawnTuning(780).rate).toBeCloseTo(5 / 0.64);
+    expect(spawnTuning(300).rate).toBeGreaterThan(spawnTuning(60).rate);
     expect(spawnTuning(-5)).toEqual(spawnTuning(0));
+  });
+
+  it("固定 tick 累加器按速率换算生成数量，余量跨 tick 累积", () => {
+    let acc = 0;
+    let total = 0;
+    for (let i = 0; i < 10; i++) {
+      const step = stepSpawnBudget(acc, 0.8);
+      acc = step.accumulator;
+      total += step.count;
+      expect(step.count).toBeGreaterThanOrEqual(0);
+      expect(step.accumulator).toBeGreaterThanOrEqual(0);
+      expect(step.accumulator).toBeLessThan(1);
+    }
+    // 0.8 只/秒 × 5 秒 = 4 只，10 个 tick 后余量为 0
+    expect(total).toBe(4);
+    expect(acc).toBeCloseTo(0, 8);
+
+    // 高倍率同 tick 间隔：单 tick 可生成多只，tick 间隔不变
+    const high = stepSpawnBudget(0, 8);
+    expect(high.count).toBe(4);
+    expect(high.accumulator).toBeCloseTo(0, 8);
+
+    // 片区 / Boss 倍率只缩放速率，不改变 0.5 秒 tick
+    const slow = stepSpawnBudget(0, 0.8 * 0.2 * 0.5);
+    expect(slow.count).toBe(0);
+    expect(slow.accumulator).toBeCloseTo(0.04, 8);
+
+    expect(stepSpawnBudget(0.25, -5)).toEqual({ count: 0, accumulator: 0.25 });
+    expect(stepSpawnBudget(0, 0, 0)).toEqual({ count: 0, accumulator: 0 });
+  });
+
+  it("Boss 存活时普通刷怪速率减半，结束后恢复", () => {
+    expect(BOSS_ALIVE_SPAWN_RATE_MUL).toBe(0.5);
+    expect(bossAliveSpawnRateMul(true)).toBe(0.5);
+    expect(bossAliveSpawnRateMul(false)).toBe(1);
   });
 
   it("血量与伤害倍率随时间增长", () => {
@@ -48,6 +97,24 @@ describe("刷怪节奏", () => {
     );
     expect(spawnTuning(300).dmgMul).toBeCloseTo(1.9);
     expect(spawnTuning(600).hpMul).toBeCloseTo(18.4);
+    for (const t of [0, 45, 180, 360, 600]) {
+      expect(enemyDamageScale(t)).toBeCloseTo(spawnTuning(t).dmgMul, 12);
+    }
+  });
+
+  it("精英与巨型精英的攻血倍率固定且相对小怪不随时间额外加速", () => {
+    expect(MINI_BOSS_HP_MUL).toBeCloseTo(6, 8);
+    expect(MINI_BOSS_DAMAGE_MUL).toBeCloseTo(3, 8);
+    expect(MINI_BOSS_RADIUS_MUL).toBeCloseTo(1.32, 8);
+    expect(makeEliteRoll("swift").radiusMul).toBeCloseTo(0.78, 8);
+    for (const t of [45, 180, 360, 600]) {
+      const roll = makeEliteRoll("volatile");
+      expect(roll.hpMul).toBeCloseTo(3, 8);
+      expect(roll.damageMul).toBeCloseTo(2, 8);
+      const eliteDelta = enemyDamageScale(t) * roll.damageMul;
+      const mobDelta = enemyDamageScale(t);
+      expect(eliteDelta / mobDelta).toBeCloseTo(2, 8);
+    }
   });
 
   it("40 秒前不会出现重型怪，之后权重上升", () => {
@@ -91,6 +158,7 @@ describe("刷怪节奏", () => {
         "hurler",
         "gargoyle",
         "butcher",
+        "archer",
         "runner",
         "slime",
         "spitter",
@@ -125,7 +193,7 @@ describe("精英与词缀", () => {
         seen.add(roll.affix);
         expect(roll.hpMul).toBeGreaterThan(1);
         expect(roll.xpMul).toBeGreaterThan(1);
-        expect(roll.radiusMul).toBeGreaterThan(1);
+        expect(roll.radiusMul).toBeCloseTo(0.78, 8);
         expect(roll.scaleMul).toBeGreaterThan(1);
         if (roll.affix === "swift") {
           expect(roll.speedMul).toBeGreaterThan(1.5);
@@ -156,7 +224,8 @@ describe("巨型精英节点与强制精英构造", () => {
     for (const a of ELITE_AFFIXES) {
       const roll = makeEliteRoll(a.id);
       expect(roll.affix).toBe(a.id);
-      expect(roll.hpMul).toBeCloseTo(2.6);
+      expect(roll.hpMul).toBeCloseTo(3);
+      expect(roll.damageMul).toBeCloseTo(2);
       expect(roll.xpMul).toBe(3);
     }
     expect(miniBossAffixAt(0)).toBe("volatile");
@@ -166,7 +235,7 @@ describe("巨型精英节点与强制精英构造", () => {
   });
 });
 
-describe("扩充怪权重、主题与词缀规则（15 怪契约）", () => {
+describe("扩充怪权重、主题与词缀规则（16 怪契约）", () => {
   it("扩充怪总份额 20s 前为 0，随后爬升到 0.32 封顶；前 20s 刷怪结果与旧版一致", () => {
     expect(newEnemyShare(10)).toBe(0);
     expect(newEnemyShare(40)).toBeCloseTo(0.11);
@@ -211,6 +280,7 @@ describe("扩充怪权重、主题与词缀规则（15 怪契约）", () => {
       hurler: 99,
       gargoyle: 99,
       butcher: 99,
+      archer: 99,
     };
     for (let i = 0; i < 300; i++) {
       const k = pickEnemyKind(300, new Rng(i + 7), { activeCounts: capped });
@@ -234,6 +304,7 @@ describe("扩充怪权重、主题与词缀规则（15 怪契约）", () => {
         "hurler",
         "gargoyle",
         "butcher",
+        "archer",
       ]);
       for (let i = 0; i < 20000; i++) {
         const k = pickEnemyKind(200, rng, { theme });
@@ -251,6 +322,7 @@ describe("扩充怪权重、主题与词缀规则（15 怪契约）", () => {
       [54, "hurler"],
       [69, "gargoyle"],
       [84, "butcher"],
+      [44, "archer"],
     ];
     for (const [t, kind] of gates) {
       for (let i = 0; i < 2500; i++) {
@@ -285,6 +357,8 @@ describe("扩充怪权重、主题与词缀规则（15 怪契约）", () => {
     );
     expect(frost.frostcaster ?? 0).toBeGreaterThan(forge.frostcaster ?? 0);
     expect(frost.gargoyle ?? 0).toBeGreaterThan(wilds.gargoyle ?? 0);
+    // 荒野弩手在荒野主题显著多于冰霜墓穴
+    expect(wilds.archer ?? 0).toBeGreaterThan((frost.archer ?? 0) * 1.4);
   });
 
   it("血祭医师与死灵祭司不会 roll 出 split 词缀，其它怪可 roll 出", () => {
@@ -316,6 +390,7 @@ describe("扩充怪物经验供给平衡契约", () => {
       hurler: 999,
       gargoyle: 999,
       butcher: 999,
+      archer: 999,
     };
     for (const t of [120, 180, 300]) {
       const a = new Rng(1234);

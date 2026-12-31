@@ -50,9 +50,13 @@ export function regionCoordAt(x: number, y: number): RegionCoord {
   };
 }
 
+export function regionKeyFromCell(dx: number, dy: number): string {
+  return `${dx},${dy}`;
+}
+
 export function regionKeyAt(x: number, y: number): string {
-  const coord = regionCoordAt(x, y);
-  return `${coord.x},${coord.y}`;
+  const size = BALANCE.mapgen.districtSize;
+  return regionKeyFromCell(Math.floor(x / size), Math.floor(y / size));
 }
 
 export function regionStateOf(store: RegionStore, key: string): RegionState {
@@ -81,6 +85,25 @@ export function dwellSpawnRateMul(dwellSeconds: number): number {
   return 1 - (1 - REGION_MIN_SPAWN_RATE_MUL) * u;
 }
 
+/** 按已缓存的片区 key 推进停留计时（场景每帧热路径使用，避免重复构造坐标对象与 key 字符串） */
+export function stepRegionDwellByKey(
+  store: RegionStore,
+  key: string,
+  dt: number,
+): RegionState {
+  const state = regionStateOf(store, key);
+  if (state.locked) {
+    state.dwell = REGION_DWELL_SATURATION_SECONDS;
+    return state;
+  }
+  if (Number.isFinite(dt) && dt > 0) state.dwell += dt;
+  if (state.dwell >= REGION_DWELL_SATURATION_SECONDS) {
+    state.dwell = REGION_DWELL_SATURATION_SECONDS;
+    state.locked = true;
+  }
+  return state;
+}
+
 /** 推进玩家所在片区的停留计时，触底后封顶并锁定，返回该片区状态 */
 export function stepRegionDwell(
   store: RegionStore,
@@ -88,17 +111,7 @@ export function stepRegionDwell(
   y: number,
   dt: number,
 ): RegionState {
-  const state = regionStateOf(store, regionKeyAt(x, y));
-  if (state.locked) {
-    state.dwell = REGION_DWELL_SATURATION_SECONDS;
-    return state;
-  }
-  if (dt > 0) state.dwell += dt;
-  if (state.dwell >= REGION_DWELL_SATURATION_SECONDS) {
-    state.dwell = REGION_DWELL_SATURATION_SECONDS;
-    state.locked = true;
-  }
-  return state;
+  return stepRegionDwellByKey(store, regionKeyAt(x, y), dt);
 }
 
 /**

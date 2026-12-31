@@ -837,4 +837,328 @@ export function bakeSkillSignatureTextures(scene: Phaser.Scene): void {
     g.lineStyle(4, 0xffffff, 0.85);
     g.strokeCircle(48, 48, 38);
   });
+
+  // 职业技能化普攻刀光（白色剪影 + alpha，场景按职业色 setTint；均 256×256 加色混合）
+  bake(scene, "fx-slash-heavy", 256, 256, (g) => {
+    // 重剑宽弧：外圈柔光 + 中段实刃 + 内圈高速残影
+    for (const [wd, alpha, off] of [
+      [46, 0.18, 0],
+      [22, 0.55, 0],
+      [8, 1, 0],
+      [4, 0.75, 18],
+    ] as const) {
+      g.lineStyle(wd, 0xffffff, alpha);
+      g.beginPath();
+      g.arc(128, 150 + off, 150, Math.PI * 1.08, Math.PI * 1.82, false);
+      g.strokePath();
+    }
+    g.fillStyle(0xffffff, 1);
+    g.fillTriangle(20, 160, 40, 128, 54, 176);
+    g.fillTriangle(234, 78, 250, 46, 206, 52);
+  });
+
+  bake(scene, "fx-slash-dual", 256, 256, (g) => {
+    g.lineStyle(20, 0xffffff, 0.25);
+    g.beginPath();
+    g.moveTo(32, 200);
+    g.lineTo(224, 56);
+    g.strokePath();
+    g.lineStyle(7, 0xffffff, 1);
+    g.beginPath();
+    g.moveTo(34, 196);
+    g.lineTo(222, 58);
+    g.strokePath();
+    g.lineStyle(20, 0xffffff, 0.25);
+    g.beginPath();
+    g.moveTo(58, 42);
+    g.lineTo(198, 214);
+    g.strokePath();
+    g.lineStyle(7, 0xffffff, 1);
+    g.beginPath();
+    g.moveTo(62, 44);
+    g.lineTo(196, 212);
+    g.strokePath();
+    g.fillStyle(0xffffff, 0.95);
+    g.fillTriangle(208, 68, 234, 40, 244, 74);
+  });
+
+  bake(scene, "fx-slash-feather", 256, 256, (g) => {
+    for (let i = 0; i < 3; i++) {
+      const y = 150 + i * 16;
+      g.lineStyle(12 - i * 3, 0xffffff, 0.22 - i * 0.04);
+      g.beginPath();
+      g.moveTo(28, y + 40);
+      g.lineTo(226, y - 36);
+      g.strokePath();
+      g.lineStyle(3, 0xffffff, 0.95 - i * 0.18);
+      g.beginPath();
+      g.moveTo(28, y + 40);
+      g.lineTo(226, y - 36);
+      g.strokePath();
+    }
+    for (let i = 0; i < 7; i++) {
+      const t = 0.16 + i * 0.11;
+      const x = 28 + (226 - 28) * t;
+      const y = 190 - 76 * t;
+      g.lineStyle(2, 0xffffff, 0.9);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + 16, y - 18);
+      g.strokePath();
+    }
+  });
+
+  bake(scene, "fx-slash-crescent", 256, 256, (g) => {
+    g.lineStyle(38, 0xffffff, 0.18);
+    g.beginPath();
+    g.arc(124, 168, 142, Math.PI * 1.16, Math.PI * 1.8, false);
+    g.strokePath();
+    g.lineStyle(18, 0xffffff, 0.95);
+    g.beginPath();
+    g.arc(124, 168, 130, Math.PI * 1.16, Math.PI * 1.8, false);
+    g.strokePath();
+    g.fillStyle(0xffffff, 1);
+    g.fillTriangle(24, 138, 38, 98, 62, 132);
+    g.fillTriangle(238, 66, 248, 28, 206, 42);
+  });
+
+  bake(scene, "fx-slash-fist", 256, 256, (g) => {
+    // 拳击气劲：中心实心冲击点 + 两圈同心环 + 短放射线
+    g.fillStyle(0xffffff, 0.2);
+    g.fillCircle(128, 128, 56);
+    g.fillStyle(0xffffff, 0.55);
+    g.fillCircle(128, 128, 26);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(128, 128, 12);
+    for (const [r, w, a] of [
+      [74, 10, 0.55],
+      [102, 5, 0.75],
+    ] as const) {
+      g.lineStyle(w, 0xffffff, a);
+      g.strokeCircle(128, 128, r);
+    }
+    for (let i = 0; i < 10; i++) {
+      const ang = (Math.PI * 2 * i) / 10 + 0.2;
+      const r0 = 60 + (i % 3) * 6;
+      const r1 = 112 + (i % 2) * 10;
+      g.lineStyle(3, 0xffffff, 0.8);
+      g.beginPath();
+      g.moveTo(128 + Math.cos(ang) * r0, 128 + Math.sin(ang) * r0);
+      g.lineTo(128 + Math.cos(ang) * r1, 128 + Math.sin(ang) * r1);
+      g.strokePath();
+    }
+  });
+
+  bake(scene, "fx-slash-bolt", 256, 256, (g) => {
+    const pts: [number, number][] = [
+      [22, 204],
+      [66, 170],
+      [98, 184],
+      [126, 128],
+      [158, 144],
+      [188, 86],
+      [236, 54],
+    ];
+    for (const [w, a] of [
+      [18, 0.22],
+      [7, 0.75],
+      [2.5, 1],
+    ] as const) {
+      g.lineStyle(w, 0xffffff, a);
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+      g.strokePath();
+    }
+    for (const [x, y] of pts) {
+      g.fillStyle(0xffffff, 0.75);
+      g.fillCircle(x, y, 5);
+    }
+  });
+
+  bake(scene, "fx-slash-arcane", 256, 256, (g) => {
+    g.lineStyle(20, 0xffffff, 0.18);
+    g.strokeCircle(128, 128, 92);
+    g.lineStyle(6, 0xffffff, 0.95);
+    g.strokeCircle(128, 128, 88);
+    g.lineStyle(2, 0xffffff, 0.7);
+    g.strokeCircle(128, 128, 64);
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i + 0.78;
+      const x = 128 + Math.cos(a) * 76;
+      const y = 128 + Math.sin(a) * 76;
+      g.fillStyle(0xffffff, 0.95);
+      g.beginPath();
+      g.moveTo(x, y - 14);
+      g.lineTo(x + 11, y);
+      g.lineTo(x, y + 14);
+      g.lineTo(x - 11, y);
+      g.closePath();
+      g.fillPath();
+    }
+    g.lineStyle(8, 0xffffff, 0.75);
+    g.beginPath();
+    g.arc(128, 128, 108, Math.PI * 1.1, Math.PI * 1.62, false);
+    g.strokePath();
+  });
+
+  bake(scene, "fx-slash-halo", 256, 256, (g) => {
+    for (const [w, a] of [
+      [28, 0.2],
+      [12, 0.55],
+      [4, 1],
+    ] as const) {
+      g.lineStyle(w, 0xffffff, a);
+      g.strokeCircle(128, 128, 96);
+    }
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12 + 0.26;
+      const r1 = i % 2 === 0 ? 122 : 112;
+      g.lineStyle(i % 2 === 0 ? 4 : 2, 0xffffff, 0.85);
+      g.beginPath();
+      g.moveTo(128 + Math.cos(ang) * 102, 128 + Math.sin(ang) * 102);
+      g.lineTo(128 + Math.cos(ang) * r1, 128 + Math.sin(ang) * r1);
+      g.strokePath();
+    }
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(128, 128, 14);
+  });
+
+  // 九职业普攻地面纹章（白色剪影，由场景按职业色染色；与刀光共同构成职业普攻签名）
+  const seal = (
+    key: string,
+    draw: (g: Phaser.GameObjects.Graphics) => void,
+  ): void => bake(scene, key, 256, 256, draw);
+  seal("fx-class-seal-warrior", (g) => {
+    g.lineStyle(4, 0xffffff, 0.85);
+    g.strokeCircle(128, 128, 108);
+    g.lineStyle(12, 0xffffff, 0.9);
+    g.beginPath();
+    g.moveTo(48, 196);
+    g.lineTo(196, 54);
+    g.moveTo(60, 190);
+    g.lineTo(204, 78);
+    g.strokePath();
+    g.fillStyle(0xffffff, 0.8);
+    g.fillTriangle(128, 24, 108, 60, 148, 60);
+  });
+  seal("fx-class-seal-paladin", (g) => {
+    g.lineStyle(5, 0xffffff, 0.85);
+    g.strokeCircle(128, 128, 104);
+    g.fillStyle(0xffffff, 0.9);
+    g.fillRect(116, 56, 24, 144);
+    g.fillRect(60, 100, 136, 24);
+    g.lineStyle(4, 0xffffff, 0.55);
+    g.strokeCircle(128, 128, 72);
+  });
+  seal("fx-class-seal-rogue", (g) => {
+    g.lineStyle(5, 0xffffff, 0.7);
+    g.strokeCircle(128, 128, 104);
+    for (const s of [-1, 1]) {
+      g.lineStyle(9, 0xffffff, 0.9);
+      g.beginPath();
+      g.moveTo(128 - s * 62, 66);
+      g.lineTo(128 + s * 62, 190);
+      g.strokePath();
+      g.fillStyle(0xffffff, 0.85);
+      g.fillTriangle(128 + s * 62, 190, 128 + s * 38, 182, 128 + s * 58, 162);
+    }
+  });
+  seal("fx-class-seal-hunter", (g) => {
+    g.lineStyle(5, 0xffffff, 0.85);
+    g.strokeCircle(128, 128, 104);
+    for (let i = 0; i < 3; i++) {
+      g.lineStyle(8, 0xffffff, 0.85 - i * 0.2);
+      g.beginPath();
+      g.arc(128, 160, 76 - i * 18, Math.PI * 1.12, Math.PI * 1.88, false);
+      g.strokePath();
+    }
+    g.fillStyle(0xffffff, 0.9);
+    g.fillTriangle(128, 36, 108, 88, 148, 88);
+  });
+  seal("fx-class-seal-demon-hunter", (g) => {
+    g.lineStyle(4, 0xffffff, 0.7);
+    g.strokeCircle(128, 128, 108);
+    for (const s of [-1, 1]) {
+      g.lineStyle(10, 0xffffff, s === 1 ? 0.9 : 0.75);
+      g.beginPath();
+      g.arc(
+        128 + s * 18,
+        128,
+        82,
+        s === 1 ? -1.1 : 2.0,
+        s === 1 ? 1.1 : 4.2,
+        s === 1,
+      );
+      g.strokePath();
+    }
+    g.fillStyle(0xffffff, 0.85);
+    g.fillCircle(128, 128, 10);
+  });
+  seal("fx-class-seal-monk", (g) => {
+    for (const [r, w, a] of [
+      [108, 6, 0.85],
+      [82, 9, 0.7],
+      [54, 14, 0.55],
+    ] as const) {
+      g.lineStyle(w, 0xffffff, a);
+      g.strokeCircle(128, 128, r);
+    }
+    for (let i = 0; i < 8; i++) {
+      const ang = (Math.PI * 2 * i) / 8 + Math.PI / 8;
+      g.lineStyle(4, 0xffffff, 0.7);
+      g.beginPath();
+      g.moveTo(128 + Math.cos(ang) * 86, 128 + Math.sin(ang) * 86);
+      g.lineTo(128 + Math.cos(ang) * 118, 128 + Math.sin(ang) * 118);
+      g.strokePath();
+    }
+  });
+  seal("fx-class-seal-shaman", (g) => {
+    g.lineStyle(5, 0xffffff, 0.8);
+    g.strokeCircle(128, 128, 106);
+    g.lineStyle(10, 0xffffff, 0.9);
+    g.beginPath();
+    g.moveTo(150, 42);
+    g.lineTo(104, 112);
+    g.lineTo(152, 118);
+    g.lineTo(100, 214);
+    g.strokePath();
+    g.lineStyle(4, 0xffffff, 0.65);
+    g.strokeCircle(128, 128, 68);
+  });
+  seal("fx-class-seal-mage", (g) => {
+    g.lineStyle(4, 0xffffff, 0.85);
+    g.strokeCircle(128, 128, 106);
+    for (const rot of [0, Math.PI / 3]) {
+      g.lineStyle(6, 0xffffff, rot === 0 ? 0.9 : 0.6);
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = rot + (Math.PI * 2 * i) / 6 - Math.PI / 2;
+        const x = 128 + Math.cos(a) * 84;
+        const y = 128 + Math.sin(a) * 84;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.closePath();
+      g.strokePath();
+    }
+    g.fillStyle(0xffffff, 0.85);
+    g.fillCircle(128, 128, 12);
+  });
+  seal("fx-class-seal-priest", (g) => {
+    g.lineStyle(5, 0xffffff, 0.85);
+    g.strokeCircle(128, 128, 104);
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12;
+      const r0 = i % 2 === 0 ? 58 : 66;
+      const r1 = i % 2 === 0 ? 118 : 102;
+      g.lineStyle(i % 2 === 0 ? 6 : 3, 0xffffff, 0.75);
+      g.beginPath();
+      g.moveTo(128 + Math.cos(ang) * r0, 128 + Math.sin(ang) * r0);
+      g.lineTo(128 + Math.cos(ang) * r1, 128 + Math.sin(ang) * r1);
+      g.strokePath();
+    }
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(128, 128, 16);
+  });
 }

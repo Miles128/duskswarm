@@ -7,7 +7,16 @@
 import Phaser from "phaser";
 
 export type ParticlePreset =
-  "spark" | "ember" | "shard" | "smoke" | "ice" | "heal" | "trail" | "flame";
+  | "spark"
+  | "ember"
+  | "shard"
+  | "smoke"
+  | "ice"
+  | "heal"
+  | "trail"
+  | "flame"
+  | "pollen"
+  | "dust";
 
 export interface ParticleProjector {
   (x: number, y: number, z?: number): { x: number; y: number };
@@ -147,6 +156,34 @@ const PRESETS_LEGACY: Record<ParticlePreset, PresetConfig> = {
     blend: ADD_BLEND,
     maxParticles: 80,
   },
+  pollen: {
+    texture: "fx-particle",
+    speedMin: 6,
+    speedMax: 26,
+    lifeMin: 760,
+    lifeMax: 1400,
+    scaleStart: 0.42,
+    scaleEnd: 0.08,
+    alphaStart: 0.55,
+    alphaEnd: 0,
+    gravityY: -10,
+    blend: ADD_BLEND,
+    maxParticles: 60,
+  },
+  dust: {
+    texture: "fx-particle",
+    speedMin: 8,
+    speedMax: 34,
+    lifeMin: 620,
+    lifeMax: 1100,
+    scaleStart: 0.5,
+    scaleEnd: 1.15,
+    alphaStart: 0.22,
+    alphaEnd: 0,
+    gravityY: -6,
+    blend: NORMAL_BLEND,
+    maxParticles: 48,
+  },
 };
 
 const PRESETS_V2: Record<ParticlePreset, PresetConfig> = {
@@ -265,6 +302,35 @@ const PRESETS_V2: Record<ParticlePreset, PresetConfig> = {
     blend: ADD_BLEND,
     maxParticles: 110,
     rotate: { min: -25, max: 25 },
+  },
+  pollen: {
+    texture: "fx-vfx-glow",
+    speedMin: 6,
+    speedMax: 28,
+    lifeMin: 900,
+    lifeMax: 1700,
+    scaleStart: 0.1,
+    scaleEnd: 0.015,
+    alphaStart: 0.5,
+    alphaEnd: 0,
+    gravityY: -12,
+    blend: ADD_BLEND,
+    maxParticles: 64,
+  },
+  dust: {
+    texture: "fx-vfx-smoke",
+    speedMin: 8,
+    speedMax: 36,
+    lifeMin: 700,
+    lifeMax: 1250,
+    scaleStart: 0.13,
+    scaleEnd: 0.32,
+    alphaStart: 0.2,
+    alphaEnd: 0,
+    gravityY: -8,
+    blend: NORMAL_BLEND,
+    maxParticles: 48,
+    rotate: { min: -24, max: 24 },
   },
 };
 

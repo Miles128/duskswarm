@@ -18,26 +18,59 @@ from sprite_post import add_outline  # noqa: E402
 SRC = REPO_ROOT / "assets_src"
 OUT = REPO_ROOT / "src/assets/sprites/v2"
 
+EXTRA_CLIPS = {
+    "hero-warrior": ["heavy", "spin"],
+    "hero-paladin": ["throw", "cast"],
+    "hero-rogue": ["throw", "spin"],
+    "hero-hunter": ["melee", "cast"],
+    "hero-mage": ["cast"],
+    "hero-priest": ["cast"],
+    "hero-shaman": ["heavy", "cast"],
+    "hero-demon-hunter": ["throw", "cast"],
+    "hero-monk": ["kick", "cast"],
+}
+
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     front_k = front_fit_keys()
     total = 0
-    for key in [
+    hero_keys = [
         "hero-warrior",
         "hero-paladin",
         "hero-mage",
         "hero-priest",
         "hero-hunter",
         "hero-rogue",
-    ]:
+        "hero-shaman",
+        "hero-demon-hunter",
+        "hero-monk",
+    ]
+    enemy_keys = [
+        "enemy-charger",
+        "enemy-bulwark",
+        "enemy-bomber",
+        "enemy-spitter",
+        "enemy-frostcaster",
+        "enemy-medic",
+        "enemy-necro",
+        "enemy-hurler",
+        "enemy-butcher",
+        "enemy-archer",
+        "enemy-weaver",
+        "boss-warden",
+        "boss-magma-lord",
+        "boss-frost-lich",
+    ]
+
+    def build_sheet(key: str, src_dir: str, out_name: str) -> int:
         cells = []
         for i in range(8):
             src = ImageOps.mirror(
-                Image.open(SRC / f"_frames_attack/{key}/f{i:02d}.png").convert("RGBA")
+                Image.open(SRC / src_dir / key / f"f{i:02d}.png").convert("RGBA")
             )
             cells.append(src.resize((128, 144), Image.Resampling.LANCZOS))
-        # 挥剑动作幅度大时比站立再略收一点保证不裁边；与正面 fit_k 取较小值
+        # 挥砍动作幅度大时略收一点保证不裁边；与正面 fit_k 取较小值，正背切换不跳尺寸
         k = min(front_k[key], fit_factor(cells))
         canvas = Image.new("RGBA", (1024, 144), (0, 0, 0, 0))
         touches = 0
@@ -47,10 +80,23 @@ def main() -> None:
             if b and (b[0] <= 0 or b[1] <= 0 or b[2] >= 128 or b[3] >= 143):
                 touches += 1
             canvas.paste(c, (i * 128, 0))
-        path = OUT / f"{key}-attack.webp"
+        path = OUT / out_name
         canvas.save(path, "WEBP", quality=88, method=6)
-        total += path.stat().st_size
         print(f"{path.name}: {path.stat().st_size/1024:.1f} KB k={k:.3f} touch={touches}")
+        return path.stat().st_size
+
+    for key in hero_keys + enemy_keys:
+        total += build_sheet(key, "_frames_attack", f"{key}-attack.webp")
+    for key in hero_keys:
+        total += build_sheet(key, "_frames_attack_back", f"{key}-attack-back.webp")
+    for key, clips in EXTRA_CLIPS.items():
+        for clip in clips:
+            total += build_sheet(
+                key, f"_frames_attack_{clip}", f"{key}-attack-{clip}.webp"
+            )
+            total += build_sheet(
+                key, f"_frames_attack_back_{clip}", f"{key}-attack-{clip}-back.webp"
+            )
 
     # 新墙构件贴图：与 prop-wall 完全一致的 3 点地面仿射与显示尺寸 (160×144)
     meta = json.loads(

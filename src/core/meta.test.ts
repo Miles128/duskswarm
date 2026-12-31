@@ -126,6 +126,13 @@ describe("局外存档与钱包结算", () => {
     expect(second.totalRuns).toBe(2);
   });
 
+  it("未注入 StorageLike 时回退默认值，纯逻辑不依赖浏览器 localStorage", () => {
+    const meta = createDefaultMeta();
+    meta.walletGold = 88;
+    expect(loadMetaSave()).toEqual(createDefaultMeta());
+    expect(persistMetaSave(meta)).toBe(false);
+  });
+
   it("localStorage 读写往返一致，损坏内容与抛错时安全回退", () => {
     const s = memoryStorage();
     const meta = applyRunResultToMeta(createDefaultMeta(), {

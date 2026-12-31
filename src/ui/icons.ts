@@ -4,6 +4,9 @@ import portraitMageUrl from "../assets/sprites/v2/portrait-mage.webp";
 import portraitPriestUrl from "../assets/sprites/v2/portrait-priest.webp";
 import portraitHunterUrl from "../assets/sprites/v2/portrait-hunter.webp";
 import portraitRogueUrl from "../assets/sprites/v2/portrait-rogue.webp";
+import portraitShamanUrl from "../assets/sprites/v2/portrait-shaman.webp";
+import portraitDemonHunterUrl from "../assets/sprites/v2/portrait-demon-hunter.webp";
+import portraitMonkUrl from "../assets/sprites/v2/portrait-monk.webp";
 
 /**
  * 图标资源（来源与署名见 README.md「第三方素材与许可声明」附录）：
@@ -18,6 +21,32 @@ import classHunter from "../assets/icons/class-hunter.svg?raw";
 import classRogue from "../assets/icons/class-rogue.svg?raw";
 import classPriest from "../assets/icons/class-priest.svg?raw";
 import classPaladin from "../assets/icons/class-paladin.svg?raw";
+import classShaman from "../assets/icons/class-shaman.svg?raw";
+import classDemonHunter from "../assets/icons/class-demon-hunter.svg?raw";
+import classMonk from "../assets/icons/class-monk.svg?raw";
+
+import skillLightningBolt from "../assets/icons/skill-lightning-bolt.svg?raw";
+import skillChainJab from "../assets/icons/skill-chain-jab.svg?raw";
+import skillWarglaiveStrike from "../assets/icons/skill-warglaive-strike.svg?raw";
+import finOverload from "../assets/icons/fin-overload.svg?raw";
+import ultBloodlust from "../assets/icons/ult-bloodlust.svg?raw";
+import ultMetamorphosis from "../assets/icons/ult-metamorphosis.svg?raw";
+import ultDiamondBody from "../assets/icons/ult-diamond-body.svg?raw";
+import skillThunderChain from "../assets/icons/skill-thunder-chain.svg?raw";
+import skillEarthquake from "../assets/icons/skill-earthquake.svg?raw";
+import skillMagmaTotem from "../assets/icons/skill-magma-totem.svg?raw";
+import skillArcChain from "../assets/icons/skill-arc-chain.svg?raw";
+import skillThunderBeam from "../assets/icons/skill-thunder-beam.svg?raw";
+import skillEyeBeam from "../assets/icons/skill-eye-beam.svg?raw";
+import skillGlaiveToss from "../assets/icons/skill-glaive-toss.svg?raw";
+import skillImmolationAura from "../assets/icons/skill-immolation-aura.svg?raw";
+import skillFelRush from "../assets/icons/skill-fel-rush.svg?raw";
+import skillWarglaiveSweep from "../assets/icons/skill-warglaive-sweep.svg?raw";
+import skillCrushingBlow from "../assets/icons/skill-crushing-blow.svg?raw";
+import skillWhirlKick from "../assets/icons/skill-whirl-kick.svg?raw";
+import skillPalmWave from "../assets/icons/skill-palm-wave.svg?raw";
+import skillFlyingKick from "../assets/icons/skill-flying-kick.svg?raw";
+import skillChiBurst from "../assets/icons/skill-chi-burst.svg?raw";
 
 import skillCleave from "../assets/icons/skill-cleave.svg?raw";
 import skillFireball from "../assets/icons/skill-fireball.svg?raw";
@@ -57,6 +86,7 @@ import cardRicochet from "../assets/icons/card-ricochet.svg?raw";
 import cardChainLightning from "../assets/icons/card-chain-lightning.svg?raw";
 import cardManaOrb from "../assets/icons/card-mana-orb.svg?raw";
 import uiDash from "../assets/icons/ui-dash.svg?raw";
+import uiJumpBack from "../assets/icons/ui-jump-back.svg?raw";
 import uiWake from "../assets/icons/ui-wake.svg?raw";
 
 import skillMeteor from "../assets/icons/skill-meteor.svg?raw";
@@ -120,6 +150,9 @@ export const CLASS_ICON: Record<ClassId, string> = {
   rogue: classRogue,
   priest: classPriest,
   paladin: classPaladin,
+  shaman: classShaman,
+  "demon-hunter": classDemonHunter,
+  monk: classMonk,
 };
 
 export const START_SKILL_ICON: Record<ClassId, string> = {
@@ -129,6 +162,9 @@ export const START_SKILL_ICON: Record<ClassId, string> = {
   rogue: skillShadowStrike,
   priest: skillSmite,
   paladin: skillCrusaderStrike,
+  shaman: skillLightningBolt,
+  "demon-hunter": skillWarglaiveStrike,
+  monk: skillChainJab,
 };
 
 export const FINISHER_ICON: Record<ClassId, string> = {
@@ -138,6 +174,9 @@ export const FINISHER_ICON: Record<ClassId, string> = {
   rogue: finEviscerate,
   priest: finHeal,
   paladin: finConsecration,
+  shaman: finOverload,
+  "demon-hunter": finWhirlwind,
+  monk: finEviscerate,
 };
 
 export const ULT_ICON: Record<ClassId, string> = {
@@ -147,6 +186,9 @@ export const ULT_ICON: Record<ClassId, string> = {
   rogue: ultBladeFlurry,
   priest: skillDevouringPlague,
   paladin: ultAvengingWrath,
+  shaman: ultBloodlust,
+  "demon-hunter": ultMetamorphosis,
+  monk: ultDiamondBody,
 };
 
 export const CARD_ICON: Record<string, string> = {
@@ -209,13 +251,27 @@ export const CARD_ICON: Record<string, string> = {
   "talent-paladin-vengeance": ultAvengingWrath,
   "talent-paladin-ardent-defender": skillHolyShield,
   "talent-paladin-reckoning": finConsecration,
+  "talent-demon-hunter-fel-carapace": ultMetamorphosis,
+  "talent-demon-hunter-soul-harvest": cardVitality,
+  "talent-demon-hunter-evasive-leap": skillFelRush,
+  "talent-demon-hunter-relentless-hunt": cardHaste,
+  "talent-shaman-earth-ward": skillEarthquake,
+  "talent-shaman-storm-renewal": cardRegen,
+  "talent-shaman-conduction": skillThunderBeam,
+  "talent-shaman-earth-resonance": skillThunderChain,
+  "talent-monk-drunk-guard": skillHolyShield,
+  "talent-monk-breath": cardVitality,
+  "talent-monk-iron-step": cardSwift,
+  "talent-monk-flowing-dodge": cardHaste,
 };
 
 export const DASH_ICON: string = uiDash;
 
-/** 固定职业主动技能图标（按职业映射；目前仅法师「唤醒」） */
+/** 固定职业主动技能图标（按职业映射：法师「唤醒」/ 萨满「大地护盾」/ 猎人「向后跳跃」） */
 export const CLASS_SKILL_ICON: Partial<Record<ClassId, string>> = {
   mage: uiWake,
+  hunter: uiJumpBack,
+  shaman: skillEarthquake,
 };
 
 /** 特殊地形图标（键为 TileKind，floor / wall 等不显示） */
@@ -261,6 +317,7 @@ export const SKILL_ICON: Record<string, string> = {
   "sword-fall": skillSwordFall,
   "arcane-beam": skillArcaneBeam,
   "wind-piercer": skillWindPiercer,
+  "piercing-shot": skillWindPiercer,
   "hunter-net": skillHunterNet,
   "hunter-backlash": skillHunterBacklash,
   "rogue-backlash": skillRogueBacklash,
@@ -268,6 +325,7 @@ export const SKILL_ICON: Record<string, string> = {
   "blade-dance": skillBladeDance,
   "sacred-halo": skillSacredHalo,
   "seraph-orbit": skillSeraphOrbit,
+  "holy-beacon": skillHolyLance,
   "holy-lance": skillHolyLance,
   "shield-bash": skillShieldBash,
   "avengers-shield": skillShieldBash,
@@ -281,6 +339,21 @@ export const SKILL_ICON: Record<string, string> = {
   vanish: skillVanish,
   "blood-edge": skillBloodEdge,
   "shadow-whip": skillShadowWhip,
+  "thunder-chain": skillThunderChain,
+  earthquake: skillEarthquake,
+  "magma-totem": skillMagmaTotem,
+  "arc-chain": skillArcChain,
+  "thunder-beam": skillThunderBeam,
+  "eye-beam": skillEyeBeam,
+  "glaive-toss": skillGlaiveToss,
+  "immolation-aura": skillImmolationAura,
+  "fel-rush": skillFelRush,
+  "warglaive-sweep": skillWarglaiveSweep,
+  "crushing-blow": skillCrushingBlow,
+  "whirl-kick": skillWhirlKick,
+  "palm-wave": skillPalmWave,
+  "flying-kick": skillFlyingKick,
+  "chi-burst": skillChiBurst,
 };
 
 /**
@@ -311,4 +384,7 @@ export const CLASS_PORTRAIT: Readonly<Record<string, string>> = {
   priest: portraitPriestUrl,
   hunter: portraitHunterUrl,
   rogue: portraitRogueUrl,
+  shaman: portraitShamanUrl,
+  "demon-hunter": portraitDemonHunterUrl,
+  monk: portraitMonkUrl,
 };

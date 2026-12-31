@@ -30,8 +30,11 @@ import {
   applyBasicAttackLifesteal,
   basicAttackDamageMul,
   basicAttackLifestealPct,
+  bloodEdgeHealDamagePct,
   armPerfectDodge,
+  armPostStealthEvasion,
   attackIntervalOf,
+  canAutoCastFinisher,
   canPayEnergy,
   canPayMana,
   canPayRage,
@@ -40,6 +43,8 @@ import {
   noteClassSkillPlayerHit,
   paladinBasicAttackManaGain,
   PALADIN_BASIC_ATTACK_MANA_GAIN,
+  demonHunterBasicAttackManaGain,
+  DEMON_HUNTER_BASIC_ATTACK_MANA_GAIN,
   rageRegenOf,
   regenRage,
   startClassSkill,
@@ -68,6 +73,8 @@ import {
   hasManaResource,
   hasRageResource,
   manaRegenOf,
+  meleeDodgeChanceOf,
+  mergeTimedBonusBuff,
   parseRunSeedParam,
   payEnergy,
   payMana,
@@ -84,12 +91,17 @@ import {
   registerKill,
   resolvePerfectDodge,
   rollEvasion,
+  rollMeleeEvasion,
   skillBaseDamage,
   skillEnergyCostOf,
   skillManaCostOf,
   skillRageCostOf,
   skillRageGainOf,
   sliceAttackSpeedMul,
+  tickFinisherCooldown,
+  triggerAutoFinisher,
+  WARRIOR_FINISHER_COOLDOWN,
+  WARRIOR_FINISHER_RAGE_COST,
   sliceSpeedMultiplier,
   spendReroll,
   startSkillCooldownOf,
@@ -104,6 +116,7 @@ import {
 } from "./run";
 import { getClass } from "./classes";
 import { Rng } from "./rng";
+import { BALANCE } from "./balance";
 
 describe("单局状态与职业被动", () => {
   it("各职业基础生命与被动生效", () => {
@@ -124,10 +137,19 @@ describe("单局状态与职业被动", () => {
     expect(hunter.modifiers.critChance).toBeCloseTo(0.13);
 
     const rogue = createRun("rogue");
-    expect(rogue.modifiers.critDmgMul).toBeCloseTo(2.25);
+    expect(rogue.modifiers.critDmgMul).toBeCloseTo(2);
+    expect(rogue.modifiers.meleeDodgeChance).toBeCloseTo(0.1);
 
     const priest = createRun("priest");
     expect(priest.modifiers.regen).toBeCloseTo(0.6);
+
+    const shaman = createRun("shaman");
+    expect(shaman.modifiers.rageRegenAdd).toBeCloseTo(1);
+
+    const dh = createRun("demon-hunter");
+    expect(dh.modifiers.damageMul).toBeCloseTo(1);
+    expect(dh.modifiers.critChance).toBeCloseTo(0.1);
+    expect(dh.modifiers.meleeDodgeChance).toBeCloseTo(0.05);
   });
 
   it("createModifiers 默认值", () => {
@@ -292,22 +314,29 @@ describe("受击、护盾与大招增益", () => {
     const hunter = createRun("hunter");
     expect(ultAttackSpeedMul(hunter)).toBe(1);
     expect(ultCritBonus(hunter)).toBe(0);
-    hunter.ultTimer = 6;
+    hunter.ultTimer = 8;
     expect(ultAttackSpeedMul(hunter)).toBeCloseTo(2);
     expect(ultCritBonus(hunter)).toBeCloseTo(0.2);
 
     const rogue = createRun("rogue");
-    rogue.ultTimer = 5;
+    rogue.ultTimer = 8;
     expect(ultAttackSpeedMul(rogue)).toBeCloseTo(1.7);
     expect(ultCritBonus(rogue)).toBeCloseTo(0.1);
 
     const paladin = createRun("paladin");
     expect(ultDamageMul(paladin)).toBe(1);
     paladin.ultTimer = 6;
-    expect(ultDamageMul(paladin)).toBeCloseTo(1.5);
-    expect(ultRegenPerSec(paladin)).toBeCloseTo(paladin.maxHp * 0.02);
+    expect(ultDamageMul(paladin)).toBe(1);
+    expect(ultDamageTakenMul(paladin)).toBe(0);
+    expect(ultRegenPerSec(paladin)).toBeCloseTo(paladin.maxHp * 0.05);
+    const pBefore = paladin.hp;
+    paladin.hp = 50;
+    expect(applyDamage(paladin, 999)).toBe(0);
+    expect(paladin.hp).toBe(50);
+    paladin.hp = pBefore;
     paladin.ultTimer = 0;
     expect(ultRegenPerSec(paladin)).toBe(0);
+    expect(ultDamageTakenMul(paladin)).toBeCloseTo(1);
 
     const mage = createRun("mage");
     mage.ultTimer = 3;
@@ -321,10 +350,10 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     const run = createRun("warrior");
     grantUltShield(run, ULT_WARRIOR_SHIELD_PCT, run.classDef.ultimate.duration);
     expect(run.shield).toBeCloseTo(run.maxHp * 0.2);
-    expect(run.shieldTimer).toBe(5);
+    expect(run.shieldTimer).toBe(8);
     grantUltShield(run, 0.5, 3);
     expect(run.shield).toBeCloseTo(run.maxHp * 0.6);
-    expect(run.shieldTimer).toBe(5);
+    expect(run.shieldTimer).toBe(8);
 
     expect(ULT_WARRIOR_SHIELD_PCT).toBeCloseTo(0.2);
     expect(ULT_WARRIOR_SLOW_PCT).toBeCloseTo(0.5);
@@ -332,9 +361,9 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(ULT_WARRIOR_SLOW_RADIUS).toBe(6);
   });
 
-  it("暴风雪每 0.4 秒跳伤 45 并吃伤害修饰器，持续时长读职业配置 5 秒", () => {
+  it("暴风雪每 0.4 秒跳伤 45 并吃伤害修饰器，持续时长读职业配置 8 秒", () => {
     const run = createRun("mage");
-    expect(run.classDef.ultimate.duration).toBe(5);
+    expect(run.classDef.ultimate.duration).toBe(8);
     expect(ULT_MAGE_TICK_INTERVAL).toBeCloseTo(0.4);
     expect(ULT_MAGE_TICK_DAMAGE).toBeCloseTo(45);
     expect(ultMageTickDamage(run)).toBeCloseTo(45);
@@ -344,13 +373,13 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(ultMageTickDamage(run)).toBeCloseTo(135);
   });
 
-  it("牧师大招改为噬灵瘟疫：半径 9、基础 35 DPS、持续 6 秒、不致死且按 5% 伤害回血", () => {
+  it("牧师大招改为噬灵瘟疫：半径 9、基础 35 DPS、持续 8 秒、不致死且按 5% 伤害回血", () => {
     const run = createRun("priest");
     expect(run.classDef.ultimate.name).toBe("噬灵瘟疫");
-    expect(run.classDef.ultimate.cooldown).toBe(30);
+    expect(run.classDef.ultimate.cooldown).toBe(40);
     expect(ULT_PRIEST_PLAGUE_RADIUS).toBe(9);
     expect(ULT_PRIEST_PLAGUE_DOT_DPS).toBe(35);
-    expect(ULT_PRIEST_PLAGUE_DOT_DURATION).toBe(6);
+    expect(ULT_PRIEST_PLAGUE_DOT_DURATION).toBe(8);
     expect(ULT_PRIEST_PLAGUE_LIFESTEAL_PCT).toBeCloseTo(0.05, 8);
     expect(ultPriestPlagueDps(run)).toBeCloseTo(35);
     run.modifiers.damageMul = 2;
@@ -369,7 +398,7 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     expect(rogueBladeStormTickDamage(rogue)).toBeCloseTo(145.2);
   });
 
-  it("剑刃乱舞脉冲计时：非潜行或未开启大招不计跳并重置，5 秒大招恰好结算 10 跳且结束后清零", () => {
+  it("剑刃乱舞脉冲计时：非潜行或未开启大招不计跳并重置，8 秒大招恰好结算 16 跳且结束后清零", () => {
     const mage = createRun("mage");
     mage.ultTimer = 5;
     mage.ultPulseTimer = 0.4;
@@ -385,11 +414,11 @@ describe("大招附加效果与剑刃乱舞纯逻辑", () => {
     rogue.ultPulseTimer = 0.15;
     let totalTicks = 0;
     const dt = 0.05;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 160; i++) {
       totalTicks += tickRogueBladeStorm(rogue, dt);
       rogue.ultTimer = Math.max(0, rogue.ultTimer - dt);
     }
-    expect(totalTicks).toBe(10);
+    expect(totalTicks).toBe(16);
     expect(rogue.ultPulseTimer).toBeGreaterThan(0);
     expect(tickRogueBladeStorm(rogue, 0.05)).toBe(0);
     expect(rogue.ultPulseTimer).toBe(0);
@@ -647,6 +676,49 @@ describe("法力条与主动技能冷却", () => {
     expect(skillRageGainOf(warrior, {})).toBe(0);
   });
 
+  it("狂怒旋风：怒气满 100 触发，半径 8 格 1 倍武器伤害，耗 40 怒气并进入 10 秒冷却（受 cooldownMul 缩短）", () => {
+    expect(WARRIOR_FINISHER_RAGE_COST).toBe(40);
+    expect(WARRIOR_FINISHER_COOLDOWN).toBe(10);
+    expect(BALANCE.run.warriorFinisherRadius).toBe(8);
+    expect(BALANCE.run.warriorFinisherDamageMul).toBe(1);
+    const warrior = createRun("warrior");
+    warrior.resource = 99;
+    expect(canAutoCastFinisher(warrior)).toBe(false);
+    expect(triggerAutoFinisher(warrior)).toBe(false);
+    expect(warrior.resource).toBe(99);
+    expect(warrior.finisherCooldown).toBe(0);
+
+    warrior.resource = warrior.classDef.resource.max;
+    warrior.time = 12.5;
+    expect(canAutoCastFinisher(warrior)).toBe(true);
+    expect(triggerAutoFinisher(warrior)).toBe(true);
+    expect(warrior.resource).toBeCloseTo(60);
+    expect(warrior.finisherCooldown).toBeCloseTo(10);
+    expect(warrior.lastFinisherTime).toBe(12.5);
+    expect(canAutoCastFinisher(warrior)).toBe(false);
+
+    // 冷却期间怒气再次回满也不触发，冷却结束后才可再次自动释放
+    warrior.resource = warrior.classDef.resource.max;
+    expect(triggerAutoFinisher(warrior)).toBe(false);
+    expect(warrior.resource).toBe(warrior.classDef.resource.max);
+    tickFinisherCooldown(warrior, 9.5);
+    expect(canAutoCastFinisher(warrior)).toBe(false);
+    tickFinisherCooldown(warrior, 0.5);
+    expect(warrior.finisherCooldown).toBe(0);
+    expect(canAutoCastFinisher(warrior)).toBe(true);
+
+    const hasted = createRun("warrior");
+    hasted.modifiers.cooldownMul = 0.8;
+    hasted.resource = hasted.classDef.resource.max;
+    expect(triggerAutoFinisher(hasted)).toBe(true);
+    expect(hasted.finisherCooldown).toBeCloseTo(8);
+
+    const mage = createRun("mage");
+    mage.finisherCooldown = 0;
+    expect(canAutoCastFinisher(mage)).toBe(false);
+    expect(triggerAutoFinisher(mage)).toBe(false);
+  });
+
   it("初始技能主动冷却时长复用攻速 / 大招攻速公式", () => {
     const run = createRun("warrior");
     const skill = run.classDef.startSkill;
@@ -654,7 +726,7 @@ describe("法力条与主动技能冷却", () => {
     run.modifiers.attackSpeedMul = 2;
     expect(startSkillCooldownOf(run)).toBeCloseTo(skill.cooldown / 2);
     const hunter = createRun("hunter");
-    hunter.ultTimer = 6;
+    hunter.ultTimer = 8;
     expect(startSkillCooldownOf(hunter)).toBeCloseTo(
       hunter.classDef.startSkill.cooldown / 2,
     );
@@ -715,17 +787,41 @@ describe("职业回蓝机制（唤醒 / 圣骑士普攻 / 牧师溢出治疗 / �
     expect(noteClassSkillPlayerHit(run)).toBe(false);
   });
 
-  it("唤醒为法师专属：其他职业无法施放，且冷却吃 cooldownMul", () => {
-    const hunter = createRun("hunter");
-    expect(canStartClassSkill(hunter)).toBe(false);
-    expect(startClassSkill(hunter)).toBe(false);
-    tickClassSkill(hunter, 1);
-    expect(noteClassSkillPlayerHit(hunter)).toBe(false);
+  it("唤醒为法师专属：无固定职业技能的职业无法施放，且冷却吃 cooldownMul", () => {
+    const warrior = createRun("warrior");
+    expect(canStartClassSkill(warrior)).toBe(false);
+    expect(startClassSkill(warrior)).toBe(false);
+    tickClassSkill(warrior, 1);
+    expect(noteClassSkillPlayerHit(warrior)).toBe(false);
 
     const mage = createRun("mage");
     mage.modifiers.cooldownMul = 0.8;
     expect(startClassSkill(mage)).toBe(true);
     expect(mage.classSkillCooldown).toBeCloseTo(30 * 0.8);
+  });
+
+  it("猎人向后跳跃：瞬发回复 10% 最大生命，10 秒冷却吃 cooldownMul，不进入持续状态", () => {
+    const hunter = createRun("hunter");
+    hunter.hp = hunter.maxHp * 0.5;
+    expect(canStartClassSkill(hunter)).toBe(true);
+    expect(startClassSkill(hunter)).toBe(true);
+    expect(hunter.hp).toBeCloseTo(hunter.maxHp * 0.6, 6);
+    expect(hunter.classSkillCooldown).toBeCloseTo(10, 8);
+    expect(hunter.classSkillTimer).toBe(0);
+    expect(hunter.classSkillCharges).toBe(0);
+    expect(canStartClassSkill(hunter)).toBe(false);
+    expect(startClassSkill(hunter)).toBe(false);
+
+    hunter.classSkillCooldown = 0;
+    hunter.hp = hunter.maxHp * 0.95;
+    hunter.modifiers.cooldownMul = 0.5;
+    expect(startClassSkill(hunter)).toBe(true);
+    expect(hunter.hp).toBeCloseTo(hunter.maxHp, 6);
+    expect(hunter.classSkillCooldown).toBeCloseTo(5, 8);
+    expect(hunter.totalHealed).toBeCloseTo(
+      hunter.maxHp * 0.1 + hunter.maxHp * 0.05,
+      6,
+    );
   });
 
   it("圣骑士普通攻击每次回复 5 点法力，夹紧上限；其他职业为 0", () => {
@@ -741,6 +837,21 @@ describe("职业回蓝机制（唤醒 / 圣骑士普攻 / 牧师溢出治疗 / �
     mage.resource = 10;
     expect(paladinBasicAttackManaGain(mage)).toBe(0);
     expect(mage.resource).toBe(10);
+  });
+
+  it("恶魔猎手战刃斩每次命中回复 1 点邪能，夹紧上限；其他职业为 0", () => {
+    expect(DEMON_HUNTER_BASIC_ATTACK_MANA_GAIN).toBe(1);
+    const dh = createRun("demon-hunter");
+    dh.resource = 10;
+    expect(demonHunterBasicAttackManaGain(dh)).toBe(1);
+    expect(dh.resource).toBe(11);
+    dh.resource = dh.classDef.resource.max;
+    expect(demonHunterBasicAttackManaGain(dh)).toBe(0);
+    expect(dh.resource).toBe(dh.classDef.resource.max);
+    const paladin = createRun("paladin");
+    paladin.resource = 10;
+    expect(demonHunterBasicAttackManaGain(paladin)).toBe(0);
+    expect(paladin.resource).toBe(10);
   });
 
   it("牧师溢出治疗按 100% 转化为法力，非牧师不转化；实际回复量仍计入 totalHealed", () => {
@@ -805,17 +916,22 @@ describe("潜行者终结技增益（切割 / 烟幕 / 暗影步）", () => {
     run.bloodTimer = 12;
     run.bloodDmgMul = 1.6;
     run.bloodHealPct = 0.1;
+    run.bloodHealDmgPct = 0.1;
     expect(basicAttackDamageMul(run)).toBeCloseTo(1.6, 8);
     expect(basicAttackLifestealPct(run)).toBeCloseTo(0.1, 8);
+    expect(bloodEdgeHealDamagePct(run)).toBeCloseTo(0.1, 8);
     tickCombatBuffs(run, 10);
     expect(run.bloodTimer).toBeCloseTo(2, 8);
     expect(basicAttackDamageMul(run)).toBeCloseTo(1.6, 8);
+    expect(bloodEdgeHealDamagePct(run)).toBeCloseTo(0.1, 8);
     tickCombatBuffs(run, 3);
     expect(run.bloodTimer).toBe(0);
     expect(run.bloodDmgMul).toBe(1);
     expect(run.bloodHealPct).toBe(0);
+    expect(run.bloodHealDmgPct).toBe(0);
     expect(basicAttackDamageMul(run)).toBe(1);
     expect(basicAttackLifestealPct(run)).toBe(0);
+    expect(bloodEdgeHealDamagePct(run)).toBe(0);
   });
 
   it("血刃普攻吸血：按实际造成伤害的 10% 回血，满血溢出截断且未生效为 0", () => {
@@ -847,6 +963,45 @@ describe("潜行者终结技增益（切割 / 烟幕 / 暗影步）", () => {
     expect(run.evasionTimer).toBe(0);
     expect(run.evasionBonus).toBe(0);
     expect(rollEvasion(run, new Rng(7))).toBe(false);
+  });
+
+  it("潜行者近战闪避：常驻 10%，烟雾弹隐身结束后 4 秒内叠加至 60% 并到期复位", () => {
+    const run = createRun("rogue");
+    expect(meleeDodgeChanceOf(run)).toBeCloseTo(0.1);
+    armPostStealthEvasion(run, 0.5, 4, true);
+    run.stealthTimer = 4;
+    tickCombatBuffs(run, 2);
+    expect(run.stealthTimer).toBeCloseTo(2);
+    expect(run.meleeEvasionTimer).toBe(0);
+    expect(meleeDodgeChanceOf(run)).toBeCloseTo(0.1);
+    tickCombatBuffs(run, 2);
+    expect(run.stealthTimer).toBe(0);
+    expect(run.pendingPostStealthEvasion).toBe(false);
+    expect(run.meleeEvasionTimer).toBeCloseTo(4);
+    expect(meleeDodgeChanceOf(run)).toBeCloseTo(0.6);
+    expect(run.evasionTimer).toBe(0);
+
+    const rngA = new Rng(11);
+    const expected = new Rng(11).next() < 0.6;
+    expect(rollMeleeEvasion(run, rngA)).toBe(expected);
+
+    // 隐身被主动出手打破同样会启动窗口
+    armPostStealthEvasion(run, 0.5, 4, true);
+    run.stealthTimer = 0;
+    run.meleeEvasionTimer = 0;
+    run.meleeEvasionBonus = 0;
+    tickCombatBuffs(run, 0.1);
+    expect(run.meleeEvasionTimer).toBeCloseTo(4);
+    expect(run.meleeEvasionBonus).toBeCloseTo(0.5);
+    tickCombatBuffs(run, 4);
+    expect(run.meleeEvasionTimer).toBe(0);
+    expect(run.meleeEvasionBonus).toBe(0);
+    expect(meleeDodgeChanceOf(run)).toBeCloseTo(0.1);
+
+    // 无窗口时仍有常驻 10% 基础闪避
+    const rngB = new Rng(23);
+    const baseExpected = new Rng(23).next() < 0.1;
+    expect(rollMeleeEvasion(run, rngB)).toBe(baseExpected);
   });
 
   it("暗影步必暴击标记只能消费一次；残影计时到期清零", () => {
@@ -979,6 +1134,45 @@ describe("回归：减速覆盖与非有限输入保护", () => {
     grantShield(run, 0.3, 2);
     expect(run.shield).toBeCloseTo(run.maxHp * 0.6);
     expect(run.shieldTimer).toBe(4);
+  });
+});
+
+describe("回归：限时增益合并与非有限 dt 防护", () => {
+  it("隐身结束闪避增益不拼接不同倍率与时长", () => {
+    expect(mergeTimedBonusBuff(1, 0.5, 4, 0.3)).toEqual({
+      timer: 1,
+      bonus: 0.5,
+    });
+    expect(mergeTimedBonusBuff(1, 0.3, 4, 0.5)).toEqual({
+      timer: 4,
+      bonus: 0.5,
+    });
+    expect(mergeTimedBonusBuff(1, 0.5, 4, 0.5)).toEqual({
+      timer: 4,
+      bonus: 0.5,
+    });
+    const run = createRun("rogue");
+    run.meleeEvasionTimer = 1;
+    run.meleeEvasionBonus = 0.5;
+    run.pendingPostStealthEvasion = true;
+    run.pendingPostStealthEvasionDuration = 4;
+    run.pendingPostStealthEvasionBonus = 0.3;
+    run.pendingPostStealthEvasionMeleeOnly = true;
+    tickCombatBuffs(run, 0.1);
+    expect(run.meleeEvasionTimer).toBeCloseTo(0.9, 6);
+    expect(run.meleeEvasionBonus).toBeCloseTo(0.5, 6);
+  });
+
+  it("NaN dt 不污染终结技冷却与战斗增益计时", () => {
+    const run = createRun("warrior");
+    run.finisherCooldown = 5;
+    tickFinisherCooldown(run, Number.NaN);
+    expect(run.finisherCooldown).toBe(5);
+    run.sliceTimer = 5;
+    run.bloodTimer = 5;
+    tickCombatBuffs(run, Number.NaN);
+    expect(run.sliceTimer).toBe(5);
+    expect(run.bloodTimer).toBe(5);
   });
 });
 

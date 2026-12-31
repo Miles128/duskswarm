@@ -3,6 +3,7 @@
  * 场景层消费动作列表驱动弹幕、预警爆炸、召唤与冲锋，并负责碰撞与表现。
  */
 import { BALANCE } from "./balance";
+import { enemyDamageScale } from "./spawn";
 import bossesJson from "../data/bosses.json";
 export type BossKindId = "warden" | "magma-lord" | "frost-lich";
 export type BossAbilityKind = "charge" | "ring" | "fan" | "blasts" | "summon";
@@ -70,6 +71,7 @@ export const BOSS_ENDLESS_INTERVAL = BALANCE.boss.bossEndlessInterval;
 export const VICTORY_BOSS_KILLS = BALANCE.boss.victoryBossKills;
 
 const BASE_HP_AT_3MIN = BALANCE.boss.baseHpAt3Min;
+export const BOSS_HP_MUL = BALANCE.boss.hpMul;
 
 const BOSS_ABILITIES: readonly BossAbilityKind[] = [
   "charge",
@@ -142,6 +144,7 @@ export function bossMaxHp(spawnIndex: number, time: number): number {
   const cycle = Math.floor(Math.max(0, spawnIndex) / BOSS_ORDER.length);
   const base =
     BASE_HP_AT_3MIN *
+    BOSS_HP_MUL *
     (BALANCE.boss.hpCycleBase + BALANCE.boss.hpCycleStep * idxInCycle);
   const timeScale =
     1 + Math.max(0, time - BOSS_FIRST_TIME) * BALANCE.boss.hpTimeScalePerSec;
@@ -162,13 +165,13 @@ export function bossSpecForSpawn(
   xp: number;
 } {
   const def = BOSS_DEFS[bossKindForIndex(spawnIndex)];
-  const cycle = Math.floor(Math.max(0, spawnIndex) / BOSS_ORDER.length);
+  // 与普通怪共用同一条伤害时间倍率；以首次出场（180 秒）为锚点归一，保持 3 分钟基础伤害不变。
   const timeDmgMul =
-    1 + Math.max(0, time - BOSS_FIRST_TIME) * BALANCE.boss.dmgTimeScalePerSec;
+    enemyDamageScale(Math.max(BOSS_FIRST_TIME, time)) /
+    enemyDamageScale(BOSS_FIRST_TIME);
   return {
     maxHp: bossMaxHp(spawnIndex, time),
-    damage:
-      def.damage * timeDmgMul * (1 + cycle * BALANCE.boss.dmgEndlessCycleMul),
+    damage: def.damage * timeDmgMul,
     radius: def.radius,
     scale: def.scale,
     speed: def.speed,

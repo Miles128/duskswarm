@@ -171,7 +171,7 @@ describe("8 件圣遗物触发与数值钩子", () => {
     let procs = 0;
     for (let i = 0; i < 11; i++) if (relicSkillCastProc(r)) procs += 1;
     expect(procs).toBe(2);
-    expect(stormRingBaseDamage(10)).toBeCloseTo(140);
+    expect(stormRingBaseDamage(10)).toBeCloseTo(84);
     expect(stormRingDamageMul(r)).toBeCloseTo(1);
     r.relics.stars["storm-ring"] = 2;
     expect(stormRingDamageMul(r)).toBeCloseTo(1.6);
@@ -223,11 +223,13 @@ describe("8 件圣遗物触发与数值钩子", () => {
     expect(greedPickupMul(createRun("mage"))).toBe(1);
   });
 
-  it("磁暴核心伤害对普通怪附加当前生命比例、对 Boss 只取固定部分，初始固定伤害已砍半", () => {
+  it("磁暴核心伤害对普通怪附加当前生命比例、对 Boss 只取固定部分，伤害已降至约 30%", () => {
     const mob = magnetCoreDamage(1000, false, 5, 1);
     const boss = magnetCoreDamage(100000, true, 5, 1);
     expect(mob).toBeGreaterThan(boss);
-    expect(magnetCoreDamage(0, true, 1, 1)).toBeCloseTo(26.5);
+    expect(mob).toBeCloseTo(72.75);
+    expect(boss).toBeCloseTo(12.75);
+    expect(magnetCoreDamage(0, true, 1, 1)).toBeCloseTo(7.95);
     expect(magnetCoreDamage(0, false, 5, 2)).toBeGreaterThan(
       magnetCoreDamage(0, false, 5, 1),
     );

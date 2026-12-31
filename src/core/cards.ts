@@ -110,6 +110,9 @@ const TALENT_CLASS_IDS: readonly ClassId[] = [
   "rogue",
   "priest",
   "paladin",
+  "shaman",
+  "demon-hunter",
+  "monk",
 ];
 const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
   "blade",
@@ -159,6 +162,18 @@ const KNOWN_CARD_IDS: ReadonlySet<string> = new Set([
   "talent-paladin-vengeance",
   "talent-paladin-ardent-defender",
   "talent-paladin-reckoning",
+  "talent-demon-hunter-fel-carapace",
+  "talent-demon-hunter-soul-harvest",
+  "talent-demon-hunter-evasive-leap",
+  "talent-demon-hunter-relentless-hunt",
+  "talent-shaman-earth-ward",
+  "talent-shaman-storm-renewal",
+  "talent-shaman-conduction",
+  "talent-shaman-earth-resonance",
+  "talent-monk-drunk-guard",
+  "talent-monk-breath",
+  "talent-monk-iron-step",
+  "talent-monk-flowing-dodge",
 ]);
 
 const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
@@ -238,6 +253,18 @@ const REQUIRED_CARD_PARAMS: Record<string, readonly string[]> = {
     "cooldown",
   ],
   "talent-paladin-reckoning": ["chance", "damageBonus"],
+  "talent-demon-hunter-fel-carapace": ["transformExtraDr", "transformHealPct"],
+  "talent-demon-hunter-soul-harvest": ["killHealPct"],
+  "talent-demon-hunter-evasive-leap": ["dashShieldPct", "shieldDuration"],
+  "talent-demon-hunter-relentless-hunt": ["killUltCdCut"],
+  "talent-shaman-earth-ward": ["earthExtraDr", "earthHealBonusPct"],
+  "talent-shaman-storm-renewal": ["finisherHealPct"],
+  "talent-shaman-conduction": ["pct", "duration"],
+  "talent-shaman-earth-resonance": ["earthDamageBonus"],
+  "talent-monk-drunk-guard": ["shieldDr"],
+  "talent-monk-breath": ["healPctPerCombo"],
+  "talent-monk-iron-step": ["dashGuardDur", "dashGuardDr"],
+  "talent-monk-flowing-dodge": ["perfectDodgeHealPct", "perfectDodgeResource"],
 };
 
 /** 卡池抽干后的无限兜底卡 id（不进常规 eligibleCards，仅抽空时出现） */
@@ -532,6 +559,48 @@ function applyCardEffect(
     case "talent-paladin-reckoning":
       run.modifiers.reckoningChance = p.chance!;
       run.modifiers.reckoningDamageMul = 1 + p.damageBonus!;
+      break;
+    case "talent-demon-hunter-fel-carapace":
+      run.modifiers.dhTransformExtraDr = p.transformExtraDr!;
+      run.modifiers.dhTransformHealPct = p.transformHealPct!;
+      break;
+    case "talent-demon-hunter-soul-harvest":
+      run.modifiers.dhKillHealPct = p.killHealPct!;
+      break;
+    case "talent-demon-hunter-evasive-leap":
+      run.modifiers.dhDashShieldPct = p.dashShieldPct!;
+      run.modifiers.dhDashShieldDur = p.shieldDuration!;
+      break;
+    case "talent-demon-hunter-relentless-hunt":
+      run.modifiers.dhKillUltCdCut = p.killUltCdCut!;
+      break;
+    case "talent-shaman-earth-ward":
+      run.modifiers.shamanEarthExtraDr = p.earthExtraDr!;
+      run.modifiers.shamanEarthHealBonusPct = p.earthHealBonusPct!;
+      break;
+    case "talent-shaman-storm-renewal":
+      run.modifiers.shamanFinisherHealPct = p.finisherHealPct!;
+      break;
+    case "talent-shaman-conduction":
+      run.modifiers.critDotPct = p.pct!;
+      run.modifiers.critDotDur = p.duration!;
+      break;
+    case "talent-shaman-earth-resonance":
+      run.modifiers.shamanEarthDamageBonus = p.earthDamageBonus!;
+      break;
+    case "talent-monk-drunk-guard":
+      run.modifiers.monkShieldDr = p.shieldDr!;
+      break;
+    case "talent-monk-breath":
+      run.modifiers.monkComboHealPct = p.healPctPerCombo!;
+      break;
+    case "talent-monk-iron-step":
+      run.modifiers.dashGuardDuration = p.dashGuardDur!;
+      run.modifiers.dashGuardDr = p.dashGuardDr!;
+      break;
+    case "talent-monk-flowing-dodge":
+      run.modifiers.perfectDodgeExtraHealPct = p.perfectDodgeHealPct!;
+      run.modifiers.perfectDodgeExtraResource = p.perfectDodgeResource!;
       break;
     default:
       throw new Error(`卡牌缺少效果实现：${id}`);

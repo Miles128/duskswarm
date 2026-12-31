@@ -1,9 +1,10 @@
 /**
- * 分块地面烘焙池（场景层）：16×16 世界格一个 RenderTexture，按视口加载与回收。
- * v2 使用 Canvas 2D 合成真实材质纹理 + 有机遮罩边界 + 石台切边立面与檐口；legacy 保留旧版单格贴图。
+ * 分块地面烘焙池（场景层）：16×16 世界格一块独占 CanvasTexture 槽位，按视口加载与回收。
+ * v2 使用 Canvas 2D 合成真实材质纹理 + 有机遮罩边界 + 石台切边立面与檐口；legacy 保留旧版 RenderTexture 单格贴图。
  */
 import Phaser from "phaser";
 import { TILE_VARIANTS } from "./BootScene";
+import { BALANCE } from "../core/balance";
 import { ISO_K } from "../core/iso";
 import {
   blocksProjectile,
@@ -15,6 +16,8 @@ import {
 import {
   groundDecalPick,
   groundFloorMaterialKey,
+  groundMacroFlip,
+  groundPaletteFor,
   GROUND_MAT_PERIOD_H,
   GROUND_MAT_PERIOD_W,
   type ArtStyleSpec,
@@ -29,12 +32,13 @@ const OV_W = CHUNK_W / OVERLAY_SCALE; // 320
 const OV_H = CHUNK_H / OVERLAY_SCALE; // 160
 
 const GRID_SPAN = 44;
-const RT_POOL_MAX = 32;
+/** 地面分块槽位上限（同时覆盖 4K/超宽屏预取所需的约 42 块，参数集中在 balance.json） */
+const RT_POOL_MAX = BALANCE.scene.maxGroundChunks;
 const CHUNK_TEX_PREFIX = "__ground_chunk_slot_";
 const BAKE_BUDGET_PER_FRAME = 3;
 const PREFETCH_MARGIN_PX = 220;
 
-/** 覆盖地形类别：0 草丛 / 1 毒沼 / 2 深水 / 3 土路 / 4 熔岩 / 5 冰面 / 6 墙区权重；-1 为基础地面 */
+/** 覆盖地形类别：0 草丛 / 1 毒沼 / 2 深水 / 3 土路 / 4 熔岩 / 5 冰面 / 6 墙区权重 / 7 阻挡物（树/石柱/开放残墙）；-1 为基础地面 */
 function paintCategory(kind: TileKind): number {
   if (kind === "grass") return 0;
   if (kind === "swamp") return 1;
@@ -43,6 +47,7 @@ function paintCategory(kind: TileKind): number {
   if (kind === "lava") return 4;
   if (kind === "ice") return 5;
   if (kind === "wall") return 6;
+  if (kind === "tree" || kind === "pillar") return 7;
   return -1;
 }
 
@@ -161,7 +166,7 @@ export class GroundChunkPool {
   private readonly alphaLut: Uint32Array;
   private readonly gridBuf = new Int8Array(GRID_SPAN * GRID_SPAN);
   private readonly catCov: Float32Array[] = Array.from(
-    { length: 7 },
+    { length: 8 },
     () => new Float32Array(OV_W * OV_H),
   );
   private readonly alphaWork = new Float32Array(OV_W * OV_H);
@@ -450,11 +455,11 @@ export class GroundChunkPool {
         if (kind === "wall") {
           const st = structureAt(map, wx, wy);
           // 封闭建筑：整块占地按墙体权重渲染成深色基座，屋顶淡出时不露出“可走地板”的假象；
-          // 开放建筑：墙格下面铺地板，由 StructurePool 画立面。
+          // 开放建筑：墙格下面铺地板，由 StructurePool 画立面，并作为阻挡物投射柔和接触阴影。
           grid[gy * GRID_SPAN + gx] = st
             ? st.roofed
               ? 6
-              : -1
+              : 7
             : paintCategory(kind);
         } else {
           grid[gy * GRID_SPAN + gx] = paintCategory(kind);
@@ -475,6 +480,7 @@ export class GroundChunkPool {
     const c4 = this.catCov[4]!;
     const c5 = this.catCov[5]!;
     const c6 = this.catCov[6]!;
+    const c7 = this.catCov[7]!;
     let idx = 0;
     for (let py = 0; py < OV_H; py++) {
       const sy = top + (py + 0.5) * OVERLAY_SCALE;
@@ -509,6 +515,7 @@ export class GroundChunkPool {
         let w4 = 0;
         let w5 = 0;
         let w6 = 0;
+        let w7 = 0;
         for (let iy = iyMin; iy <= iyMax; iy++) {
           const dy = wy - (iy + 0.5);
           for (let ix = ixMin; ix <= ixMax; ix++) {
@@ -526,10 +533,11 @@ export class GroundChunkPool {
             else if (cat === 3) w3 += w;
             else if (cat === 4) w4 += w;
             else if (cat === 5) w5 += w;
-            else w6 += w;
+            else if (cat === 6) w6 += w;
+            else w7 += w;
           }
         }
-        const total = base + w0 + w1 + w2 + w3 + w4 + w5 + w6;
+        const total = base + w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7;
         if (total <= 1e-6) continue;
         const inv = 1 / total;
         c0[idx] = w0 * inv;
@@ -539,6 +547,7 @@ export class GroundChunkPool {
         c4[idx] = w4 * inv;
         c5[idx] = w5 * inv;
         c6[idx] = w6 * inv;
+        c7[idx] = w7 * inv;
       }
     }
   }
@@ -550,6 +559,7 @@ export class GroundChunkPool {
     slot: ChunkSlot,
   ): void {
     const wilds = map.theme === "wilds";
+    const palette = groundPaletteFor(map.theme);
     const ctx = slot.ctx;
     const bounds = rectWorldTileBounds(left, top);
     const minTx = bounds.minTx;
@@ -587,9 +597,31 @@ export class GroundChunkPool {
         aw[i] =
           smoothStep(0.08, 0.28, c) * (1 - smoothStep(0.4, 0.64, c)) * 0.32;
       }
-      this.applyMaskLayer(ctx, "#10131c", true, left, top, true);
+      this.applyMaskLayer(ctx, palette.wallAO, true, left, top, true);
     } else {
       this.fillMaterial(ctx, groundFloorMaterialKey("wilds"), left, top);
+    }
+
+    // 世界低频宏变化（soft-light 中性灰）：拉长底材重复周期，打破 640×320 周期感；
+    // 按分块坐标哈希做水平/垂直翻转相位，2×2 分块内各不相同。?fx=low 跳过以节省烘焙耗时。
+    if (!this.art.fxLow) {
+      const macroImg = this.scene.textures
+        .get("mat-macro-overlay")
+        .getSourceImage() as CanvasImageSource;
+      const flip = groundMacroFlip(
+        Math.round(left / CHUNK_W),
+        Math.round(top / CHUNK_H),
+      );
+      ctx.save();
+      ctx.globalCompositeOperation = "soft-light";
+      ctx.globalAlpha = 0.72;
+      ctx.imageSmoothingEnabled = true;
+      if (flip.flipX || flip.flipY) {
+        ctx.translate(flip.flipX ? CHUNK_W : 0, flip.flipY ? CHUNK_H : 0);
+        ctx.scale(flip.flipX ? -1 : 1, flip.flipY ? -1 : 1);
+      }
+      ctx.drawImage(macroImg, 0, 0, CHUNK_W, CHUNK_H);
+      ctx.restore();
     }
 
     const alpha = this.alphaWork;
@@ -636,24 +668,33 @@ export class GroundChunkPool {
       }
       this.applyMaskLayer(ctx, "mat-mud-wilds", false, left, top, true);
       paintSolid(2, 0.46, 0.56, "mat-water");
-      paintBand(2, 0.4, 0.46, 0.54, 0.6, "#b8e8f2", true, 0.85);
+      paintBand(2, 0.4, 0.46, 0.54, 0.6, palette.waterFoam, true, 0.85);
     }
 
     // 2) 毒沼：墨泥外缘 + 沼泥泡环主体
-    paintBand(1, 0.28, 0.4, 0.44, 0.54, "#202c19", true, 0.72);
+    paintBand(1, 0.28, 0.4, 0.44, 0.54, palette.swampRim, true, 0.72);
     paintSolid(1, 0.44, 0.58, "mat-swamp");
 
     // 3) 冰面：清透冰晶主体 + 白霜细边
     paintSolid(5, 0.47, 0.55, "mat-ice");
-    paintBand(5, 0.43, 0.48, 0.53, 0.58, "#e8f6fc", true, 0.65);
+    paintBand(5, 0.43, 0.48, 0.53, 0.58, palette.iceEdge, true, 0.65);
 
     // 4) 熔岩：柔和暖色热晕 + 窄焦壳边 + 亮岩浆暗浮壳主体
-    paintBand(4, 0.12, 0.34, 0.36, 0.48, "#ff6a24", true, 0.2);
-    paintBand(4, 0.3, 0.42, 0.45, 0.52, "#381b13", true, 0.95);
+    paintBand(4, 0.12, 0.34, 0.36, 0.48, palette.lavaHeat, true, 0.2);
+    paintBand(4, 0.3, 0.42, 0.45, 0.52, palette.lavaCrust, true, 0.95);
     paintSolid(4, 0.45, 0.55, "mat-lava");
 
     // 5) 土路：柔和路缘 + 主题路面（荒野铺赭土，石殿/工坊/冰墓铺浅色石板大道）
-    paintBand(3, 0.32, 0.42, 0.45, 0.53, "#5c4630", true, wilds ? 0.38 : 0.16);
+    paintBand(
+      3,
+      0.32,
+      0.42,
+      0.45,
+      0.53,
+      palette.pathRim,
+      true,
+      wilds ? 0.38 : 0.16,
+    );
     paintSolid(
       3,
       0.43,
@@ -661,11 +702,84 @@ export class GroundChunkPool {
       wilds ? "mat-path-wilds" : groundFloorMaterialKey(map.theme),
     );
     if (!wilds) {
-      paintSolid(3, 0.4, 0.62, "#c8b89c", true, 0.1);
+      paintSolid(3, 0.4, 0.62, palette.pathLight, true, 0.1);
     }
 
     // 6) 高草丛（最上层）：浓绿草叶底 + 立体草簇贴花
     paintSolid(0, 0.4, 0.62, "mat-grass-wilds");
+
+    // 6b) 覆盖地形边缘方向性浮雕（固定左上主光）：迎光边窄高光、背光边窄暗影，
+    //     让水/岩浆/草/路/冰不再像平贴在地面上的色块。复用 320×160 覆盖度场求梯度。
+    const applyEdgeRelief = (cat: number, strength: number): void => {
+      const cov = this.catCov[cat]!;
+      const aw = this.alphaWork;
+      for (let py = 0; py < OV_H; py++) {
+        const row = py * OV_W;
+        for (let px = 0; px < OV_W; px++) {
+          const i = row + px;
+          const c = cov[i]!;
+          if (c < 0.004) {
+            aw[i] = 0;
+            continue;
+          }
+          const l = px > 0 ? cov[i - 1]! : c;
+          const r = px < OV_W - 1 ? cov[i + 1]! : c;
+          const u = py > 0 ? cov[i - OV_W]! : c;
+          const d = py < OV_H - 1 ? cov[i + OV_W]! : c;
+          const gx = r - l;
+          const gy = d - u;
+          const g = gx + gy;
+          const mag = Math.sqrt(gx * gx + gy * gy);
+          const edge = Math.min(1, mag * 2.6);
+          const lit = Math.max(0, g) * 2.4 * edge;
+          aw[i] = Math.min(0.32, lit * strength);
+        }
+      }
+      this.applyMaskLayer(ctx, palette.reliefHighlight, true, left, top, true);
+      for (let py = 0; py < OV_H; py++) {
+        const row = py * OV_W;
+        for (let px = 0; px < OV_W; px++) {
+          const i = row + px;
+          const c = cov[i]!;
+          if (c < 0.004) {
+            aw[i] = 0;
+            continue;
+          }
+          const l = px > 0 ? cov[i - 1]! : c;
+          const r = px < OV_W - 1 ? cov[i + 1]! : c;
+          const u = py > 0 ? cov[i - OV_W]! : c;
+          const d = py < OV_H - 1 ? cov[i + OV_W]! : c;
+          const gx = r - l;
+          const gy = d - u;
+          const g = gx + gy;
+          const mag = Math.sqrt(gx * gx + gy * gy);
+          const edge = Math.min(1, mag * 2.6);
+          const dark = Math.max(0, -g) * 2.6 * edge;
+          aw[i] = Math.min(0.4, dark * strength);
+        }
+      }
+      this.applyMaskLayer(ctx, palette.reliefShadow, true, left, top, true);
+    };
+    applyEdgeRelief(0, 0.5);
+    applyEdgeRelief(1, 0.85);
+    applyEdgeRelief(2, 0.95);
+    // 土路保持原版柔和路缘，不加边缘浮雕与路径贴花（避免路面显脏、显乱）
+    applyEdgeRelief(4, 1.05);
+    applyEdgeRelief(5, 0.95);
+
+    // 6c) 统一接触阴影：所有主题墙根与阻挡物（树/石柱/开放残墙）外圈柔和压暗。
+    const applyContactAO = (cat: number, peak: number): void => {
+      const cov = this.catCov[cat]!;
+      const aw = this.alphaWork;
+      for (let i = 0; i < aw.length; i++) {
+        const c = cov[i]!;
+        aw[i] =
+          smoothStep(0.04, 0.2, c) * (1 - smoothStep(0.36, 0.6, c)) * peak;
+      }
+      this.applyMaskLayer(ctx, palette.wallAO, true, left, top, true);
+    };
+    applyContactAO(6, 0.36);
+    applyContactAO(7, 0.26);
 
     // 7) 木桥（平铺木板贴图 + 外缘深棕侧梁）与 3×3 符文法阵台（整块镶金石台 + 中央法阵大图）
     const plankImg = this.scene.textures
@@ -752,30 +866,37 @@ export class GroundChunkPool {
     }
 
     // 9) 地面叙事贴花（烘焙进分块，运行时零池位零更新开销）
+    const isBlocker = (n: TileKind): boolean =>
+      n === "wall" || n === "tree" || n === "pillar";
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
         const kind = kindAt(tx, ty);
         if (kind === "bridge" || kind === "rune") continue;
+        // 8 邻域判定近墙/近阻挡物（含对角，避免转角处贴花断层）
         let nearWall = false;
-        if (wilds) {
-          nearWall =
-            kindAt(tx - 1, ty) === "tree" ||
-            kindAt(tx + 1, ty) === "tree" ||
-            kindAt(tx, ty - 1) === "tree" ||
-            kindAt(tx, ty + 1) === "tree" ||
-            kindAt(tx - 1, ty) === "wall" ||
-            kindAt(tx + 1, ty) === "wall" ||
-            kindAt(tx, ty - 1) === "wall" ||
-            kindAt(tx, ty + 1) === "wall";
-        } else {
-          nearWall =
-            kindAt(tx - 1, ty) === "wall" ||
-            kindAt(tx + 1, ty) === "wall" ||
-            kindAt(tx, ty - 1) === "wall" ||
-            kindAt(tx, ty + 1) === "wall";
+        let nearWater = false;
+        let nearPath = false;
+        for (
+          let dy = -1;
+          dy <= 1 && !(nearWall && nearWater && nearPath);
+          dy++
+        ) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const n = kindAt(tx + dx, ty + dy);
+            if (!nearWall) {
+              if (wilds) nearWall = isBlocker(n);
+              else nearWall = n === "wall";
+            }
+            if (!nearWater && n === "water") nearWater = true;
+            if (!nearPath && n === "path") nearPath = true;
+          }
         }
         const h = seededTileHash(tx, ty, this.mapSeed);
-        const pick = groundDecalPick(map.theme, kind, nearWall, h);
+        const pick = groundDecalPick(map.theme, kind, nearWall, h, {
+          nearWater,
+          nearPath,
+        });
         if (!pick) continue;
         const img = this.scene.textures
           .get(pick.key)
@@ -798,12 +919,46 @@ export class GroundChunkPool {
     slot.tex.refresh();
   }
 
+  /** 槽位满时回收距请求块最远的已烘焙分块，避免极端视口下静默丢失新块 */
+  private evictFarthestV2(fromCx: number, fromCy: number): boolean {
+    let bestKey = -1;
+    let bestEntry: ActiveChunk | null = null;
+    let bestD = -1;
+    for (const [key, entry] of this.active) {
+      const dx = entry.cx - fromCx;
+      const dy = entry.cy - fromCy;
+      const d = dx * dx + dy * dy;
+      if (d > bestD) {
+        bestD = d;
+        bestKey = key;
+        bestEntry = entry;
+      }
+    }
+    if (!bestEntry || bestKey < 0) return false;
+    if (bestEntry.rt) {
+      bestEntry.rt.setVisible(false).setActive(false);
+      bestEntry.rt.clear();
+      this.freeRts.push(bestEntry.rt);
+    }
+    if (bestEntry.view) bestEntry.view.setVisible(false).setActive(false);
+    if (bestEntry.slot >= 0) {
+      const slot = this.slots[bestEntry.slot];
+      if (slot) slot.used = false;
+      this.freeSlots.push(bestEntry.slot);
+    }
+    this.active.delete(bestKey);
+    return true;
+  }
+
   private bakeChunk(cx: number, cy: number): void {
     const map = this.map;
     if (!map) return;
     if (this.art.isV2) {
-      const slotIdx = this.acquireV2Slot();
-      if (slotIdx < 0) return;
+      let slotIdx = this.acquireV2Slot();
+      if (slotIdx < 0) {
+        if (this.evictFarthestV2(cx, cy)) slotIdx = this.acquireV2Slot();
+        if (slotIdx < 0) return;
+      }
       const slot = this.slots[slotIdx]!;
       const left = cx * CHUNK_W;
       const top = cy * CHUNK_H;

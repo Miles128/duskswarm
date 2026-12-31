@@ -36,6 +36,13 @@ KEYS = [
     "enemy-gargoyle",
     "enemy-hurler",
     "enemy-butcher",
+    "enemy-archer",
+    "hero-shaman",
+    "hero-demon-hunter",
+    "hero-monk",
+    "boss-warden",
+    "boss-magma-lord",
+    "boss-frost-lich",
 ]
 
 
@@ -48,7 +55,8 @@ def main() -> None:
     SPRITE_OUT.mkdir(parents=True, exist_ok=True)
     PREVIEW_OUT.mkdir(parents=True, exist_ok=True)
     total = 0
-    sheet = Image.new("RGBA", (6 * 220, 2 * 180), (20, 22, 32, 255))
+    sheet_rows = (len(KEYS) + 5) // 6
+    sheet = Image.new("RGBA", (6 * 220, sheet_rows * 180), (20, 22, 32, 255))
     draw = ImageDraw.Draw(sheet)
 
     for idx, key in enumerate(KEYS):

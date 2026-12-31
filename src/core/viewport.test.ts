@@ -5,6 +5,7 @@ import {
   JOYSTICK_MAX_RADIUS_PX,
   MINIMAP_HIDDEN_MEDIA_QUERY,
   MOBILE_MAX_RENDER_DPR,
+  PAGE_SCALE,
   baseCameraZoomFor,
   cameraZoomForViewport,
   resolveRenderDpr,
@@ -42,12 +43,17 @@ describe("移动端渲染清晰度纯逻辑", () => {
     expect(huge).toBe(1);
   });
 
-  it("相机缩放乘以渲染 DPR 后保持 CSS 画面比例不变", () => {
+  it("相机缩放乘以渲染 DPR 与页面放大倍率后保持 CSS 画面比例", () => {
+    expect(PAGE_SCALE).toBeCloseTo(1.2);
     const base = baseCameraZoomFor(390, 844);
     expect(base).toBeCloseTo(0.58);
-    expect(cameraZoomForViewport(390, 844, 2.5)).toBeCloseTo(0.58 * 2.5);
-    expect(cameraZoomForViewport(1440, 900, 2)).toBeCloseTo(1.08 * 2);
-    expect(cameraZoomForViewport(390, 844, 0)).toBeCloseTo(0.58);
+    expect(cameraZoomForViewport(390, 844, 2.5)).toBeCloseTo(
+      0.58 * 2.5 * PAGE_SCALE,
+    );
+    expect(cameraZoomForViewport(1440, 900, 2)).toBeCloseTo(
+      1.08 * 2 * PAGE_SCALE,
+    );
+    expect(cameraZoomForViewport(390, 844, 0)).toBeCloseTo(0.58 * PAGE_SCALE);
   });
 
   it("小地图隐藏媒体查询同时覆盖竖屏手机与触屏横屏", () => {

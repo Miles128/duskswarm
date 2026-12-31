@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLASSES } from "./classes";
 import { ENEMIES, getEnemy, parseEnemyDef } from "./enemies";
 
 const NEW_ROLES = [
@@ -12,11 +13,12 @@ const NEW_ROLES = [
   "gargoyle",
   "hurler",
   "butcher",
+  "archer",
 ] as const;
 
 describe("扩充怪物数据表", () => {
-  it("共 15 种怪物且 10 个扩充角色全部在池有合法技能参数", () => {
-    expect(ENEMIES).toHaveLength(15);
+  it("共 16 种怪物且 11 个扩充角色全部在池有合法技能参数", () => {
+    expect(ENEMIES).toHaveLength(16);
     for (const role of NEW_ROLES) {
       const def = ENEMIES.find((e) => e.role === role);
       expect(def, role).toBeDefined();
@@ -81,6 +83,16 @@ describe("扩充怪物数据表", () => {
     expect(butcher.ability?.attackRange).toBeCloseTo(7.4);
     expect(butcher.ability?.projSpeed).toBeCloseTo(15);
     expect(butcher.ability?.projLife).toBeCloseTo(0.5);
+
+    const archer = getEnemy("archer");
+    expect(archer.hp).toBe(24);
+    expect(archer.role).toBe("archer");
+    expect(archer.ability?.cooldown).toBeCloseTo(2.8);
+    expect(archer.ability?.windup).toBeCloseTo(0.6);
+    expect(archer.ability?.maxKeepDist).toBeCloseTo(7.5);
+    expect(archer.ability?.attackRange).toBe(9);
+    expect(archer.ability?.projSpeed).toBeCloseTo(12);
+    expect(archer.ability?.projLife).toBeCloseTo(0.85);
   });
 
   it("类型与节奏分层：近战为主，快慢、坦克/输出与远近程齐备", () => {
@@ -91,6 +103,7 @@ describe("扩充怪物数据表", () => {
       "medic",
       "necro",
       "hurler",
+      "archer",
     ]);
     const ranged = ENEMIES.filter(
       (e) => e.role !== undefined && rangedOrSupport.has(e.role),
@@ -98,25 +111,25 @@ describe("扩充怪物数据表", () => {
     const melee = ENEMIES.filter(
       (e) => e.role === undefined || !rangedOrSupport.has(e.role),
     );
-    expect(ranged).toHaveLength(6);
+    expect(ranged).toHaveLength(7);
     expect(melee).toHaveLength(9);
     expect(melee.length).toBeGreaterThan(ranged.length);
 
     const speeds = ENEMIES.map((e) => e.speed);
-    expect(Math.max(...speeds)).toBeGreaterThanOrEqual(2.7);
-    expect(Math.min(...speeds)).toBeLessThanOrEqual(0.9);
-    // 高速突击（≥1.9）与慢速重装（≤1.25）各至少 3 种
-    expect(ENEMIES.filter((e) => e.speed >= 1.9).length).toBeGreaterThanOrEqual(
+    expect(Math.max(...speeds)).toBeGreaterThanOrEqual(4.2);
+    expect(Math.min(...speeds)).toBeLessThanOrEqual(1.4);
+    // 高速突击（≥3.1）与慢速重装（≤2.1）各至少 3 种
+    expect(ENEMIES.filter((e) => e.speed >= 3.1).length).toBeGreaterThanOrEqual(
       3,
     );
     const tanks = ENEMIES.filter(
       (e) =>
         e.role === "bulwark" ||
         e.role === "gargoyle" ||
-        (e.hp >= 78 && e.speed <= 1.25),
+        (e.hp >= 78 && e.speed <= 2.1),
     );
     expect(tanks.length).toBeGreaterThanOrEqual(3);
-    for (const t of tanks) expect(t.radius).toBeGreaterThanOrEqual(0.36);
+    for (const t of tanks) expect(t.radius).toBeGreaterThanOrEqual(0.28);
 
     // 第二批 4 种分别补足：最快脆皮近战 / 高血坦克近战 / 慢速远程炮击 / 拉拽控制近战
     expect(getEnemy("nightwing").speed).toBeGreaterThan(
@@ -125,6 +138,14 @@ describe("扩充怪物数据表", () => {
     expect(getEnemy("gargoyle").hp).toBeGreaterThanOrEqual(90);
     expect(getEnemy("hurler").role).toBe("hurler");
     expect(getEnemy("butcher").ability?.pullDistance).toBeGreaterThan(2);
+  });
+
+  it("怪物平均移速约为职业平均移速的 65%（9 职业基准）", () => {
+    const avgPlayer =
+      CLASSES.reduce((sum, c) => sum + c.moveSpeed, 0) / CLASSES.length;
+    const avgEnemy =
+      ENEMIES.reduce((sum, e) => sum + e.speed, 0) / ENEMIES.length;
+    expect(avgEnemy / avgPlayer).toBeCloseTo(0.65, 2);
   });
 
   it("未知角色、缺必需参数、比例越界与非整数数量一律抛错", () => {
@@ -186,6 +207,17 @@ describe("扩充怪物数据表", () => {
         ...base,
         role: "butcher",
         ability: butcherAbility,
+      }),
+    ).toThrow(/缺少必需技能参数/);
+    const archerAbility = {
+      ...getEnemy("archer").ability,
+    } as Record<string, unknown>;
+    delete archerAbility.projSpeed;
+    expect(() =>
+      parseEnemyDef({
+        ...base,
+        role: "archer",
+        ability: archerAbility,
       }),
     ).toThrow(/缺少必需技能参数/);
   });

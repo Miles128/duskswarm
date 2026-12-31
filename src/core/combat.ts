@@ -237,14 +237,12 @@ export function pickDotSpreadSource(
   return true;
 }
 
-/** 潜行者切割固定持续秒数（不随精研时长膨胀溢出） */
-export const SLICE_BUFF_DURATION = BALANCE.combat.sliceBuffDuration;
-/** 切割剩余时间高于该阈值时拒绝重复施放（调用方返回 false，不扣连击、不进冷却） */
-export const SLICE_RECAST_MIN_TIMER = BALANCE.combat.sliceRecastMinTimer;
-
-/** 自动普攻是否可在当前隐身状态下施放：隐身期间自动停手，手动出手才打破隐身 */
-export function canAutoCastStartSkill(stealthTimer: number): boolean {
-  return stealthTimer <= 0;
+/** 自动普攻是否可施放：隐身期间停手，引导类技能（如旋风腿）期间普通攻击停止 */
+export function canAutoCastStartSkill(
+  stealthTimer: number,
+  channeling = false,
+): boolean {
+  return stealthTimer <= 0 && !channeling;
 }
 
 /** 初始技能索敌：取射程内最近的有效敌人（与影袭/初始技能描述一致；爆发技能仍用 pickBurstTarget） */
@@ -273,61 +271,60 @@ export function pickStartSkillTarget<
 
 /**
  * 切割增益纯状态计算（场景与模型共用）：
- * - buff 存续（剩余时间 > 1s）时拒绝重复施放，避免每 6 秒抽空连击；
- * - 每次覆盖 sliceSpeedMul，不永久锁历史最高倍率；
- * - 每点攻速效果与上限乘精研成长倍率 growthMul（growthMul = 1.25^lv 时每层收益同比成长）；
- * - 固定持续时间，不随精研时长溢出膨胀。
+ * - 无冷却，消耗全部连击点后随时可再次施放并覆盖 sliceSpeedMul，不永久锁历史最高倍率；
+ * - 持续时间 = 消耗连击点 × durationPerCombo（2 秒/点）；
+ * - 每点攻速效果与上限乘精研成长倍率 growthMul（growthMul = 1.25^lv 时每层收益同比成长）。
  */
 export function computeSliceBuff(
-  sliceTimer: number,
   comboPoints: number,
   perPoint: number,
   cap: number,
   growthMul: number,
-  duration: number = SLICE_BUFF_DURATION,
-):
-  | { canCast: false }
-  | { canCast: true; sliceTimer: number; sliceSpeedMul: number } {
-  if (sliceTimer > SLICE_RECAST_MIN_TIMER) return { canCast: false };
+  durationPerCombo: number,
+): { sliceTimer: number; sliceSpeedMul: number } {
   const p = Math.max(0, Math.floor(comboPoints));
   const speedMul = Math.min(
     cap * growthMul,
     Math.max(1, 1 + p * perPoint * growthMul),
   );
   return {
-    canCast: true,
-    sliceTimer: Math.max(0.1, duration),
+    sliceTimer: Math.max(0.1, p * Math.max(0, durationPerCombo)),
     sliceSpeedMul: speedMul,
   };
 }
 
 /**
  * 血刃（普攻增伤 + 吸血）增益纯状态计算（场景与模型共用）：
- * - 与切割共享「存续剩余 > 1s 拒绝重复施放」与固定持续时间；
- * - 每次覆盖 basicDmgMul，不永久锁历史最高倍率；
- * - 普攻增伤随精研成长倍率同比放大；吸血比例固定取技能配置，不随精研膨胀。
+ * - 无冷却，消耗全部连击点后随时可再次施放并覆盖 basicDmgMul，不永久锁历史最高倍率；
+ * - 持续时间 = 消耗连击点 × durationPerCombo（1 秒/点）；
+ * - 施放时立即回复 maxHp × castHealPct（每点连击点 healPctPerCombo，如 0.8%/点）；
+ * - 普攻增伤为固定加成（如 +10%），不随连击点叠高，仅随精研成长倍率同比放大；
+ * - 吸血比例固定取技能配置，不随精研膨胀。
  */
 export function computeBloodEdgeBuff(
-  bloodTimer: number,
   comboPoints: number,
-  perPoint: number,
-  cap: number,
+  basicDmgBonus: number,
   growthMul: number,
-  duration: number = SLICE_BUFF_DURATION,
-):
-  | { canCast: false }
-  | { canCast: true; bloodTimer: number; bloodDmgMul: number } {
-  if (bloodTimer > SLICE_RECAST_MIN_TIMER) return { canCast: false };
+  durationPerCombo: number,
+  healPctPerCombo: number,
+): { bloodTimer: number; bloodDmgMul: number; castHealPct: number } {
   const p = Math.max(0, Math.floor(comboPoints));
-  const dmgMul = Math.min(
-    cap * growthMul,
-    Math.max(1, 1 + p * perPoint * growthMul),
+  const dmgMul = Math.max(
+    1,
+    1 + Math.max(0, basicDmgBonus) * Math.max(0, growthMul),
   );
   return {
-    canCast: true,
-    bloodTimer: Math.max(0.1, duration),
+    bloodTimer: Math.max(0.1, p * Math.max(0, durationPerCombo)),
     bloodDmgMul: dmgMul,
+    castHealPct: Math.max(0, p * Math.max(0, healPctPerCombo)),
   };
+}
+
+/** 血刃回血转伤：实际回复生命 × 转伤比例（默认 0.1）转化为额外伤害 */
+export function bloodEdgeHealDamage(healed: number, ratio: number): number {
+  if (!Number.isFinite(healed) || healed <= 0) return 0;
+  if (!Number.isFinite(ratio) || ratio <= 0) return 0;
+  return healed * ratio;
 }
 
 /** 冻结实际时长：精英/巨型等抗性目标减半 */

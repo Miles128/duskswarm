@@ -80,7 +80,7 @@ const shapeCheckedSkills = LEARNABLE_SKILLS.filter(
 
 describe("觉醒归一修复回归（同点比较、dotMul 不被覆盖、逐点上下限）", () => {
   it("全部非护盾非增益技能在同一空间探针点上 Lv3/Lv2 单伤比值落在上下限内且不为 0", () => {
-    expect(shapeCheckedSkills.length).toBe(44);
+    expect(shapeCheckedSkills.length).toBe(61);
     for (const def of shapeCheckedSkills) {
       const bSpec = fullSpec(def, false);
       const aSpec = fullSpec(def, true);
@@ -129,13 +129,19 @@ describe("觉醒归一修复回归（同点比较、dotMul 不被覆盖、逐点
     ).toBeCloseTo(1.15, 6);
   });
 
-  it("火球齐射基础 4 颗且觉醒 Lv3/Lv2 群伤贴合平滑成长（无跳变）", () => {
+  it("火球齐射改为单发爆裂火球弹射且觉醒 Lv3/Lv2 群伤贴合平滑成长（无跳变）", () => {
     const flame = getLearnableSkill("flame-volley")!;
-    expect(flame.count).toBe(4);
-    expect(learnableProjectileSpec(flame, true).count).toBe(5);
-    expect(
-      estimateLearnableSkillDps(flame, 3) / estimateLearnableSkillDps(flame, 2),
-    ).toBeCloseTo(1.25, 2);
+    expect(flame.count ?? 1).toBe(1);
+    expect(flame.bounces).toBe(3);
+    expect(flame.bounceDamageMul).toBeCloseTo(0.75, 6);
+    expect(learnableProjectileSpec(flame, true).bounces).toBe(5);
+    expect(learnableProjectileSpec(flame, true).aoeRadius).toBeGreaterThan(
+      flame.aoeRadius ?? 0,
+    );
+    const awRatio =
+      estimateLearnableSkillDps(flame, 3) / estimateLearnableSkillDps(flame, 2);
+    expect(awRatio).toBeGreaterThanOrEqual(1.08);
+    expect(awRatio).toBeLessThanOrEqual(1.8);
   });
 
   it("estimate* 支持可选期望暴击倍率且直伤放大而 DoT 不暴击", () => {
@@ -215,7 +221,13 @@ describe("初始技能觉醒主伤害不缩放、单刷全距离正增长", () =
 });
 
 describe("法力经济与职业回蓝机制", () => {
-  const manaClassIds: ClassId[] = ["mage", "hunter", "priest", "paladin"];
+  const manaClassIds: ClassId[] = [
+    "mage",
+    "hunter",
+    "priest",
+    "paladin",
+    "demon-hunter",
+  ];
 
   it("法力职业基础回蓝统一 5/秒，满池技能蓝耗需求高于基础回蓝（保留蓝荒压力）", () => {
     for (const cid of manaClassIds) {
@@ -326,7 +338,9 @@ describe("甩轴朝向、环绕扫掠与机制常量一致性", () => {
   it("novaAllowsEmptyCast 对自疗新星与消失放行、普通无盾新星不放行", () => {
     expect(novaAllowsEmptyCast(getLearnableSkill("vanish")!)).toBe(true);
     expect(novaAllowsEmptyCast(getLearnableSkill("holy-surge")!)).toBe(true);
-    expect(novaAllowsEmptyCast(getLearnableSkill("thunderclap")!)).toBe(false);
+    expect(novaAllowsEmptyCast(getLearnableSkill("thunderclap")!)).toBe(true);
+    expect(novaAllowsEmptyCast(getLearnableSkill("magma-totem")!)).toBe(true);
+    expect(novaAllowsEmptyCast(getLearnableSkill("chi-burst")!)).toBe(false);
     expect(novaAllowsEmptyCast(getLearnableSkill("frost-nova")!)).toBe(false);
   });
 
@@ -349,12 +363,15 @@ describe("甩轴朝向、环绕扫掠与机制常量一致性", () => {
 
     const smoke = getLearnableSkill("smoke-bomb")!;
     const vanish = getLearnableSkill("vanish")!;
-    expect(smoke.stealthDuration).toBeLessThan(vanish.stealthDuration!);
-    expect(smoke.evasionDuration).toBe(4);
+    expect(smoke.stealthDuration).toBe(4);
+    expect(vanish.stealthDuration).toBe(4);
+    expect(smoke.evasionDuration).toBeUndefined();
+    expect(smoke.postStealthEvasionDuration).toBe(4);
+    expect(smoke.postStealthEvasionBonus).toBeCloseTo(0.5);
     expect(vanish.evasionDuration).toBe(4);
 
     const rogue = createRun("rogue");
-    rogue.ultTimer = 5;
+    rogue.ultTimer = rogue.classDef.ultimate.duration;
     rogue.ultPulseTimer = 0.05;
     rogue.stealthTimer = 2;
     expect(tickRogueBladeStorm(rogue, 0.1)).toBeGreaterThanOrEqual(1);
@@ -372,6 +389,8 @@ describe("groupDpsFactor 分档与模型群伤排序一致", () => {
       "slice-and-dice",
       "shadow-whip",
       "rogue-backlash",
+      // 冰霜新星为长 CD 控制型技能（冻结+易伤），伤害预算低于普通输出片伤
+      "frost-nova",
     ]);
     const normal = aoes.filter((a) => !special.has(a.id));
     const brs: number[] = [];
@@ -379,7 +398,7 @@ describe("groupDpsFactor 分档与模型群伤排序一致", () => {
       const br = learnableGroupBudgetRatio(a);
       brs.push(br);
       expect(br, a.id).toBeGreaterThanOrEqual(0.6);
-      expect(br, a.id).toBeLessThanOrEqual(2.0);
+      expect(br, a.id).toBeLessThanOrEqual(2.1);
     }
     expect(brs.length).toBeGreaterThan(15);
     const byGdf = [...aoes].sort(

@@ -3,6 +3,7 @@ import { CLASSES } from "./classes";
 import { LEARNABLE_SKILLS } from "./skills";
 import { POOL_AOE_BY_CLASS } from "./skills";
 import {
+  basicAttackVisualFor,
   callBodyTextureKey,
   orbitBodyTextureKey,
   skillSigilTextureKey,
@@ -14,7 +15,7 @@ import {
 } from "./skillVisuals";
 
 describe("技能专属视觉签名", () => {
-  it("每个可学习技能都有与归属一致的视觉签名，默认池 31 个 motif 与签名标签全唯一", () => {
+  it("每个可学习技能都有与归属一致的视觉签名，默认池 46 个 motif 与签名标签全唯一", () => {
     const motifs = new Set<string>();
     const tags = new Set<string>();
     for (const skill of LEARNABLE_SKILLS) {
@@ -37,12 +38,12 @@ describe("技能专属视觉签名", () => {
         tags.add(sig!.signatureTag);
       }
     }
-    expect(motifs.size).toBe(31);
+    expect(motifs.size).toBe(46);
   });
 
   it("默认池全部为本职业专属，每职业 1 单伤 + 4 片伤（潜行者 5 片伤）且通用池为 0", () => {
     const pool = LEARNABLE_SKILLS.filter((s) => s.inPool);
-    expect(pool).toHaveLength(31);
+    expect(pool).toHaveLength(46);
     expect(pool.filter((s) => s.classId === "general")).toHaveLength(0);
     for (const c of CLASSES) {
       const own = pool.filter((s) => s.classId === c.id);
@@ -57,8 +58,9 @@ describe("技能专属视觉签名", () => {
     expect(skillSignatureFor("frostbolt").bulletVisual).toBe("ice-lance");
     expect(skillSignatureFor("serpent-sting").bulletVisual).toBe("fang");
     expect(skillSignatureFor("multi-shot").bulletVisual).toBe("arrow");
+    expect(skillSignatureFor("piercing-shot").bulletVisual).toBe("gale-lance");
+    expect(skillSignatureFor("piercing-shot").impact).toBe("wind");
     expect(skillSignatureFor("wind-piercer").bulletVisual).toBe("gale-lance");
-    expect(skillSignatureFor("wind-piercer").impact).toBe("wind");
     expect(skillSignatureFor("hunter-net").bulletVisual).toBe("net");
     expect(skillSignatureFor("smoke-bomb").bulletVisual).toBe("bomb");
     expect(skillSignatureFor("volley").callBody).toBe("arrow");
@@ -79,8 +81,8 @@ describe("技能专属视觉签名", () => {
     expect(skillSignatureFor("shadow-cross").impact).toBe("shadow-cross");
     expect(skillSignatureFor("blade-dance").orbitBody).toBe("knife");
     expect(skillSignatureFor("sacred-halo").orbitBody).toBe("holy-cross");
-    expect(skillSignatureFor("hammer-toss").orbitBody).toBe("hammer");
-    expect(skillSignatureFor("hammer-toss").impact).toBe("consecration");
+    expect(skillSignatureFor("hammer-toss").orbitBody).toBeUndefined();
+    expect(skillSignatureFor("hammer-toss").impact).toBe("sweep-cone");
   });
 
   it("各形态默认池技能都配齐对应专属贴图映射字段", () => {
@@ -106,5 +108,35 @@ describe("技能专属视觉签名", () => {
       expect(skillSignatureAccent(s.id)).toBe(SKILL_SIGNATURES[s.id]!.accent);
     }
     expect(skillSignatureAccent("不存在的技能")).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+});
+
+describe("职业技能化普攻刀光映射", () => {
+  it("每个职业都有独立刀光贴图与扫掠参数，且贴图 key 非空不重复", () => {
+    const ids = [
+      "warrior",
+      "paladin",
+      "rogue",
+      "hunter",
+      "demon-hunter",
+      "monk",
+      "shaman",
+      "mage",
+      "priest",
+    ];
+    const keys = new Set<string>();
+    for (const id of ids) {
+      const v = basicAttackVisualFor(id);
+      expect(
+        v.slashKey.startsWith("fx-slash-") || v.slashKey === "fx-vfx-slash",
+      ).toBe(true);
+      expect(v.duration).toBeGreaterThan(0.1);
+      expect(v.duration).toBeLessThan(0.3);
+      expect(v.spanMul).toBeGreaterThan(0.8);
+      expect(v.spanMul).toBeLessThanOrEqual(1.05);
+      keys.add(v.slashKey);
+    }
+    expect(keys.size).toBeGreaterThanOrEqual(7);
+    expect(basicAttackVisualFor("未知职业").slashKey).toBe("fx-vfx-slash");
   });
 });

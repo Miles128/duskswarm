@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import pathlib
 import sys
 from PIL import Image, ImageOps
@@ -15,15 +16,39 @@ from sprite_post import add_outline  # noqa: E402
 SRC = REPO_ROOT / "assets_src"
 OUT = REPO_ROOT / "src/assets/sprites/v2"
 
-CLASS_IDS = ["warrior", "paladin", "mage", "priest", "hunter", "rogue"]
+CLASS_IDS = ["warrior", "paladin", "mage", "priest", "hunter", "rogue", "shaman", "demon-hunter", "monk"]
+SQUARE_CLASS_IDS = {"shaman", "demon-hunter", "monk"}
 
 
 def main() -> None:
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only", type=str, default="")
+    args = parser.parse_args(argv)
+    only = {s for s in args.only.split(",") if s}
     OUT.mkdir(parents=True, exist_ok=True)
     for cid in CLASS_IDS:
+        if only and cid not in only:
+            continue
         raw = ImageOps.mirror(
             Image.open(SRC / f"_preview/_portrait_hero-{cid}_raw.png").convert("RGBA")
         )
+        if cid in SQUARE_CLASS_IDS:
+            w, h = raw.size
+            px = raw.load()
+            fade_start = int(h * 0.80)
+            for y in range(fade_start, h):
+                k = max(0.0, 1.0 - (y - fade_start) / max(1, h - fade_start))
+                for x in range(w):
+                    r, g, b, a = px[x, y]
+                    if a:
+                        px[x, y] = (r, g, b, int(a * k))
+            crop = raw.resize((192, 192), Image.Resampling.LANCZOS)
+            out_im = add_outline(crop, radius=2, color=(22, 19, 28), strength=0.85)
+            out = OUT / f"portrait-{cid}.webp"
+            out_im.save(out, "WEBP", quality=90, method=6)
+            print(f"{out.name}: {out_im.size} {out.stat().st_size/1024:.1f} KB")
+            continue
         raw = add_outline(raw, radius=2, color=(22, 19, 28), strength=0.85)
         w, h = raw.size
         px = raw.load()
@@ -41,6 +66,8 @@ def main() -> None:
         out = OUT / f"portrait-{cid}.webp"
         raw.save(out, "WEBP", quality=90, method=6)
         print(f"{out.name}: {out.stat().st_size/1024:.1f} KB")
+    if only:
+        return
 
     parts = (SRC / "_env_raw/torch_meta.txt").read_text(encoding="utf-8").strip().split("|")
     src = [tuple(float(v) for v in p.split(",")) for p in parts]

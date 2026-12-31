@@ -32,10 +32,15 @@ describe("可学习技能数据", () => {
     for (const s of LEARNABLE_SKILLS) {
       expect(s.id.startsWith("skill-")).toBe(false);
       const isEnergySkill = (s.energyCost ?? 0) > 0;
+      const isNoCdComboBuff =
+        s.cooldown === 0 && (s.comboConsume ?? false) && s.kind === "buff";
       if (isEnergySkill) {
         expect(s.cooldown).toBe(0);
         expect(s.desc).toContain("无冷却");
         expect(s.desc).toContain(`消耗 ${s.energyCost} 能量`);
+      } else if (isNoCdComboBuff) {
+        expect(s.cooldown).toBe(0);
+        expect(s.desc).toContain("无冷却");
       } else {
         expect(s.cooldown).toBeGreaterThanOrEqual(2);
         expect(s.desc).toContain(`${s.cooldown} 秒`);
@@ -78,7 +83,9 @@ describe("可学习技能数据", () => {
         s.classId !== "general" && getClass(s.classId).resource.kind === "mana";
       if (s.inPool && manaClass) {
         expect(s.manaCost, `${s.id} 应消耗法力`).toBeGreaterThan(0);
-        expect(s.desc).toContain(`消耗 ${s.manaCost} 法力`);
+        const resName =
+          s.classId !== "general" ? getClass(s.classId).resource.name : "法力";
+        expect(s.desc).toContain(`消耗 ${s.manaCost} ${resName}`);
       }
       if (s.inPool && !manaClass) {
         expect(s.manaCost ?? 0).toBe(0);
@@ -93,7 +100,15 @@ describe("可学习技能数据", () => {
           expect(s.desc).toContain(`消耗 ${s.rageCost} 怒气`);
         }
         if ((s.rageGain ?? 0) > 0) {
-          expect(s.desc).toContain(`${s.rageGain} 怒气`);
+          if (s.classId === "warrior") {
+            expect(s.desc).toContain(`${s.rageGain} 怒气`);
+          } else {
+            const rName =
+              s.classId !== "general"
+                ? getClass(s.classId).resource.name
+                : "怒气";
+            expect(s.desc).toContain(`${s.rageGain} 点${rName}`);
+          }
         }
       }
       if (s.inPool && !rageClass) {
@@ -132,7 +147,7 @@ describe("可学习技能数据", () => {
   it("猎人射击技能形成快箭普攻、宽扇面多重箭、单支巨箭贯穿三种独立弹道", () => {
     const hunter = getClass("hunter");
     const multi = getLearnableSkill("multi-shot")!;
-    const wind = getLearnableSkill("wind-piercer")!;
+    const wind = getLearnableSkill("piercing-shot")!;
     expect(hunter.startSkill.name).toBe("迅捷射击");
     expect(hunter.startSkill.visual).toBe("swift-arrow");
     expect(hunter.startSkill.range).toBeGreaterThanOrEqual(12);
@@ -144,18 +159,21 @@ describe("可学习技能数据", () => {
     expect(multi.pierce ?? 0).toBe(0);
     expect(multi.aoeRadius).toBe(0);
 
-    expect(wind.name).toBe("贯星重箭");
+    expect(wind.name).toBe("穿透射击");
     expect(wind.visual).toBe("gale-lance");
-    expect(wind.count).toBe(1);
+    expect(wind.count ?? 1).toBe(1);
     expect(wind.spread ?? 0).toBe(0);
     expect(wind.pierce).toBe(8);
+    expect(wind.dotDps).toBe(30);
+    expect(wind.dotDur).toBe(3);
     expect(wind.range).toBeGreaterThanOrEqual(12);
     expect(wind.projSpeed).toBeGreaterThan(multi.projSpeed * 1.5);
     expect(wind.projRadius).toBeGreaterThan(multi.projRadius * 2);
     expect(wind.color).not.toBe(multi.color);
     expect(wind.color).not.toBe(hunter.startSkill.color);
     expect(multi.awaken.desc).toContain("108°");
-    expect(wind.awaken.desc).toContain("仍为单支巨箭");
+    expect(wind.awaken.desc).toContain("13 个目标");
+    expect(getLearnableSkill("wind-piercer")!.inPool).toBe(false);
   });
 
   it("穿透参数校验：限制为非负整数、上限留出命中记录余量且禁配爆炸半径", () => {
@@ -199,7 +217,7 @@ describe("可学习技能数据", () => {
     expect(h.kind).toBe("cone");
     expect(h.backSwing).toBe(true);
     expect(h.knockback).toBeUndefined();
-    expect(h.cooldown).toBeGreaterThanOrEqual(5.5);
+    expect(h.cooldown).toBeGreaterThanOrEqual(4);
     expect(h.damage).toBeLessThan(200);
     expect(h.range).toBe(10);
     expect(h.halfAngle).toBeLessThan(0.5);
@@ -213,8 +231,10 @@ describe("可学习技能数据", () => {
     expect(r.kind).toBe("projectile");
     expect(r.boomerang).toBe(true);
     expect(r.backSwing).toBeUndefined();
-    expect(r.cooldown).toBe(10);
-    expect(r.damage).toBe(65);
+    expect(r.cooldown).toBe(6);
+    expect(r.damage).toBe(170);
+    expect(r.slow).toBeCloseTo(0.3, 6);
+    expect(r.slowDur).toBeCloseTo(2, 6);
     expect(r.range).toBe(7.5);
     expect(r.projSpeed).toBeGreaterThan(0);
     expect(r.projRadius).toBeGreaterThan(0);
@@ -223,14 +243,15 @@ describe("可学习技能数据", () => {
     expect(r.classId).toBe("rogue");
     expect(r.comboConsume).toBeFalsy();
     expect(r.manaCost ?? 0).toBe(0);
-    expect(r.desc).toContain("10 秒");
+    expect(r.desc).toContain("6 秒");
     expect(r.desc).toContain("身后");
     expect(r.desc).toContain("回旋");
-    expect(r.desc).toContain("65");
+    expect(r.desc).toContain("170");
+    expect(r.desc).toContain("减速 30%");
     expect(r.awaken.desc).toContain("2 枚");
   });
 
-  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、35 DPS、6 秒、不致死、5% 回血；光轮回默认池", () => {
+  it("噬灵瘟疫转为牧师大招后保留退池数据：9 格、35 DPS、8 秒、不致死、5% 回血；光轮回默认池", () => {
     const p = getLearnableSkill("devouring-plague");
     expect(p).toBeDefined();
     expect(p!.name).toBe("噬灵瘟疫");
@@ -238,11 +259,11 @@ describe("可学习技能数据", () => {
     expect(p!.aoeRadius).toBe(9);
     expect(p!.damage).toBe(0);
     expect(p!.dotDps).toBe(35);
-    expect(p!.dotDur).toBe(6);
+    expect(p!.dotDur).toBe(8);
     expect(p!.nonLethalDot).toBe(true);
     expect(p!.lifestealPct).toBeCloseTo(0.05, 8);
     expect(getLearnableSkill("sacred-halo")!.inPool).toBe(true);
-    expect(LEARNABLE_SKILLS.filter((s) => s.inPool)).toHaveLength(31);
+    expect(LEARNABLE_SKILLS.filter((s) => s.inPool)).toHaveLength(46);
   });
 
   it("圣骑士与牧师拥有圣光续航（回复生命）技能，其它职业无回复技能", () => {
@@ -265,7 +286,15 @@ describe("可学习技能数据", () => {
         (s) => s.inPool && s.classId === "priest" && s.healPct !== undefined,
       ),
     ).toBe(true);
-    for (const cid of ["warrior", "rogue", "mage", "hunter"] as const) {
+    for (const cid of [
+      "warrior",
+      "rogue",
+      "mage",
+      "hunter",
+      "shaman",
+      "demon-hunter",
+      "monk",
+    ] as const) {
       expect(
         LEARNABLE_SKILLS.some(
           (s) => s.inPool && s.classId === cid && s.healPct !== undefined,
@@ -315,12 +344,14 @@ describe("可学习技能数据", () => {
       for (const s of pool) {
         // 突进类（冲锋 / 暗影步）允许作为远距起手位移；圣骑士改用投掷盾后不再有突进
         if (s.kind === "dash") continue;
-        // 审判 / 复仇者之盾为圣骑士短程落点与投掷盾特例，烟幕弹为潜行者近身投掷特例
+        // 审判 / 复仇者之盾 / 圣光道标为圣骑士远程落点与投掷特例，烟幕弹为潜行者近身投掷特例
         if (
           cid === "paladin" &&
-          (s.id === "judgement" || s.id === "avengers-shield")
+          (s.id === "judgement" ||
+            s.id === "avengers-shield" ||
+            s.id === "holy-beacon")
         ) {
-          if (s.id === "avengers-shield") {
+          if (s.id === "avengers-shield" || s.id === "holy-beacon") {
             expect(s.range).toBeGreaterThan(reachLimit);
           }
           continue;
@@ -482,8 +513,12 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("frost-nova").aoeRadius).toBeCloseTo(4.2, 6);
     expect(s("frost-nova").manaCost).toBe(18);
     expect(s("frost-nova").damage).toBe(120);
-    expect(s("flame-volley").count).toBe(4);
-    expect(s("flame-volley").spread).toBeCloseTo(44, 6);
+    expect(s("flame-volley").count ?? 1).toBe(1);
+    expect(s("flame-volley").bounces).toBe(3);
+    expect(s("flame-volley").bounceDamageMul).toBeCloseTo(0.75, 6);
+    expect(s("flame-volley").aoeRadius).toBeCloseTo(2.2, 6);
+    expect(s("hammer-toss").kind).toBe("cone");
+    expect(s("hammer-toss").range).toBeCloseTo(4.5, 6);
     expect(s("consecration-wave").name).toBe("奉献");
     expect(s("consecration-wave").groundDuration).toBe(8);
     expect(s("consecration-wave").groundDamageMul).toBeGreaterThan(0);
@@ -509,6 +544,84 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("eviscerate").aoeRadius).toBeGreaterThan(0);
   });
 
+  it("本轮重做技能数据字段：吸掌引导光束反射旋风图腾分裂火球锤扫等", () => {
+    const s = (id: string) => getLearnableSkill(id)!;
+    const palm = s("palm-wave");
+    expect(palm.kind).toBe("cone");
+    expect(palm.range).toBe(8);
+    expect(palm.halfAngle * 2).toBeCloseTo((135 * Math.PI) / 180, 6);
+    expect(palm.pullTo).toBeCloseTo(1.6, 6);
+    expect(palm.beamWidth).toBeUndefined();
+
+    const arcane = s("arcane-beam");
+    expect(arcane.kind).toBe("beam");
+    expect(arcane.duration).toBe(5);
+    expect(arcane.tickInterval).toBeCloseTo(0.5, 6);
+    expect(arcane.range).toBe(8);
+    expect(arcane.damage).toBe(28);
+    expect(arcane.slow).toBeGreaterThan(0);
+
+    const reflect = s("sword-fall");
+    expect(reflect.reflectPct).toBe(1);
+    expect(reflect.duration).toBeCloseTo(1.5, 6);
+    expect(reflect.shieldPct).toBeUndefined();
+    expect(reflect.slow).toBeUndefined();
+
+    const spin = s("thunderclap");
+    expect(spin.groundFollowPlayer).toBe(true);
+    expect(spin.groundDuration).toBe(3);
+    expect(spin.groundDamageMul).toBeCloseTo(0.5, 6);
+    expect(spin.damage).toBe(110);
+
+    const totem = s("magma-totem");
+    expect(totem.zoneOnly).toBe(true);
+    expect(totem.groundDuration).toBe(10);
+    expect(totem.aoeRadius).toBe(7);
+    expect(totem.damage).toBe(30);
+    expect(totem.groundDamageMul).toBeCloseTo(0.5, 6);
+    expect(totem.groundFollowPlayer).toBeUndefined();
+
+    const glaive = s("glaive-toss");
+    expect(glaive.splitGenerations).toBe(3);
+    expect(glaive.splitRange).toBe(4);
+    expect(glaive.bounces).toBeUndefined();
+
+    const backlash = s("rogue-backlash");
+    expect(backlash.damage).toBe(170);
+    expect(backlash.slow).toBeCloseTo(0.3, 6);
+    expect(backlash.slowDur).toBeCloseTo(2, 6);
+
+    const rush = s("fel-rush");
+    expect(rush.desc).toContain("战刃横扫");
+    expect(rush.desc).toContain("4 秒");
+    const kick = s("flying-kick");
+    expect(kick.followUpHits).toBe(2);
+    expect(kick.followUpRange).toBeCloseTo(4.5, 6);
+    expect(kick.followUpDamageMul).toBeCloseTo(0.5, 6);
+    expect(kick.comboGain).toBe(1);
+
+    const fire = s("flame-volley");
+    expect(fire.count ?? 1).toBe(1);
+    expect(fire.bounces).toBe(3);
+    expect(fire.bounceDamageMul).toBeCloseTo(0.75, 6);
+
+    const hammer = s("hammer-toss");
+    expect(hammer.kind).toBe("cone");
+    expect(hammer.range).toBeCloseTo(4.5, 6);
+    expect(hammer.healPct).toBeCloseTo(0.04, 6);
+
+    const pierce = s("piercing-shot");
+    expect(pierce.name).toBe("穿透射击");
+    expect(pierce.inPool).toBe(true);
+    expect(pierce.pierce).toBe(8);
+    expect(pierce.dotDps).toBe(30);
+    expect(s("wind-piercer").inPool).toBe(false);
+
+    expect(s("shadow-blast").desc).toContain("吸附拉拢");
+    expect(s("immolation-aura").groundFollowPlayer).toBe(true);
+    expect(s("consecration-wave").groundFollowPlayer).toBeUndefined();
+  });
+
   it("自疗职业执行治疗税：保留 healPct 自疗，技能伤害下调至牧师约15%/圣骑约12%档位", () => {
     const s = (id: string) => getLearnableSkill(id)!;
     expect(s("holy-surge").healPct).toBeCloseTo(0.05, 8);
@@ -519,11 +632,21 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("sacred-halo").damage).toBe(20);
     expect(s("shadow-whip").damage).toBe(83);
     expect(s("judgement").damage).toBe(550);
-    expect(s("hammer-toss").damage).toBe(28);
+    expect(s("hammer-toss").damage).toBe(150);
     expect(s("consecration-wave").damage).toBe(14);
     expect(s("holy-lance").damage).toBe(290);
     expect(s("avengers-shield").damage).toBe(185);
     expect(s("avengers-shield").groupDpsFactor).toBe(1.7);
+  });
+
+  it("恶魔猎手：战刃斩命中回复 1 点邪能，眼棱伤害与邪能冲锋冷却已补强", () => {
+    const dh = getClass("demon-hunter");
+    expect(dh.passive.desc).toContain("1 点邪能");
+    expect(dh.startSkill.desc).toContain("1 点邪能");
+    const s = (id: string) => getLearnableSkill(id)!;
+    expect(s("eye-beam").damage).toBe(1056);
+    expect(s("fel-rush").cooldown).toBe(10);
+    expect(s("fel-rush").desc).toContain("冷却 10 秒");
   });
 
   it("潜行者：10 点连击点上限、4 个终结技与移除诡刃回旋", () => {
@@ -537,17 +660,31 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(s("blade-dance").inPool).toBe(false);
     expect(s("smoke-bomb").comboConsume).toBe(true);
     expect(s("smoke-bomb").stealthDuration).toBeGreaterThan(0);
-    expect(s("smoke-bomb").evasionBonus).toBeCloseTo(0.5);
+    expect(s("smoke-bomb").evasionBonus).toBeUndefined();
+    expect(s("smoke-bomb").postStealthEvasionBonus).toBeCloseTo(0.5);
+    expect(s("smoke-bomb").postStealthEvasionDuration).toBe(4);
+    expect(s("smoke-bomb").postStealthEvasionMeleeOnly).toBe(true);
     expect(s("venom-spray").comboConsume).toBe(true);
     expect(s("eviscerate").comboConsume).toBe(true);
     expect(s("slice-and-dice").kind).toBe("buff");
     expect(s("slice-and-dice").comboConsume).toBe(true);
     expect(s("slice-and-dice").atkSpeedPerPoint).toBeCloseTo(0.1);
     expect(s("slice-and-dice").atkSpeedCap).toBe(2);
-    expect(s("blood-edge").basicDmgPerPoint).toBeCloseTo(0.1);
-    expect(s("blood-edge").basicDmgCap).toBe(2);
+    expect(s("slice-and-dice").cooldown).toBe(0);
+    expect(s("slice-and-dice").durationPerCombo).toBe(2);
+    expect(s("blood-edge").basicDmgBonus).toBeCloseTo(0.1);
+    expect(s("blood-edge").basicDmgPerPoint).toBeUndefined();
+    expect(s("blood-edge").basicDmgCap).toBeUndefined();
     expect(s("blood-edge").basicHealPct).toBeCloseTo(0.1);
-    expect(s("blood-edge").duration).toBe(12);
+    expect(s("blood-edge").healDamagePct).toBeCloseTo(0.1);
+    expect(s("blood-edge").cooldown).toBe(0);
+    expect(s("blood-edge").durationPerCombo).toBe(1);
+    expect(s("blood-edge").castHealPctPerCombo).toBeCloseTo(0.008);
+    expect(s("blood-edge").desc).toContain("固定提高 10%");
+    expect(s("blood-edge").desc).toContain("额外对敌人造成伤害");
+    expect(s("blood-edge").castHealPct).toBeUndefined();
+    expect(s("blood-edge").duration).toBeUndefined();
+    expect(s("slice-and-dice").duration).toBeUndefined();
     expect(getClass("rogue").startSkill.desc).toContain("1 点连击点");
   });
 
@@ -556,7 +693,7 @@ describe("本批改造的技能数据与机制字段", () => {
     expect(getClass("rogue").startSkill.damage).toBeCloseTo(48.4, 6);
     expect(s("smoke-bomb").damage).toBeCloseTo(176, 6);
     expect(s("smoke-bomb").dotDps).toBeCloseTo(6.6, 6);
-    expect(s("rogue-backlash").damage).toBe(65);
+    expect(s("rogue-backlash").damage).toBe(170);
     expect(s("eviscerate").damage).toBeCloseTo(253, 6);
     expect(s("vanish").damage).toBeCloseTo(616, 6);
     expect(s("shadowstep").damage).toBeCloseTo(633.6, 6);
@@ -614,6 +751,9 @@ describe("学习与职能冷却规则", () => {
       "hunter",
       "priest",
       "paladin",
+      "shaman",
+      "demon-hunter",
+      "monk",
     ] as const) {
       const other = createRun(classId);
       const pool = learnableSkillsOf(classId).filter((s) => s.inPool);

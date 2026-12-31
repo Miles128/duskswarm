@@ -160,7 +160,7 @@ describe("技能精研与觉醒（纯逻辑）", () => {
     expect(msAw.spreadRad).toBeCloseTo((108 * Math.PI) / 180, 10);
     expect(msAw.pierce).toBe(0);
 
-    const wind = getLearnableSkill("wind-piercer")!;
+    const wind = getLearnableSkill("piercing-shot")!;
     const wBase = learnableProjectileSpec(wind, false);
     const wAw = learnableProjectileSpec(wind, true);
     expect(wBase.count).toBe(1);

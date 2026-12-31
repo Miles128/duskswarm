@@ -5,7 +5,13 @@
 import { CLASSES, type ClassDef, type ClassId } from "../core/classes";
 import { cardIconAccentColor, skillElementAccent } from "../core/artStyle";
 import { cardCategoryLabel, type CardDef } from "../core/cards";
-import { isRerollHotkey, levelUpHotkeyIndex, ultButtonState } from "./hudState";
+import {
+  isRerollHotkey,
+  levelUpHotkeyIndex,
+  resourceBars,
+  ultButtonState,
+  type HudStatusEffect,
+} from "./hudState";
 import {
   CLASS_ICON,
   CLASS_PORTRAIT,
@@ -37,7 +43,11 @@ import {
   visitedRegionCount,
   type RegionStore,
 } from "../core/regions";
-import { MINIMAP_HIDDEN_MEDIA_QUERY } from "../core/viewport";
+import { MINIMAP_HIDDEN_MEDIA_QUERY, PAGE_SCALE } from "../core/viewport";
+import { getLearnableSkill } from "../core/skills";
+
+const FAN_OF_KNIVES_ENERGY_COST =
+  getLearnableSkill("fan-of-knives")?.energyCost ?? 80;
 
 export interface UiCallbacks {
   onStart(classId: ClassId, mapId: MapSelectionId, seedInput: string): void;
@@ -87,8 +97,15 @@ export interface HudData {
   classSkillActive: boolean;
   classSkillRemaining: number;
   classSkillHalved: boolean;
+  /** 护盾层数类职业技能（萨满大地护盾）当前层数与上限；非层数技能为 0 */
+  classSkillCharges: number;
+  classSkillChargesMax: number;
+  /** 当前生效的全部 Buff / Debuff 状态栏 */
+  statusEffects: HudStatusEffect[];
   /** 最近一次终结技触发后的 HUD 闪光强度（0–1） */
   finisherFlash: number;
+  /** 战士狂怒旋风剩余冷却（秒，0 表示就绪） */
+  finisherCooldown: number;
   /** 潜行者切割增益：剩余秒数与普攻攻速倍率（未生效为 0 / 1） */
   sliceTimer: number;
   sliceSpeedMul: number;
@@ -100,6 +117,8 @@ export interface HudData {
   stealthTimer: number;
   /** 潜行者闪避增益剩余秒数（0 表示未生效） */
   evasionTimer: number;
+  /** 潜行者隐身结束后近战闪避剩余秒数（0 表示未生效） */
+  meleeEvasionTimer: number;
   dashCooldown: number;
   dashCooldownMax: number;
   terrainText: string;
@@ -155,6 +174,8 @@ export interface GameOverData {
   totalHealed?: number;
   peakDps?: number;
   damageBreakdown?: Array<{ label: string; damage: number; pct: number }>;
+  /** 局外存档是否成功持久化（false 时结算页不宣称已写入） */
+  metaSaved?: boolean;
 }
 
 function formatTime(seconds: number): string {
@@ -210,6 +231,7 @@ export class Ui {
   private readonly hudShieldFill: HTMLElement;
   private readonly hudHpText: HTMLElement;
   private readonly hudXpFill: HTMLElement;
+  private readonly hudResBar: HTMLElement;
   private readonly hudResFill: HTMLElement;
   private readonly hudResText: HTMLElement;
   private readonly hudResName: HTMLElement;
@@ -226,6 +248,9 @@ export class Ui {
   private readonly hudMastery: HTMLElement;
   private readonly hudRelicsEl: HTMLElement;
   private readonly hudFrenzyEl: HTMLElement;
+  private readonly hudStatusEl: HTMLElement;
+  private statusHudKey = "";
+  private terrainHudKey = "";
   private readonly bossBarEl: HTMLElement;
   private readonly bossNameEl: HTMLElement;
   private readonly bossHpTextEl: HTMLElement;
@@ -312,6 +337,7 @@ export class Ui {
     this.hudShieldFill = $("#hud-shield-fill", this.hudEl);
     this.hudHpText = $("#hud-hp-text", this.hudEl);
     this.hudXpFill = $("#hud-xp-fill", this.hudEl);
+    this.hudResBar = $("#hud-res-bar", this.hudEl);
     this.hudResFill = $("#hud-res-fill", this.hudEl);
     this.hudResText = $("#hud-res-text", this.hudEl);
     this.hudResName = $("#hud-res-name", this.hudEl);
@@ -328,6 +354,7 @@ export class Ui {
     this.hudMastery = $("#hud-mastery", this.hudEl);
     this.hudRelicsEl = $("#hud-relics", this.hudEl);
     this.hudFrenzyEl = $("#hud-frenzy", this.hudEl);
+    this.hudStatusEl = $("#hud-status", this.hudEl);
     this.bossBarEl = $("#hud-boss-bar", this.hudEl);
     this.bossNameEl = $("#hud-boss-name", this.hudEl);
     this.bossHpTextEl = $("#hud-boss-hp", this.hudEl);
@@ -409,6 +436,7 @@ export class Ui {
           <div class="hud-mastery" id="hud-mastery"></div>
           <div class="hud-relics" id="hud-relics"></div>
           <div class="hud-frenzy" id="hud-frenzy"></div>
+          <div class="hud-status" id="hud-status"></div>
         </div>
 
         <div class="hud-box hud-tc">
@@ -430,13 +458,13 @@ export class Ui {
             <span class="res-name" id="hud-res-name">资源</span>
             <span class="res-next" id="hud-res-next"></span>
           </div>
-          <div class="bar">
+          <div class="bar res-track" id="hud-res-bar">
             <div class="bar-fill res" id="hud-res-fill"></div>
             <div class="bar-text" id="hud-res-text"></div>
           </div>
           <div class="res-row energy-row" id="hud-energy-row" style="display:none">
             <span class="res-name" id="hud-energy-name">能量</span>
-            <span class="res-next">施放刀扇消耗 50</span>
+            <span class="res-next">刀扇 ${FAN_OF_KNIVES_ENERGY_COST}</span>
           </div>
           <div class="bar energy-bar" id="hud-energy-bar" style="display:none">
             <div class="bar-fill energy" id="hud-energy-fill"></div>
@@ -486,8 +514,6 @@ export class Ui {
             <span class="ability-cd" id="hud-ult-cd"></span>
           </button>
         </div>
-
-        <div class="hud-hint">WASD 移动 · 自动普攻 · 1–6 职业技能 · 空格 冲刺 · Q 大招 · F 唤醒 · Esc 暂停 · M 音乐开关</div>
       </div>
 
       <div id="start-screen" class="overlay">
@@ -520,7 +546,7 @@ export class Ui {
           <div class="start-foot">
             <div class="keys-hint">
               <span class="keys-hint-group"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
-              <span class="keys-hint-group"><kbd>1</kbd>–<kbd>4</kbd> 技能</span>
+              <span class="keys-hint-group"><kbd>1</kbd>–<kbd>6</kbd> 技能</span>
               <span class="keys-hint-group"><kbd>空格</kbd> 冲刺</span>
               <span class="keys-hint-group"><kbd>Q</kbd> 大招</span>
               <span class="keys-hint-group"><kbd>Esc</kbd> 暂停</span>
@@ -667,6 +693,7 @@ export class Ui {
 
     window.addEventListener("keydown", (ev) => {
       if (this.levelupEl.classList.contains("hidden")) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (
         !this.picked &&
         isRerollHotkey(ev.key, this.rerollsLeft, ev.repeat, ev.isComposing)
@@ -723,12 +750,13 @@ export class Ui {
     this.cb.onClassPreview?.(id);
   }
 
-  /** 触屏 / 鼠标按住画布的虚拟摇杆显示（只负责显示，输入由场景驱动） */
+  /** 触屏 / 鼠标按住画布的虚拟摇杆显示（只负责显示，输入由场景驱动；坐标换算到 #ui 缩放前的布局坐标） */
   showJoystick(x: number, y: number, dx: number, dy: number): void {
-    this.joystickEl.style.left = `${x}px`;
-    this.joystickEl.style.top = `${y}px`;
+    const inv = 1 / PAGE_SCALE;
+    this.joystickEl.style.left = `${x * inv}px`;
+    this.joystickEl.style.top = `${y * inv}px`;
     this.joystickEl.classList.add("on");
-    this.joyKnobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    this.joyKnobEl.style.transform = `translate(${dx * inv}px, ${dy * inv}px)`;
   }
 
   hideJoystick(): void {
@@ -825,6 +853,7 @@ export class Ui {
 
   showStart(selectClass?: ClassId): void {
     if (selectClass) this.selectClass(selectClass);
+    this.dangerEl.classList.remove("on");
     this.startEl.classList.remove("hidden");
     this.hudEl.classList.add("hidden");
     this.levelupEl.classList.add("hidden");
@@ -983,21 +1012,50 @@ export class Ui {
     if (this.hudFrenzyEl.textContent !== frenzyText) {
       this.hudFrenzyEl.textContent = frenzyText;
     }
+    const statusKey = d.statusEffects
+      .map((e) => `${e.id}:${e.name}:${e.detail}:${e.timeText}:${e.kind}`)
+      .join("|");
+    if (statusKey !== this.statusHudKey) {
+      this.statusHudKey = statusKey;
+      this.hudStatusEl.innerHTML = d.statusEffects
+        .map(
+          (e) =>
+            `<span class="status-chip ${e.kind}" title="${esc(e.name)}${e.detail ? `：${esc(e.detail)}` : ""}"><b>${esc(e.name)}</b>${
+              e.detail ? `<span class="st-detail">${esc(e.detail)}</span>` : ""
+            }${e.timeText ? `<span class="st-time">${esc(e.timeText)}</span>` : ""}</span>`,
+        )
+        .join("");
+    }
 
-    const resMax = c.resource.max;
-    const full = d.resource >= resMax;
-    const resPct = Math.max(0, Math.min(100, (d.resource / resMax) * 100));
     const isMana = c.resource.kind === "mana";
-    this.hudResFill.classList.toggle("mana", isMana);
-    this.hudResFill.classList.toggle("full", full);
-    this.hudResFill.style.width = `${resPct}%`;
-    this.hudResName.textContent = c.resource.name;
+    const bars = resourceBars({
+      resourceKind: c.resource.kind,
+      resourceName: c.resource.name,
+      resource: d.resource,
+      resourceMax: c.resource.max,
+      energyName: c.energy?.name ?? "能量",
+      energy: d.energy,
+      energyMax: d.energyMax,
+    });
+    const primaryBar = bars[0];
+    const energyBar = bars.find((bar) => bar.id === "energy");
+    this.hudResBar.classList.toggle("kind-mana", primaryBar.kind === "mana");
+    this.hudResBar.classList.toggle("kind-rage", primaryBar.kind === "rage");
+    this.hudResBar.classList.toggle("kind-combo", primaryBar.kind === "combo");
+    this.hudResFill.classList.toggle("mana", primaryBar.kind === "mana");
+    this.hudResFill.classList.toggle("rage", primaryBar.kind === "rage");
+    this.hudResFill.classList.toggle("combo", primaryBar.kind === "combo");
+    this.hudResFill.classList.toggle("full", primaryBar.full);
+    this.hudResFill.style.width = `${primaryBar.pct}%`;
+    this.hudResName.textContent = primaryBar.name;
+    this.hudResNext.title = "";
     if (isMana) {
       const regenText = Number(d.manaRegen.toFixed(1));
       const mechanic = c.resource.mechanicDesc
         ? ` · ${c.resource.mechanicDesc}`
         : "";
-      this.hudResNext.textContent = `每秒回复 ${regenText} 法力${mechanic}`;
+      this.hudResNext.textContent = `回蓝 ${regenText}/秒${mechanic}`;
+      this.hudResNext.title = `每秒回复 ${regenText} ${c.resource.name}${mechanic}`;
       this.hudResFill.classList.remove("finisher-flash");
     } else if (c.resource.kind === "combo") {
       const buffs: string[] = [];
@@ -1017,40 +1075,50 @@ export class Ui {
       if (d.evasionTimer > 0) {
         buffs.push(`闪避 ${Math.ceil(d.evasionTimer)}s`);
       }
+      if (d.meleeEvasionTimer > 0) {
+        buffs.push(`近战闪避 ${Math.ceil(d.meleeEvasionTimer)}s`);
+      }
       this.hudResNext.textContent =
         buffs.length > 0
           ? buffs.join(" · ")
-          : full
-            ? "连击点已满 · 终结技增伤"
-            : "积攒连击点强化终结技";
+          : primaryBar.full
+            ? `${c.resource.name}已满 · 终结技增伤`
+            : `积攒${c.resource.name}强化终结技`;
       this.hudResFill.classList.remove("finisher-flash");
     } else {
-      this.hudResNext.textContent = full
-        ? `释放 ${c.resource.finisherName ?? ""}！`
-        : `→ ${c.resource.finisherName ?? ""}`;
       const finisherFlashing = d.finisherFlash > 0;
+      const finisherCooling = d.finisherCooldown > 0;
       this.hudResFill.classList.toggle("finisher-flash", finisherFlashing);
       if (finisherFlashing) {
         this.hudResNext.textContent = `已释放 ${c.resource.finisherName ?? ""}！`;
+      } else if (primaryBar.full && finisherCooling) {
+        this.hudResNext.textContent = `${c.resource.finisherName ?? ""} 冷却 ${Math.ceil(d.finisherCooldown)}s`;
+      } else {
+        this.hudResNext.textContent = primaryBar.full
+          ? `释放 ${c.resource.finisherName ?? ""}！`
+          : `→ ${c.resource.finisherName ?? ""}`;
       }
     }
-    this.hudResText.textContent = `${Math.floor(d.resource)} / ${resMax}`;
+    this.hudResText.textContent = primaryBar.text;
 
-    const hasEnergy = d.energyMax > 0;
-    this.hudEnergyRow.style.display = hasEnergy ? "" : "none";
-    this.hudEnergyBar.style.display = hasEnergy ? "" : "none";
-    if (hasEnergy) {
-      this.hudEnergyName.textContent = c.energy?.name ?? "能量";
-      this.hudEnergyFill.style.width = `${Math.max(0, Math.min(100, (d.energy / d.energyMax) * 100))}%`;
-      this.hudEnergyText.textContent = `${Math.floor(d.energy)} / ${d.energyMax}`;
-      this.hudEnergyFill.classList.toggle("full", d.energy >= d.energyMax);
+    this.hudEnergyRow.style.display = energyBar ? "" : "none";
+    this.hudEnergyBar.style.display = energyBar ? "" : "none";
+    if (energyBar) {
+      this.hudEnergyName.textContent = energyBar.name;
+      this.hudEnergyFill.style.width = `${energyBar.pct}%`;
+      this.hudEnergyText.textContent = energyBar.text;
+      this.hudEnergyFill.classList.toggle("full", energyBar.full);
     }
 
-    const terrainIcon = TERRAIN_ICON[d.terrainKind] ?? "";
-    this.hudTerrain.innerHTML =
-      d.terrainText.length > 0
-        ? `${icon(terrainIcon)}<span>${esc(d.terrainText)}</span>`
-        : "";
+    const terrainKey = `${d.terrainKind}|${d.terrainText}`;
+    if (terrainKey !== this.terrainHudKey) {
+      this.terrainHudKey = terrainKey;
+      const terrainIcon = TERRAIN_ICON[d.terrainKind] ?? "";
+      this.hudTerrain.innerHTML =
+        d.terrainText.length > 0
+          ? `${icon(terrainIcon)}<span>${esc(d.terrainText)}</span>`
+          : "";
+    }
     this.hudTerrain.classList.toggle("on", d.terrainText.length > 0);
 
     const ult = ultButtonState({
@@ -1066,26 +1134,56 @@ export class Ui {
 
     const cs = c.classSkill;
     if (cs) {
-      const classSkill = ultButtonState({
-        cooldown: d.classSkillCooldown,
-        cooldownMax: d.classSkillCooldownMax,
-        activeRemaining: d.classSkillActive ? d.classSkillRemaining : 0,
-      });
-      this.hudClassSkill.classList.toggle("ready", classSkill.ready);
-      this.hudClassSkill.classList.toggle("cooling", classSkill.cooling);
-      this.hudClassSkill.classList.toggle("active", classSkill.active);
-      this.hudClassSkill.classList.toggle(
-        "halved",
-        classSkill.active && d.classSkillHalved,
-      );
-      this.hudClassSkill.style.setProperty(
-        "--cd",
-        classSkill.progressPct.toFixed(1),
-      );
-      this.hudClassSkillCd.textContent =
-        classSkill.active && d.classSkillHalved
-          ? `${classSkill.text}½`
-          : classSkill.text;
+      if (d.classSkillChargesMax > 0) {
+        const chargeActive = d.classSkillCharges > 0;
+        const cooling = d.classSkillCooldown > 0;
+        const ready = !cooling;
+        const cdPct = cooling
+          ? Math.max(
+              0,
+              Math.min(
+                100,
+                (d.classSkillCooldown /
+                  Math.max(0.001, d.classSkillCooldownMax)) *
+                  100,
+              ),
+            )
+          : 0;
+        this.hudClassSkill.classList.toggle("ready", ready);
+        this.hudClassSkill.classList.toggle(
+          "cooling",
+          cooling && !chargeActive,
+        );
+        this.hudClassSkill.classList.toggle("active", chargeActive);
+        this.hudClassSkill.classList.remove("halved");
+        this.hudClassSkill.style.setProperty("--cd", cdPct.toFixed(1));
+        this.hudClassSkillCd.textContent = chargeActive
+          ? `${d.classSkillCharges}层`
+          : cooling
+            ? `${Math.ceil(d.classSkillCooldown)}`
+            : "";
+      } else {
+        const classSkill = ultButtonState({
+          cooldown: d.classSkillCooldown,
+          cooldownMax: d.classSkillCooldownMax,
+          activeRemaining: d.classSkillActive ? d.classSkillRemaining : 0,
+        });
+        this.hudClassSkill.classList.toggle("ready", classSkill.ready);
+        this.hudClassSkill.classList.toggle("cooling", classSkill.cooling);
+        this.hudClassSkill.classList.toggle("active", classSkill.active);
+        this.hudClassSkill.classList.toggle(
+          "halved",
+          classSkill.active && d.classSkillHalved,
+        );
+        this.hudClassSkill.style.setProperty(
+          "--cd",
+          classSkill.progressPct.toFixed(1),
+        );
+        this.hudClassSkillCd.textContent =
+          classSkill.active && d.classSkillHalved
+            ? `${classSkill.text}½`
+            : classSkill.text;
+      }
     }
 
     const dashReady = d.dashCooldown <= 0;
@@ -1256,11 +1354,15 @@ export class Ui {
       ? "秘境征服！"
       : `${d.classDef.name}倒下了`;
     this.overTitle.classList.toggle("victory", victory);
+    const saved = d.metaSaved !== false;
+    const saveNote = saved
+      ? "钱包与战绩已写入存档。"
+      : "存档写入失败（浏览器存储不可用），钱包与战绩未持久化。";
     this.overSubEl.textContent = victory
-      ? "三只秘境主宰皆已陨落，暮潮为你退去。钱包与战绩已写入存档。"
+      ? `三只秘境主宰皆已陨落，暮潮为你退去。${saveNote}`
       : (d.bossKills ?? 0) > 0
-        ? `本局击破 ${d.bossKills} 只秘境 Boss。钱包与战绩已写入存档。`
-        : "潮水带走了你，但地牢记住了你的名字。";
+        ? `本局击破 ${d.bossKills} 只秘境 Boss。${saveNote}`
+        : `潮水带走了你，但地牢记住了你的名字。${saved ? "" : saveNote}`;
     const overPortraitUrl = CLASS_PORTRAIT[d.classDef.id];
     const showOverPortrait =
       document.body.classList.contains("art-v2") && Boolean(overPortraitUrl);

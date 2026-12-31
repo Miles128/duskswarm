@@ -223,6 +223,117 @@ def make_cast_shadow() -> Image.Image:
             px[x, y] = (0, 0, 0, int(255 * a))
     return im
 
+
+def _enemy_glow(
+    core_rgb: tuple[int, int, int],
+    rim_rgb: tuple[int, int, int],
+    *,
+    spikes: int = 0,
+    iron: bool = False,
+    molten: bool = False,
+    crystal: bool = False,
+    wisp: bool = False,
+) -> Image.Image:
+    """敌方弹体：深色内核 + 高饱和警示描边，保证与玩家亮色弹体/掉落区分。"""
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(im)
+    glow = radial_layer(C, C, 232, rim_rgb, power=2.1)
+    im = Image.alpha_composite(im, glow)
+    dr = ImageDraw.Draw(im)
+    if iron:
+        # 铁链球：六边形砝码 + 高光棱边 + 暗铁链拖尾
+        pts = []
+        for i in range(6):
+            a = math.pi / 6 + i * math.pi / 3
+            pts.append((C + math.cos(a) * 108, C + math.sin(a) * 108))
+        dr.polygon(pts, fill=(28, 30, 40, 255), outline=(214, 222, 238, 255))
+        dr.line(pts + [pts[0]], fill=(196, 204, 220, 255), width=12)
+        dr.polygon(
+            [(C - 38, C - 44), (C + 22, C - 56), (C + 46, C - 4), (C - 8, C + 22)],
+            fill=(72, 78, 96, 255),
+        )
+        dr.ellipse((C - 26, C - 28, C + 6, C + 4), fill=rim_rgb + (255,))
+        dr.ellipse((C - 16, C - 20, C - 2, C - 6), fill=(255, 255, 255, 220))
+    elif molten:
+        # 熔岩弹：深色玄武岩外壳 + 橙红裂隙 + 白热核
+        dr.ellipse((C - 104, C - 104, C + 104, C + 104), fill=(34, 20, 16, 255))
+        dr.line([(C - 70, C - 62), (C - 22, C - 14), (C - 50, C + 46), (C - 4, C + 86)],
+                fill=(255, 120, 34, 255), width=14)
+        dr.line([(C - 22, C - 14), (C + 46, C - 40), (C + 82, C + 8)],
+                fill=(255, 168, 60, 255), width=12)
+        dr.line([(C - 22, C - 14), (C + 20, C + 34), (C + 76, C + 44)],
+                fill=(255, 96, 30, 255), width=10)
+        dr.ellipse((C - 34, C - 34, C + 34, C + 34), fill=(255, 224, 150, 255))
+        dr.ellipse((C - 16, C - 16, C + 16, C + 16), fill=(255, 255, 236, 255))
+        for a in range(8):
+            ang = a * math.pi / 4 + 0.2
+            dr.ellipse(
+                (C + math.cos(ang) * 104 - 7, C + math.sin(ang) * 104 - 7,
+                 C + math.cos(ang) * 104 + 7, C + math.sin(ang) * 104 + 7),
+                fill=(255, 138, 48, 230),
+            )
+    elif crystal:
+        # 霜晶：六角冰棱 + 亮白边线 + 深蓝内核
+        for i in range(6):
+            a = i * math.pi / 3 + 0.26
+            x = C + math.cos(a) * 128
+            y = C + math.sin(a) * 128
+            dr.polygon(
+                [(C + math.cos(a - 0.2) * 44, C + math.sin(a - 0.2) * 44),
+                 (x, y),
+                 (C + math.cos(a + 0.2) * 44, C + math.sin(a + 0.2) * 44)],
+                fill=rim_rgb + (235,),
+                outline=(235, 252, 255, 255),
+            )
+        dr.ellipse((C - 60, C - 60, C + 60, C + 60), fill=(18, 54, 84, 255), outline=(190, 244, 255, 255), width=12)
+        dr.ellipse((C - 28, C - 28, C + 28, C + 28), fill=core_rgb + (255,))
+        dr.ellipse((C - 12, C - 12, C + 12, C + 12), fill=(255, 255, 255, 240))
+    elif wisp:
+        # 暗影弹：暗紫黑核 + 洋红亮环 + 三股烟尾
+        for i in range(3):
+            ang = math.pi * 0.25 + i * math.pi * 0.75
+            x = C + math.cos(ang) * 116
+            y = C + math.sin(ang) * 116
+            dr.polygon(
+                [(C + math.cos(ang - 0.32) * 62, C + math.sin(ang - 0.32) * 62),
+                 (x, y),
+                 (C + math.cos(ang + 0.32) * 62, C + math.sin(ang + 0.32) * 62)],
+                fill=rim_rgb + (185,),
+            )
+        dr.ellipse((C - 86, C - 86, C + 86, C + 86), fill=(22, 10, 36, 255))
+        dr.line((C - 86, C - 86, C + 86, C + 86), fill=rim_rgb + (255,), width=18)
+        dr.arc((C - 86, C - 86, C + 86, C + 86), 200, 340, fill=(255, 170, 240, 255), width=14)
+        dr.ellipse((C - 38, C - 32, C + 38, C + 38), fill=(72, 16, 92, 255))
+        dr.ellipse((C - 20, C - 18, C + 18, C + 22), fill=(255, 104, 214, 255))
+        dr.ellipse((C - 8, C - 10, C + 6, C + 4), fill=(255, 255, 255, 235))
+    else:
+        dr.ellipse((C - 92, C - 92, C + 92, C + 92), fill=(20, 16, 30, 255))
+        dr.ellipse((C - 92, C - 92, C + 92, C + 92), outline=(235, 244, 255, 255), width=18)
+        dr.ellipse((C - 32, C - 32, C + 32, C + 32), fill=core_rgb + (255,))
+    if spikes:
+        dr = ImageDraw.Draw(im)
+    return im
+
+
+def make_enemy_shadow() -> Image.Image:
+    return _enemy_glow((180, 90, 255), (190, 72, 230), wisp=True)
+
+
+def make_enemy_frost() -> Image.Image:
+    return _enemy_glow((120, 226, 255), (92, 180, 240), crystal=True)
+
+
+def make_enemy_warden() -> Image.Image:
+    return _enemy_glow((255, 150, 72), (255, 96, 62), iron=True)
+
+
+def make_enemy_magma() -> Image.Image:
+    return _enemy_glow((255, 236, 170), (255, 110, 34), molten=True)
+
+
+def make_enemy_frost_lich() -> Image.Image:
+    return _enemy_glow((210, 248, 255), (110, 200, 255), crystal=True)
+
 def main() -> None:
     save(make_orb(), "fx-v2-orb.webp")
     save(make_fireball(), "fx-v2-fireball.webp")
@@ -231,6 +342,11 @@ def main() -> None:
     save(make_hook(), "fx-v2-hook.webp")
     save(make_holy(), "fx-v2-holy.webp")
     save(make_cast_shadow(), "fx-cast-shadow.webp")
+    save(make_enemy_shadow(), "fx-enemy-shadow.webp")
+    save(make_enemy_frost(), "fx-enemy-frost.webp")
+    save(make_enemy_warden(), "fx-enemy-warden.webp")
+    save(make_enemy_magma(), "fx-enemy-magma.webp")
+    save(make_enemy_frost_lich(), "fx-enemy-frost-lich.webp")
 
 
 if __name__ == "__main__":

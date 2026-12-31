@@ -1,6 +1,6 @@
 /**
  * 局外存档、钱包与职业最佳纪录（纯逻辑，不直接访问 DOM）。
- * 读写存储通过注入 StorageLike 便于单测；浏览器环境默认读 localStorage。
+ * 读写存储完全通过注入的 StorageLike 完成，由场景层提供浏览器 localStorage 适配器。
  */
 import { BALANCE } from "./balance";
 import { CLASSES } from "./classes";
@@ -148,20 +148,10 @@ export function applyRunResultToMeta(
   return next;
 }
 
-function defaultStorage(): StorageLike | null {
-  if (typeof window === "undefined") return null;
+export function loadMetaSave(storage: StorageLike | null = null): MetaSave {
   try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export function loadMetaSave(storage?: StorageLike | null): MetaSave {
-  try {
-    const s = storage === undefined ? defaultStorage() : storage;
-    if (!s) return createDefaultMeta();
-    return parseMetaSaveJson(s.getItem(META_STORAGE_KEY));
+    if (!storage) return createDefaultMeta();
+    return parseMetaSaveJson(storage.getItem(META_STORAGE_KEY));
   } catch {
     return createDefaultMeta();
   }
@@ -169,12 +159,11 @@ export function loadMetaSave(storage?: StorageLike | null): MetaSave {
 
 export function persistMetaSave(
   meta: MetaSave,
-  storage?: StorageLike | null,
+  storage: StorageLike | null = null,
 ): boolean {
   try {
-    const s = storage === undefined ? defaultStorage() : storage;
-    if (!s) return false;
-    s.setItem(META_STORAGE_KEY, serializeMetaSave(meta));
+    if (!storage) return false;
+    storage.setItem(META_STORAGE_KEY, serializeMetaSave(meta));
     return true;
   } catch {
     return false;

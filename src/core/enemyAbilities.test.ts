@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  archerAimDirection,
   gargoylePetrifyDamageMul,
   hookPullDisplacement,
   nightwingOrbitDirection,
@@ -363,5 +364,22 @@ describe("第二批扩充怪：俯冲、环绕、石化与毒池规则", () => {
     expect(out).toEqual({ x: 0, y: 0 });
     hookPullDisplacement(3, 4, -1, out);
     expect(out).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("荒野弩手瞄准方向锁定", () => {
+  it("优先锁定朝玩家单位向量，重合时沿用上次瞄准方向并写入同一 out", () => {
+    const out = { x: 0, y: 0 };
+    expect(archerAimDirection(0, 0, 3, 4, 1, 0, out)).toBe(out);
+    expect(out.x).toBeCloseTo(0.6);
+    expect(out.y).toBeCloseTo(0.8);
+
+    expect(archerAimDirection(2, 2, 2, 2, 0, 5, out)).toBe(out);
+    expect(out.x).toBeCloseTo(0);
+    expect(out.y).toBeCloseTo(1);
+
+    archerAimDirection(0, 0, 0, 0, 0, 0, out);
+    expect(out.x).toBe(1);
+    expect(out.y).toBe(0);
   });
 });

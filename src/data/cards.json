@@ -682,5 +682,179 @@
       "chance": 0.25,
       "damageBonus": 0.5
     }
+  },
+  {
+    "id": "talent-demon-hunter-fel-carapace",
+    "name": "邪能甲壳",
+    "desc": "恶魔变形期间受到的伤害额外降低 20%，开启恶魔变形时回复 15% 最大生命。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "demon-hunter",
+    "inDefaultPool": true,
+    "params": {
+      "transformExtraDr": 0.2,
+      "transformHealPct": 0.15
+    }
+  },
+  {
+    "id": "talent-demon-hunter-soul-harvest",
+    "name": "噬魂",
+    "desc": "击杀敌人时回复 2% 最大生命。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "demon-hunter",
+    "inDefaultPool": true,
+    "params": {
+      "killHealPct": 0.02
+    }
+  },
+  {
+    "id": "talent-demon-hunter-evasive-leap",
+    "name": "猎魔身法",
+    "desc": "冲刺后获得 8% 最大生命的护盾，持续 4 秒。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "demon-hunter",
+    "inDefaultPool": true,
+    "params": {
+      "dashShieldPct": 0.08,
+      "shieldDuration": 4
+    }
+  },
+  {
+    "id": "talent-demon-hunter-relentless-hunt",
+    "name": "不倦追猎",
+    "desc": "击杀敌人使恶魔变形的冷却缩短 1.5 秒。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "demon-hunter",
+    "inDefaultPool": true,
+    "params": {
+      "killUltCdCut": 1.5
+    }
+  },
+  {
+    "id": "talent-shaman-earth-ward",
+    "name": "大地守护",
+    "desc": "拥有大地护盾时受到的伤害额外降低 10%，大地护盾每次触发回血额外回复 1.5% 最大生命。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "shaman",
+    "inDefaultPool": true,
+    "params": {
+      "earthExtraDr": 0.1,
+      "earthHealBonusPct": 0.015
+    }
+  },
+  {
+    "id": "talent-shaman-storm-renewal",
+    "name": "雷鸣新生",
+    "desc": "触发元素过载时回复 6% 最大生命。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "shaman",
+    "inDefaultPool": true,
+    "params": {
+      "finisherHealPct": 0.06
+    }
+  },
+  {
+    "id": "talent-shaman-conduction",
+    "name": "感电",
+    "desc": "暴击使目标感电，4 秒内每秒受到本次伤害 25% 的闪电伤害（独立 DoT 实例，可叠层）。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "shaman",
+    "inDefaultPool": true,
+    "params": {
+      "pct": 0.25,
+      "duration": 4
+    }
+  },
+  {
+    "id": "talent-shaman-earth-resonance",
+    "name": "大地共鸣",
+    "desc": "拥有大地护盾时，你造成的伤害提高 12%。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "shaman",
+    "inDefaultPool": true,
+    "params": {
+      "earthDamageBonus": 0.12
+    }
+  },
+  {
+    "id": "talent-monk-drunk-guard",
+    "name": "醉意护体",
+    "desc": "拥有护盾时，受到的伤害降低 12%。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "monk",
+    "inDefaultPool": true,
+    "params": {
+      "shieldDr": 0.12
+    }
+  },
+  {
+    "id": "talent-monk-breath",
+    "name": "吐纳",
+    "desc": "消耗真气时，每消耗 1 点真气回复 1% 最大生命。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "monk",
+    "inDefaultPool": true,
+    "params": {
+      "healPctPerCombo": 0.01
+    }
+  },
+  {
+    "id": "talent-monk-iron-step",
+    "name": "轻身铁步",
+    "desc": "冲刺后 2 秒内受到的伤害降低 20%。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "monk",
+    "inDefaultPool": true,
+    "params": {
+      "dashGuardDur": 2,
+      "dashGuardDr": 0.2
+    }
+  },
+  {
+    "id": "talent-monk-flowing-dodge",
+    "name": "闪转腾挪",
+    "desc": "完美闪避时额外回复 5% 最大生命并获得 1 点真气。",
+    "weight": 9,
+    "maxStacks": 1,
+    "rarity": "rare",
+    "category": "talent",
+    "classId": "monk",
+    "inDefaultPool": true,
+    "params": {
+      "perfectDodgeHealPct": 0.05,
+      "perfectDodgeResource": 1
+    }
   }
 ]

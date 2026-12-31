@@ -217,6 +217,12 @@ export function classStartSfx(classId: ClassId): SkillSfxKind {
       return "holy";
     case "paladin":
       return "holy";
+    case "shaman":
+      return "lightning";
+    case "demon-hunter":
+      return "melee";
+    case "monk":
+      return "melee";
   }
 }
 
@@ -229,6 +235,24 @@ export function learnableSfx(def: {
   dotDps?: number;
   count?: number;
 }): SkillSfxKind {
+  if (
+    def.id === "thunder-chain" ||
+    def.id === "arc-chain" ||
+    def.id === "thunder-beam"
+  )
+    return "lightning";
+  if (def.id === "magma-totem" || def.id === "immolation-aura") return "fire";
+  if (def.id === "eye-beam") return "fire";
+  if (
+    def.id === "earthquake" ||
+    def.id === "glaive-toss" ||
+    def.id === "warglaive-sweep" ||
+    def.id === "crushing-blow" ||
+    def.id === "whirl-kick" ||
+    def.id === "palm-wave" ||
+    def.id === "chi-burst"
+  )
+    return "melee";
   if (def.id === "storm-orb") return "lightning";
   if (def.id === "meteor") return "fire";
   if (def.id === "blade-ring") return "melee";
@@ -265,6 +289,7 @@ export function learnableSfx(def: {
   )
     return "shadow";
   if (
+    def.id === "holy-beacon" ||
     def.id === "holy-lance" ||
     def.id === "sacred-halo" ||
     def.id === "seraph-orbit" ||
@@ -277,7 +302,7 @@ export function learnableSfx(def: {
     def.id === "blade-dance"
   )
     return "melee";
-  if (def.id === "wind-piercer") return "arrow";
+  if (def.id === "wind-piercer" || def.id === "piercing-shot") return "arrow";
   if (def.id === "volley" || def.id === "hunter-net" || def.id === "multi-shot")
     return "arrow";
   if (def.kind === "shield" || def.id === "shield-bash") return "shield";

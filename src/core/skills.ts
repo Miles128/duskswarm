@@ -8,6 +8,7 @@
 import { BALANCE } from "./balance";
 import skillsJson from "../data/skills.json";
 import {
+  CLASS_IDS,
   attackReachOf,
   getClass,
   warriorReachLimitOf,
@@ -36,15 +37,6 @@ export interface LearnableSkillDef extends SkillDef {
   /** 该技能专属定制觉醒（名称 + 形态描述），所有技能必填 */
   awaken: { name: string; desc: string };
 }
-
-const CLASS_IDS: readonly ClassId[] = [
-  "warrior",
-  "mage",
-  "hunter",
-  "rogue",
-  "priest",
-  "paladin",
-];
 
 export const POOL_BURST_PER_CLASS = BALANCE.skillRules.poolBurstPerClass;
 export const POOL_AOE_PER_CLASS = BALANCE.skillRules.poolAoePerClass;
@@ -108,9 +100,13 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
   if (!LEARNABLE_KINDS.includes(s.kind))
     throw new Error(`技能 ${s.id}: 可学习技能效果类型非法 ${String(s.kind)}`);
   const isEnergySkill = (s.energyCost ?? 0) > 0;
+  const isNoCdComboBuff =
+    s.cooldown === 0 && (s.comboConsume ?? false) && s.kind === "buff";
   if (isEnergySkill) {
     if (s.cooldown !== 0)
       throw new Error(`技能 ${s.id}: 能量无冷却技能 cooldown 必须为 0`);
+  } else if (isNoCdComboBuff) {
+    // 无冷却连击增益：由连击点与持续时间约束，不进冷却
   } else if (!(s.cooldown >= 2)) {
     throw new Error(`技能 ${s.id}: 冷却应 >= 2 秒`);
   }
@@ -152,16 +148,66 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
   ) {
     throw new Error(`技能 ${s.id}: 该职业没有能量第二资源`);
   }
-  if (s.comboConsume && s.classId !== "rogue")
-    throw new Error(`技能 ${s.id}: 仅潜行者技能可消耗连击点`);
-  if (s.comboGain !== undefined && !(s.comboGain > 0))
-    throw new Error(`技能 ${s.id}: 连击点获取量非法`);
+  if (
+    s.comboConsume &&
+    (s.classId === GENERAL_SKILL_OWNER ||
+      getClass(s.classId).resource.kind !== "combo")
+  )
+    throw new Error(`技能 ${s.id}: 仅连击资源职业的技能可消耗连击点`);
+  if (
+    s.comboConsume &&
+    s.kind !== "projectile" &&
+    s.kind !== "cone" &&
+    s.kind !== "strike" &&
+    s.kind !== "nova" &&
+    s.kind !== "buff"
+  )
+    throw new Error(
+      `技能 ${s.id}: comboConsume 仅支持 projectile/cone/strike/nova/buff`,
+    );
+  if (
+    s.comboConsume &&
+    s.kind !== "buff" &&
+    !(s.comboDmgPerPoint !== undefined && s.comboDmgPerPoint > 0)
+  )
+    throw new Error(`技能 ${s.id}: 连击伤害技能必须配置 comboDmgPerPoint`);
+  if (s.comboGain !== undefined) {
+    if (!(s.comboGain > 0)) throw new Error(`技能 ${s.id}: 连击点获取量非法`);
+    if (
+      s.classId === GENERAL_SKILL_OWNER ||
+      getClass(s.classId).resource.kind !== "combo"
+    )
+      throw new Error(`技能 ${s.id}: 仅连击资源职业的技能可获取连击点`);
+  }
   if (
     s.healPct !== undefined &&
     !(s.healPct > 0 && s.healPct <= SKILL_HEAL_PCT_MAX)
   )
     throw new Error(
       `技能 ${s.id}: 回复生命比例应在 0–${SKILL_HEAL_PCT_MAX} 之间`,
+    );
+  if (
+    s.castHealPct !== undefined &&
+    !(s.castHealPct > 0 && s.castHealPct <= SKILL_HEAL_PCT_MAX)
+  )
+    throw new Error(
+      `技能 ${s.id}: castHealPct 应在 0–${SKILL_HEAL_PCT_MAX} 之间`,
+    );
+  if (
+    s.castHealPctPerCombo !== undefined &&
+    !(s.castHealPctPerCombo > 0 && s.castHealPctPerCombo <= SKILL_HEAL_PCT_MAX)
+  )
+    throw new Error(
+      `技能 ${s.id}: castHealPctPerCombo 应在 0–${SKILL_HEAL_PCT_MAX} 之间`,
+    );
+  if (s.durationPerCombo !== undefined && !(s.durationPerCombo > 0))
+    throw new Error(`技能 ${s.id}: durationPerCombo 必须大于 0`);
+  if (
+    (s.durationPerCombo !== undefined || s.castHealPctPerCombo !== undefined) &&
+    !(s.comboConsume && s.kind === "buff")
+  )
+    throw new Error(
+      `技能 ${s.id}: durationPerCombo / castHealPctPerCombo 仅用于连击增益终结技`,
     );
   const manaClass =
     s.classId !== GENERAL_SKILL_OWNER &&
@@ -197,6 +243,15 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
   const sig = SKILL_SIGNATURES[s.id];
   if (!sig || sig.owner !== s.classId)
     throw new Error(`技能 ${s.id}: 缺少与归属职业一致的专属视觉签名`);
+  if (
+    s.inPool &&
+    s.classId === "monk" &&
+    attackReachOf(s) > BALANCE.classRules.monkSkillReachLimit + 1e-9
+  ) {
+    throw new Error(
+      `技能 ${s.id}: 武僧在池技能射程 ${attackReachOf(s)} 超过上限 ${BALANCE.classRules.monkSkillReachLimit}`,
+    );
+  }
   if (s.kind === "cone") {
     if (!(s.range > 0) || !(s.halfAngle > 0))
       throw new Error(`技能 ${s.id}: 扇形挥砍 range / halfAngle 必须大于 0`);
@@ -247,10 +302,12 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     const hasAtkSpeed =
       (s.atkSpeedPerPoint ?? 0) > 0 || s.atkSpeedCap !== undefined;
     const hasBasicDmg =
-      (s.basicDmgPerPoint ?? 0) > 0 || s.basicDmgCap !== undefined;
+      (s.basicDmgBonus ?? 0) > 0 ||
+      (s.basicDmgPerPoint ?? 0) > 0 ||
+      s.basicDmgCap !== undefined;
     if (!hasAtkSpeed && !hasBasicDmg)
       throw new Error(
-        `技能 ${s.id}: 增益类终结技缺少 atkSpeedPerPoint 或 basicDmgPerPoint`,
+        `技能 ${s.id}: 增益类终结技缺少 atkSpeedPerPoint 或 basicDmgBonus/basicDmgPerPoint`,
       );
     if (hasAtkSpeed) {
       if (!(s.atkSpeedPerPoint && s.atkSpeedPerPoint > 0))
@@ -259,16 +316,27 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
         throw new Error(`技能 ${s.id}: 增益类终结技缺少 atkSpeedCap`);
     }
     if (hasBasicDmg) {
-      if (!(s.basicDmgPerPoint && s.basicDmgPerPoint > 0))
-        throw new Error(`技能 ${s.id}: 增益类终结技缺少 basicDmgPerPoint`);
-      if (!(s.basicDmgCap && s.basicDmgCap >= 1))
-        throw new Error(`技能 ${s.id}: 增益类终结技缺少 basicDmgCap`);
+      if (
+        !((s.basicDmgBonus ?? 0) > 0) &&
+        !(s.basicDmgPerPoint && s.basicDmgCap)
+      )
+        throw new Error(
+          `技能 ${s.id}: 普攻增益终结技缺少 basicDmgBonus 或 basicDmgPerPoint/basicDmgCap`,
+        );
+      if (s.basicDmgPerPoint !== undefined && !(s.basicDmgPerPoint > 0))
+        throw new Error(`技能 ${s.id}: basicDmgPerPoint 必须大于 0`);
+      if (s.basicDmgCap !== undefined && !(s.basicDmgCap >= 1))
+        throw new Error(`技能 ${s.id}: basicDmgCap 必须不小于 1`);
       if (!(s.basicHealPct && s.basicHealPct > 0 && s.basicHealPct <= 1))
         throw new Error(`技能 ${s.id}: 普攻增益终结技缺少basicHealPct（0–1）`);
     }
-    if (!(s.duration && s.duration > 0))
-      throw new Error(`技能 ${s.id}: 增益类终结技缺少 duration`);
+    if (!((s.duration ?? 0) > 0 || (s.durationPerCombo ?? 0) > 0))
+      throw new Error(
+        `技能 ${s.id}: 增益类终结技缺少 duration 或 durationPerCombo`,
+      );
   }
+  if (s.basicDmgBonus !== undefined && !(s.basicDmgBonus > 0))
+    throw new Error(`技能 ${s.id}: basicDmgBonus 必须大于 0`);
   if (s.basicDmgPerPoint !== undefined && !(s.basicDmgPerPoint > 0))
     throw new Error(`技能 ${s.id}: basicDmgPerPoint 必须大于 0`);
   if (s.basicDmgCap !== undefined && !(s.basicDmgCap >= 1))
@@ -278,6 +346,13 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     !(s.basicHealPct > 0 && s.basicHealPct <= 1)
   )
     throw new Error(`技能 ${s.id}: basicHealPct 应在 (0, 1] 之间`);
+  if (
+    s.healDamagePct !== undefined &&
+    !(s.healDamagePct > 0 && s.healDamagePct <= 1)
+  )
+    throw new Error(`技能 ${s.id}: healDamagePct 应在 (0, 1] 之间`);
+  if (s.healDamagePct !== undefined && !(s.comboConsume && s.kind === "buff"))
+    throw new Error(`技能 ${s.id}: healDamagePct 仅用于连击增益终结技`);
   if (s.knockback !== undefined && !(s.knockback > 0))
     throw new Error(`技能 ${s.id}: knockback 必须大于 0`);
   validateProjectilePierce(s);
@@ -319,6 +394,73 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     )
   )
     throw new Error(`技能 ${s.id}: 留场区域参数 ground* 非法`);
+  if (s.groundFollowPlayer !== undefined) {
+    if (typeof s.groundFollowPlayer !== "boolean")
+      throw new Error(`技能 ${s.id}: groundFollowPlayer 必须为布尔值`);
+    if (
+      s.groundFollowPlayer &&
+      (s.kind !== "nova" ||
+        !(s.groundDuration && s.groundDuration > 0) ||
+        !(s.groundDamageMul && s.groundDamageMul > 0))
+    )
+      throw new Error(
+        `技能 ${s.id}: groundFollowPlayer 仅用于带持续伤害留场区域的 nova`,
+      );
+  }
+  if (s.channeled !== undefined) {
+    if (typeof s.channeled !== "boolean")
+      throw new Error(`技能 ${s.id}: channeled 必须为布尔值`);
+    if (
+      s.channeled &&
+      (s.kind !== "nova" || !(s.groundDuration && s.groundDuration > 0))
+    )
+      throw new Error(`技能 ${s.id}: channeled 仅用于带持续时间的 nova`);
+  }
+  if (s.zoneOnly !== undefined) {
+    if (typeof s.zoneOnly !== "boolean")
+      throw new Error(`技能 ${s.id}: zoneOnly 必须为布尔值`);
+    if (
+      s.zoneOnly &&
+      (s.kind !== "nova" ||
+        !(s.groundDuration && s.groundDuration > 0) ||
+        !(s.groundDamageMul && s.groundDamageMul > 0))
+    )
+      throw new Error(`技能 ${s.id}: zoneOnly 仅用于带持续伤害的 nova`);
+  }
+  if (s.pullTo !== undefined) {
+    if (!(s.pullTo > 0)) throw new Error(`技能 ${s.id}: pullTo 必须大于 0`);
+    if (s.kind !== "cone")
+      throw new Error(`技能 ${s.id}: pullTo 仅支持 cone 扇形`);
+  }
+  if (s.reflectPct !== undefined) {
+    if (!(s.reflectPct > 0 && s.reflectPct <= 1))
+      throw new Error(`技能 ${s.id}: reflectPct 应在 (0, 1] 之间`);
+    if (!(s.duration && s.duration > 0))
+      throw new Error(`技能 ${s.id}: 反射需要配置 duration`);
+  }
+  if (s.splitGenerations !== undefined) {
+    if (
+      !Number.isInteger(s.splitGenerations) ||
+      s.splitGenerations < 1 ||
+      s.splitGenerations > 5
+    )
+      throw new Error(`技能 ${s.id}: splitGenerations 应为 1–5 的整数`);
+    if (s.kind !== "projectile")
+      throw new Error(`技能 ${s.id}: 分裂仅支持 projectile`);
+    if (!(s.splitRange && s.splitRange > 0))
+      throw new Error(`技能 ${s.id}: 分裂需要配置 splitRange > 0`);
+  }
+  if (s.followUpHits !== undefined) {
+    if (!Number.isInteger(s.followUpHits) || s.followUpHits < 1)
+      throw new Error(`技能 ${s.id}: followUpHits 应为正整数`);
+    if (s.kind !== "dash")
+      throw new Error(`技能 ${s.id}: followUpHits 仅支持 dash`);
+    if (!(s.followUpRange && s.followUpRange > 0))
+      throw new Error(`技能 ${s.id}: followUpRange 必须大于 0`);
+    const mul = s.followUpDamageMul ?? 0;
+    if (!(mul > 0 && mul <= 1))
+      throw new Error(`技能 ${s.id}: followUpDamageMul 应在 (0, 1] 之间`);
+  }
   if (
     s.groundHealPctPerSec !== undefined &&
     !(s.groundHealPctPerSec > 0 && s.groundHealPctPerSec <= 0.2)
@@ -371,22 +513,52 @@ export const LEARNABLE_SKILLS: readonly LearnableSkillDef[] = (
     throw new Error(`技能 ${s.id}: evasionBonus 应在 (0, 0.75] 之间`);
   if (s.evasionDuration !== undefined && !(s.evasionDuration > 0))
     throw new Error(`技能 ${s.id}: evasionDuration 必须大于 0`);
+  if (
+    s.postStealthEvasionBonus !== undefined &&
+    !(s.postStealthEvasionBonus > 0 && s.postStealthEvasionBonus <= 0.75)
+  )
+    throw new Error(
+      `技能 ${s.id}: postStealthEvasionBonus 应在 (0, 0.75] 之间`,
+    );
+  if (
+    s.postStealthEvasionDuration !== undefined &&
+    !(s.postStealthEvasionDuration > 0)
+  )
+    throw new Error(`技能 ${s.id}: postStealthEvasionDuration 必须大于 0`);
+  if (
+    s.postStealthEvasionMeleeOnly !== undefined &&
+    typeof s.postStealthEvasionMeleeOnly !== "boolean"
+  )
+    throw new Error(`技能 ${s.id}: postStealthEvasionMeleeOnly 必须为布尔值`);
+  if (
+    ((s.postStealthEvasionBonus ?? 0) > 0 ||
+      s.postStealthEvasionDuration !== undefined) &&
+    !((s.stealthDuration ?? 0) > 0)
+  )
+    throw new Error(
+      `技能 ${s.id}: postStealthEvasion* 需要配合 stealthDuration`,
+    );
+  if (
+    (s.postStealthEvasionBonus ?? 0) > 0 !==
+    (s.postStealthEvasionDuration ?? 0) > 0
+  )
+    throw new Error(
+      `技能 ${s.id}: postStealthEvasionBonus 与 postStealthEvasionDuration 必须成对配置`,
+    );
   if (s.decoyDuration !== undefined && !(s.decoyDuration > 0))
     throw new Error(`技能 ${s.id}: decoyDuration 必须大于 0`);
   if (s.inPool) {
     if (s.kind === "shield")
       throw new Error(`技能 ${s.id}: 纯护盾技能不进入默认等效 DPS 技能池`);
-    if (!isEnergySkill) {
+    if (!isEnergySkill && !isNoCdComboBuff) {
       if (s.role === "burst" && (s.cooldown < 8 || s.cooldown > 14))
         throw new Error(`技能 ${s.id}: 高单伤技能冷却应在 8–14 秒长冷却区间`);
-      if (
-        s.role === "aoe" &&
-        (s.cooldown < 5.5 || s.cooldown > 8) &&
-        !s.boomerang
-      )
+      if (s.role === "aoe" && (s.cooldown < 4 || s.cooldown > 10))
         throw new Error(
-          `技能 ${s.id}: 高片伤技能冷却应在 5.5–8 秒中长冷却区间`,
+          `技能 ${s.id}: 高片伤技能冷却应在 4–10 秒（短/中/长档）区间`,
         );
+      if (s.kind === "dash" && s.cooldown !== 10)
+        throw new Error(`技能 ${s.id}: 冲锋类技能冷却统一为 10 秒`);
     }
     if (s.classId === GENERAL_SKILL_OWNER && s.role !== "aoe")
       throw new Error(`通用在池技能 ${s.id} 必须为片伤职能 aoe`);
@@ -433,6 +605,20 @@ for (const cid of CLASS_IDS) {
       `职业 ${cid} 默认在池技能应为 ${POOL_BURST_PER_CLASS} 单伤 + ${expectedAoes} 片伤，实际 ${bursts} 单伤 + ${aoes} 片伤`,
     );
   }
+}
+
+// 萨满：近战普攻 + 至少 3 个射程 ≥ 8 格的远程技能，另含自身 6 格大地震裂
+const shamanPool = LEARNABLE_SKILLS.filter(
+  (s) => s.inPool && s.classId === "shaman",
+);
+const shamanRanged = shamanPool.filter((s) => attackReachOf(s) >= 8);
+const shamanSelfNova = shamanPool.some(
+  (s) => s.id === "earthquake" && s.kind === "nova" && s.aoeRadius >= 6,
+);
+if (shamanRanged.length < 3 || !shamanSelfNova) {
+  throw new Error(
+    "萨满默认在池技能应以远程为主（至少 3 个射程 ≥ 8 格 + 大地震裂自身 6 格）",
+  );
 }
 const generalPoolCount = LEARNABLE_SKILLS.filter(
   (s) => s.inPool && s.classId === GENERAL_SKILL_OWNER,
@@ -574,8 +760,15 @@ export function pickBurstTarget<T extends BurstTargetLike>(
 export function novaAllowsEmptyCast(def: {
   id: string;
   healPct?: number;
+  groundFollowPlayer?: boolean;
+  zoneOnly?: boolean;
 }): boolean {
-  return def.id === "vanish" || (def.healPct ?? 0) > 0;
+  return (
+    def.id === "vanish" ||
+    (def.healPct ?? 0) > 0 ||
+    def.groundFollowPlayer === true ||
+    def.zoneOnly === true
+  );
 }
 
 /** 可学习技能的实际冷却（受冷却修饰器影响；精研不再缩减冷却） */

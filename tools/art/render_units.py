@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPO_ROOT / "tools" / "art"))
 from blender_common import (  # noqa: E402
     add_unit_lighting,
     add_hero_lighting,
+    attach_object_world,
     convert_material_to_cel,
     alpha_bbox,
     append_gltf_into_bmesh,
@@ -94,6 +95,24 @@ ROGUE_HOODED_BODY = [
     "Rogue_Head_Hooded",
     "Rogue_LegLeft",
     "Rogue_LegRight",
+]
+
+ROGUE_BODY = [
+    "Rogue_ArmLeft",
+    "Rogue_ArmRight",
+    "Rogue_Body",
+    "Rogue_Head",
+    "Rogue_LegLeft",
+    "Rogue_LegRight",
+]
+
+KNIGHT_UNHELMETED_BODY = [
+    "Knight_ArmLeft",
+    "Knight_ArmRight",
+    "Knight_Body",
+    "Knight_Head",
+    "Knight_LegLeft",
+    "Knight_LegRight",
 ]
 
 
@@ -520,7 +539,7 @@ UNITS.extend([{'key': 'enemy-bulwark',
   'staff_gem_ext': {'mode': 'far_tip', 'color': (0.16, 0.95, 0.68), 'strength': 1.5, 'radius': 0.13},
   'acc': 'necro'}])
 
-# 第二批扩充怪物（总数 15 种）：夜翼蝠 / 石像鬼 / 腐尸投手 / 钩魂屠夫
+# 第二批扩充怪物（总数 15 种）：夜翼蝠 / 石像鬼 / 腐尸投手 / 钩魂屠夫（另追加荒野弩手，共 16 种）
 UNITS.extend([
     {
         "key": "enemy-nightwing",
@@ -617,6 +636,183 @@ UNITS.extend([
             {"obj": "Rogue_Cape", "flat": (0.30, 0.06, 0.05)},
         ],
         "acc": "butcher",
+    },
+    {
+        "key": "enemy-archer",
+        "glb": ADV_DIR / "Rogue_Hooded.glb",
+        "keep": ROGUE_HOODED_BODY + ["Rogue_Cape", "2H_Crossbow"],
+        "cartoon": True,
+        "idle": "2H_Ranged_Aiming",
+        "run": "Running_A",
+        "target_h": 178,
+        "rot_deg": 180.0,
+        "root_scale": (1.06, 1.06, 1.0),
+        "dye_polygons": [
+            {"obj": "Rogue_Head_Hooded", "keep": "skin", "flat": (0.74, 0.52, 0.12)},
+            {"obj": "Rogue_Body", "keep": "skin", "flat": (0.22, 0.17, 0.10)},
+            {"obj": "Rogue_ArmLeft", "keep": "skin", "flat": (0.26, 0.20, 0.12)},
+            {"obj": "Rogue_ArmRight", "keep": "skin", "flat": (0.26, 0.20, 0.12)},
+        ],
+        "restyle": [
+            {"obj": "Rogue_Cape", "flat": (0.06, 0.27, 0.34)},
+            {"obj": "Rogue_LegLeft", "flat": (0.13, 0.11, 0.09)},
+            {"obj": "Rogue_LegRight", "flat": (0.13, 0.11, 0.09)},
+        ],
+        "acc": "archer",
+    },
+])
+
+# 第三批新增职业：萨满 / 恶魔猎手 / 武僧
+UNITS.extend([
+    {
+        "key": "hero-shaman",
+        "glb": ADV_DIR / "Barbarian.glb",
+        "keep": BARB_BODY + ["Barbarian_Cape"],
+        "weapons": [("Skeleton_Staff.gltf", "handslot.r", "staff_r", {"shaft_dir": (-0.32, 0.92, -0.12), "grip_shift": 0.26, "width_dir": (0.3, 0.0, 1.0)})],
+        "staff_gem_ext": {"mode": "far_tip", "color": (0.10, 0.62, 0.95), "strength": 1.15, "radius": 0.15},
+        "cartoon": True,
+        "idle": "Idle",
+        "run": "Running_A",
+        "target_h": 192,
+        "rot_deg": 180.0,
+        "dye_polygons": [
+            {"obj": "Barbarian_Body", "keep": "skin", "flat": (0.06, 0.52, 0.74)},
+            {"obj": "Barbarian_ArmLeft", "keep": "skin", "flat": (0.06, 0.50, 0.70)},
+            {"obj": "Barbarian_ArmRight", "keep": "skin", "flat": (0.06, 0.50, 0.70)},
+            {"obj": "Barbarian_LegLeft", "keep": "skin", "flat": (0.035, 0.24, 0.30)},
+            {"obj": "Barbarian_LegRight", "keep": "skin", "flat": (0.035, 0.24, 0.30)},
+        ],
+        "restyle": [
+            {"obj": "Barbarian_Cape", "flat": (0.035, 0.36, 0.42)},
+        ],
+        "acc": "shaman",
+        "portrait_square": True,
+    },
+    {
+        "key": "hero-demon-hunter",
+        "glb": ADV_DIR / "Knight.glb",
+        "keep": KNIGHT_UNHELMETED_BODY + ["Knight_Cape"],
+        "cartoon": True,
+        "idle": "Unarmed_Idle",
+        "run": "Running_A",
+        "target_h": 192,
+        "rot_deg": 180.0,
+        "restyle": [
+            {"obj": "Knight_Body", "flat": (0.045, 0.060, 0.050)},
+            {"obj": "Knight_ArmLeft", "flat": (0.055, 0.085, 0.062)},
+            {"obj": "Knight_ArmRight", "flat": (0.055, 0.085, 0.062)},
+            {"obj": "Knight_LegLeft", "flat": (0.035, 0.048, 0.040)},
+            {"obj": "Knight_LegRight", "flat": (0.035, 0.048, 0.040)},
+            {"obj": "Knight_Cape", "flat": (0.06, 0.24, 0.065)},
+        ],
+        "acc": "demon-hunter",
+        "portrait_square": True,
+    },
+    {
+        "key": "hero-monk",
+        "glb": ADV_DIR / "Rogue.glb",
+        "keep": ROGUE_BODY,
+        "cartoon": True,
+        "idle": "Unarmed_Idle",
+        "run": "Running_A",
+        "target_h": 188,
+        "rot_deg": 180.0,
+        "dye_polygons": [
+            {"obj": "Rogue_Body", "keep": "skin", "flat": (0.68, 0.075, 0.04)},
+            {"obj": "Rogue_ArmLeft", "keep": "skin", "flat": (0.68, 0.075, 0.04)},
+            {"obj": "Rogue_ArmRight", "keep": "skin", "flat": (0.68, 0.075, 0.04)},
+            {"obj": "Rogue_LegLeft", "keep": "skin", "flat": (0.075, 0.042, 0.03)},
+            {"obj": "Rogue_LegRight", "keep": "skin", "flat": (0.075, 0.042, 0.03)},
+        ],
+        "acc": "monk",
+        "portrait_square": True,
+    },
+])
+
+
+# 大关 Boss 独立立牌：与普通怪完全不同的体量、轮廓和材质（不复用 16 种小怪底图）
+UNITS.extend([
+    {
+        "key": "boss-warden",
+        "glb": ADV_DIR / "Knight.glb",
+        "keep": KNIGHT_BODY + ["Knight_Helmet", "Knight_Cape", "2H_Sword"],
+        "cartoon": True,
+        "idle": "Idle",
+        "run": "Running_A",
+        "target_h": 238,
+        "rot_deg": 180.0,
+        "root_scale": (1.34, 1.34, 1.28),
+        "glow_color": (1.0, 0.48, 0.16),
+        "restyle": [
+            {"obj": "Knight_Body", "flat": (0.075, 0.072, 0.085)},
+            {"obj": "Knight_ArmLeft", "flat": (0.072, 0.068, 0.080)},
+            {"obj": "Knight_ArmRight", "flat": (0.072, 0.068, 0.080)},
+            {"obj": "Knight_LegLeft", "flat": (0.045, 0.042, 0.052)},
+            {"obj": "Knight_LegRight", "flat": (0.045, 0.042, 0.052)},
+            {"obj": "Knight_Helmet", "flat": (0.10, 0.085, 0.075)},
+            {"obj": "Knight_Cape", "flat": (0.34, 0.05, 0.045)},
+            {"obj": "Knight_Head", "flat": (0.08, 0.07, 0.06)},
+        ],
+        "weapon_scale": {"2H_Sword": 1.22},
+        "acc": "boss-warden",
+    },
+    {
+        "key": "boss-magma-lord",
+        "glb": ADV_DIR / "Barbarian.glb",
+        "keep": BARB_BODY + ["Barbarian_Cape", "2H_Axe"],
+        "cartoon": True,
+        "idle": "Idle",
+        "run": "Running_A",
+        "target_h": 224,
+        "rot_deg": 180.0,
+        "root_scale": (1.46, 1.46, 1.34),
+        "glow_color": (1.0, 0.36, 0.05),
+        "dye_polygons": [
+            {"obj": "Barbarian_Head", "keep": "non_skin", "flat": (0.045, 0.032, 0.030)},
+            {"obj": "Barbarian_Body", "keep": "non_skin", "flat": (0.055, 0.036, 0.032)},
+            {"obj": "Barbarian_ArmLeft", "keep": "non_skin", "flat": (0.070, 0.040, 0.032)},
+            {"obj": "Barbarian_ArmRight", "keep": "non_skin", "flat": (0.070, 0.040, 0.032)},
+            {"obj": "Barbarian_LegLeft", "keep": "skin", "flat": (0.040, 0.030, 0.030)},
+            {"obj": "Barbarian_LegRight", "keep": "skin", "flat": (0.040, 0.030, 0.030)},
+        ],
+        "restyle": [
+            {"obj": "Barbarian_Cape", "flat": (0.55, 0.07, 0.02)},
+            {"obj": "2H_Axe", "flat": (0.12, 0.085, 0.07)},
+        ],
+        "acc": "boss-magma",
+    },
+    {
+        "key": "boss-frost-lich",
+        "glb": SK_DIR / "Skeleton_Mage.glb",
+        "keep": [
+            "Skeleton_Mage_ArmLeft",
+            "Skeleton_Mage_ArmRight",
+            "Skeleton_Mage_Body",
+            "Skeleton_Mage_Eyes",
+            "Skeleton_Mage_Jaw",
+            "Skeleton_Mage_LegLeft",
+            "Skeleton_Mage_LegRight",
+            "Skeleton_Mage_Skull",
+        ],
+        "weapons": [("Skeleton_Staff.gltf", "handslot.r", "staff_r")],
+        "cartoon": True,
+        "idle": "Idle",
+        "run": "Running_A",
+        "target_h": 236,
+        "rot_deg": 180.0,
+        "root_scale": (1.20, 1.20, 1.34),
+        "glow_color": (0.28, 0.82, 1.0),
+        "restyle": [
+            {"obj": "Skeleton_Mage_Skull", "flat": (0.78, 0.93, 1.0)},
+            {"obj": "Skeleton_Mage_Jaw", "flat": (0.74, 0.90, 0.99)},
+            {"obj": "Skeleton_Mage_Body", "flat": (0.045, 0.14, 0.30)},
+            {"obj": "Skeleton_Mage_ArmLeft", "flat": (0.06, 0.18, 0.36)},
+            {"obj": "Skeleton_Mage_ArmRight", "flat": (0.06, 0.18, 0.36)},
+            {"obj": "Skeleton_Mage_LegLeft", "flat": (0.03, 0.09, 0.20)},
+            {"obj": "Skeleton_Mage_LegRight", "flat": (0.03, 0.09, 0.20)},
+        ],
+        "staff_gem_ext": {"mode": "far_tip", "color": (0.30, 0.85, 1.0), "strength": 2.2, "radius": 0.27},
+        "acc": "boss-frost-lich",
     },
 ])
 
@@ -738,6 +934,133 @@ def _bm_fan_wing(center: tuple[float, float, float], boundary: list[tuple[float,
         f = bm.faces.new((cv, pv[i], pv[(i + 1) % n]))
         f.material_index = mats_cycle[i % len(mats_cycle)]
     return bm
+
+
+def _aimed_weapon_offset(arm: bpy.types.Object, root: bpy.types.Object, bone_name: str, aim: dict) -> Matrix:
+    """让外部/自建武器在骨骼头附近按模型局部 (left, up, front) 朝向与横展方向摆放，避免随 1H Idle 水平乱指。"""
+    c_mat, _, _, _ = model_basis_world(root)
+    pb = arm.pose.bones[bone_name]
+    bone_w = arm.matrix_world @ pb.matrix
+    z_local = Vector(aim.get("shaft_dir", (0.0, 1.0, 0.0))).normalized()
+    ref_x = Vector(aim.get("width_dir", (1.0, 0.0, 0.0)))
+    x_local = (ref_x - z_local * ref_x.dot(z_local)).normalized()
+    y_local = z_local.cross(x_local).normalized()
+    r3 = c_mat.to_3x3()
+    x_w = (r3 @ x_local).normalized()
+    y_w = (r3 @ y_local).normalized()
+    z_w = (r3 @ z_local).normalized()
+    if "origin_offset" in aim:
+        origin_w = bone_w.translation + r3 @ Vector(aim["origin_offset"])
+    else:
+        origin_w = bone_w.translation + z_w * float(aim.get("grip_shift", 0.0))
+    desired_w = Matrix.Translation(origin_w) @ Matrix((x_w, y_w, z_w)).transposed().to_4x4()
+    return bone_w.inverted() @ desired_w
+
+
+def _bm_ellipse_band(
+    bm: bmesh.types.BMesh,
+    center: tuple[float, float, float],
+    rx: float,
+    h: float,
+    rz: float,
+    thick: float,
+    mat_index: int,
+    seg: int = 36,
+) -> None:
+    """绕 y_up 轴的椭圆截面环带（截面为矩形厚 thick、高 h），贴合头部/腰部轮廓。"""
+    cx, cy, cz = center
+    profile = ((-thick * 0.5, -h * 0.5), (thick * 0.5, -h * 0.5), (thick * 0.5, h * 0.5), (-thick * 0.5, h * 0.5))
+    rings = []
+    for i in range(seg):
+        t = 2.0 * math.pi * i / seg
+        ct, st = math.cos(t), math.sin(t)
+        rings.append([bm.verts.new((cx + (rx + dr) * ct, cy + dy, cz + (rz + dr) * st)) for dr, dy in profile])
+    for i in range(seg):
+        ni = (i + 1) % seg
+        for j in range(4):
+            nj = (j + 1) % 4
+            f = bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
+            f.material_index = mat_index
+
+
+def _bm_ribbon(bm: bmesh.types.BMesh, p0, p1, width: float, thick: float, mat_index: int) -> None:
+    a, b = Vector(p0), Vector(p1)
+    d = b - a
+    rot = Vector((0, 1, 0)).rotation_difference(d.normalized()).to_matrix()
+    bm_box(bm, tuple((a + b) * 0.5), (width, max(d.length, 1e-4), thick), mat_index, rot)
+
+
+def _bm_extrude_xz(bm: bmesh.types.BMesh, outline_xz: list[tuple[float, float]], half_thick: float, mat_index: int) -> None:
+    before = set(bm.faces)
+    vf = [bm.verts.new((x, half_thick, z)) for x, z in outline_xz]
+    vb = [bm.verts.new((x, -half_thick, z)) for x, z in outline_xz]
+    caps = [bm.faces.new(vf), bm.faces.new(list(reversed(vb)))]
+    n = len(outline_xz)
+    for i in range(n):
+        ni = (i + 1) % n
+        bm.faces.new((vb[i], vb[ni], vf[ni], vf[i]))
+    bmesh.ops.triangulate(bm, faces=caps, ngon_method="EAR_CLIP")
+    for f in bm.faces:
+        if f not in before:
+            f.material_index = mat_index
+
+
+def _local_pts_rel_bone(ob: bpy.types.Object | None, arm: bpy.types.Object, root: bpy.types.Object, bone_name: str) -> list[Vector]:
+    if ob is None:
+        return []
+    c_mat, _, _, _ = model_basis_world(root)
+    inv = c_mat.inverted()
+    bh = (arm.matrix_world @ arm.pose.bones[bone_name].matrix).translation
+    return [inv @ (p - bh) for p in mesh_world_points(ob)]
+
+
+def _section_band_params(pts_local: list[Vector], y_center: float, tol: float, pad: float) -> tuple[float, float, float]:
+    sec = [p for p in pts_local if abs(p.y - y_center) < tol]
+    if not sec:
+        return 0.52, 0.0, 0.50
+    rx = max(abs(p.x) for p in sec) + pad
+    zf = max(p.z for p in sec) + pad * 0.5
+    zb = min(p.z for p in sec) - pad * 0.5
+    return rx, (zf + zb) * 0.5, (zf - zb) * 0.5
+
+
+def _warglaive_bmesh(fel_glow, dark_iron) -> bmesh.types.BMesh:
+    """武器局部坐标（+Z 刃长轴、X 横展、Y 厚度）构建双头弯月战刃。"""
+    bm = bmesh.new()
+    front_crescent = [
+        (0.0, 0.16),
+        (-0.14, 0.24), (-0.28, 0.48), (-0.31, 0.80), (-0.27, 1.14),
+        (-0.16, 0.90), (-0.08, 0.64), (0.0, 0.56),
+        (0.08, 0.64), (0.16, 0.90), (0.27, 1.14),
+        (0.31, 0.80), (0.28, 0.48), (0.14, 0.24),
+    ]
+    _bm_extrude_xz(bm, front_crescent, 0.03, 0)
+    bm_cone_between(bm, (0.0, 0.0, -0.26), (0.0, 0.0, 0.24), 0.038, 0.038, 1, segs=10)
+    bm_cone_between(bm, (0.0, 0.0, 0.17), (0.0, 0.0, 0.27), 0.08, 0.08, 1, segs=10)
+    bm_ellipsoid(bm, (0.0, 0.0, 0.23), (0.065, 0.065, 0.065), 0, subdiv=2)
+    return bm
+
+
+def _attach_sword_space_bmesh(
+    bm: bmesh.types.BMesh,
+    mats: list,
+    name: str,
+    arm: bpy.types.Object,
+    bone_name: str,
+    bone_offset: Matrix,
+) -> bpy.types.Object:
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in mats:
+        mesh.materials.append(m)
+    for poly in mesh.polygons:
+        poly.use_smooth = False
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(ob)
+    desired_world = (arm.matrix_world @ arm.pose.bones[bone_name].matrix) @ bone_offset
+    return attach_object_world(ob, arm, bone_name, desired_world)
 
 
 def build_accessories(spec: dict, scene: bpy.types.Scene, arm: bpy.types.Object, root: bpy.types.Object, external_staff: list) -> None:
@@ -1224,6 +1547,414 @@ def build_accessories(spec: dict, scene: bpy.types.Scene, arm: bpy.types.Object,
             bm_torus(hook, (cx, cy, cz), 0.066, 0.020, 1, major_seg=14, minor_seg=6)
         place_bmesh_on_bone(hook, [wood_mat, iron, iron_edge, ember], f"acc_hook_{key}", arm, root, "chest")
 
+    elif kind == "archer":
+        amber_cloth = make_solid_material(f"acc_amber_cloth_{key}", (0.86, 0.54, 0.12), roughness=0.82)
+        quiver = bmesh.new()
+        mats: list = []
+        qverts = append_gltf_into_bmesh(quiver, mats, str(ADV_ASSETS / "quiver.gltf"))
+        xs = [v.co.x for v in qverts]
+        ys = [v.co.y for v in qverts]
+        zs = [v.co.z for v in qverts]
+        cx, cy = (min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5
+        z0, z1 = min(zs), max(zs)
+        r_q = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
+        q_base = Vector((0.02, -0.26, -0.46))
+        m_map = Matrix.Rotation(-0.56, 3, "Z") @ r_q
+        for v in qverts:
+            v.co = q_base + m_map @ Vector((v.co.x - cx, v.co.y - cy, v.co.z - z0))
+        wood_idx = len(mats)
+        mats.append(wood_mat)
+        ivory_idx = len(mats)
+        mats.append(ivory_cloth)
+        amber_idx = len(mats)
+        mats.append(amber_cloth)
+        z_h = z1 - z0
+        for i in range(4):
+            dx = -0.06 + i * 0.042
+            dy = 0.025 if i % 2 else -0.025
+            a = q_base + m_map @ Vector((dx, dy, z_h - 0.20))
+            b = q_base + m_map @ Vector((dx, dy, z_h + 0.38))
+            bm_cone_between(quiver, a, b, 0.020, 0.020, wood_idx, segs=6)
+            f0 = q_base + m_map @ Vector((dx, dy, z_h + 0.22))
+            f1 = q_base + m_map @ Vector((dx, dy, z_h + 0.38))
+            bm_cone_between(quiver, f0, f1, 0.058, 0.022, amber_idx if i % 2 == 0 else ivory_idx, segs=4)
+        place_bmesh_on_bone(quiver, mats, f"acc_quiver_{key}", arm, root, "chest")
+
+    elif kind == "shaman":
+        cyan_cloth = make_solid_material(f"shaman_cyan_{key}", (0.07, 0.58, 0.80), roughness=0.78)
+        ochre_cloth = make_solid_material(f"shaman_ochre_{key}", (0.64, 0.35, 0.06), roughness=0.82)
+        cyan_bead = make_solid_material(f"shaman_bead_{key}", (0.10, 0.55, 0.85), roughness=0.3, emit=(0.12, 0.68, 0.95), emit_strength=1.1)
+
+        head_pts = _local_pts_rel_bone(obj_by_base(scene, "Barbarian_Head"), arm, root, "head")
+        y_band = 0.62
+        rx_h, zc_h, rz_h = _section_band_params(head_pts, y_band, 0.10, 0.035)
+        band = bmesh.new()
+        _bm_ellipse_band(band, (0.0, y_band, zc_h), rx_h, 0.12, rz_h, 0.05, 0)
+        _bm_ellipse_band(band, (0.0, y_band + 0.045, zc_h), rx_h + 0.012, 0.028, rz_h + 0.012, 0.052, 1)
+        place_bmesh_on_bone(band, [ochre_cloth, cyan_cloth], f"acc_headband_{key}", arm, root, "head")
+
+        feathers = bmesh.new()
+        fmat = [bone_mat, cyan_cloth, ochre_cloth]
+        specs_f = [
+            ((0.28, y_band + 0.02, -0.34), (0.48, y_band + 0.46, -0.52), 2),
+            ((0.36, y_band + 0.01, -0.28), (0.64, y_band + 0.36, -0.40), 0),
+            ((-0.32, y_band + 0.02, -0.32), (-0.48, y_band + 0.36, -0.46), 1),
+        ]
+        for p0, p1, mi in specs_f:
+            a, b = Vector(p0), Vector(p1)
+            d = (b - a).normalized()
+            rot_f = Vector((0, 1, 0)).rotation_difference(d).to_matrix()
+            bm_cone_between(feathers, a, b, 0.016, 0.010, 0, segs=6)
+            mid = a.lerp(b, 0.72)
+            bm_ellipsoid(feathers, tuple(mid), (0.065, (b - a).length * 0.42, 0.026), mi, subdiv=2, rot3=rot_f)
+        place_bmesh_on_bone(feathers, fmat, f"acc_feathers_{key}", arm, root, "head")
+
+        arm_l_pts = _local_pts_rel_bone(obj_by_base(scene, "Barbarian_ArmLeft"), arm, root, "chest")
+        sh_outer = max((p.x for p in arm_l_pts if 0.06 < p.y < 0.26), default=0.36)
+        pad_cx = sh_outer * 0.76
+        pauldron = bmesh.new()
+        bm_ellipsoid(pauldron, (pad_cx, 0.15, -0.01), (0.20, 0.12, 0.22), 0, subdiv=2)
+        bm_cone_between(pauldron, (pad_cx + 0.05, 0.20, 0.10), (pad_cx + 0.24, 0.38, 0.12), 0.045, 0.0, 1, segs=6)
+        bm_cone_between(pauldron, (pad_cx + 0.05, 0.20, -0.12), (pad_cx + 0.25, 0.36, -0.14), 0.045, 0.0, 1, segs=6)
+        place_bmesh_on_bone(pauldron, [bone_mat, ochre_cloth], f"acc_bonepauldron_{key}", arm, root, "chest")
+
+        charms = bmesh.new()
+        for i, (cx, cz) in enumerate(((pad_cx + 0.06, 0.12), (pad_cx + 0.10, 0.0), (pad_cx + 0.04, -0.12))):
+            top = (cx, 0.04, cz)
+            bot = (cx + 0.02, -0.22 - 0.03 * (i % 2), cz)
+            bm_cone_between(charms, top, bot, 0.026, 0.018, 0, segs=6)
+            bm_ellipsoid(charms, (cx, 0.01, cz), (0.042, 0.042, 0.042), 2, subdiv=2)
+        place_bmesh_on_bone(charms, [bone_mat, ivory_cloth, cyan_bead], f"acc_charms_{key}", arm, root, "chest")
+
+        body_chest_pts = _local_pts_rel_bone(obj_by_base(scene, "Barbarian_Body"), arm, root, "chest")
+        _, zc_c, rz_c = _section_band_params(body_chest_pts, -0.02, 0.16, 0.0)
+        neck = bmesh.new()
+        for ox in (-0.24, -0.12, 0.0, 0.12, 0.24):
+            oy = -0.15 + 0.24 * (abs(ox) / 0.24)
+            oz = zc_c + rz_c - 0.02 + (0.03 if abs(ox) > 0.1 else 0.06)
+            bm_ellipsoid(neck, (ox, oy + 0.05, oz - 0.02), (0.036, 0.036, 0.036), 1, subdiv=1)
+            bm_cone_between(neck, (ox, oy + 0.02, oz), (ox, oy - 0.11, oz + 0.02), 0.032, 0.008, 0, segs=6)
+        bm_ellipsoid(neck, (0.0, -0.24, zc_c + rz_c + 0.06), (0.055, 0.065, 0.04), 2, subdiv=2)
+        place_bmesh_on_bone(neck, [bone_mat, ivory_cloth, cyan_bead], f"acc_necklace_{key}", arm, root, "chest")
+
+    elif kind == "demon-hunter":
+        fel_glow = make_solid_material(f"fel_glow_{key}", (0.20, 0.78, 0.06), roughness=0.3, emit=(0.15, 0.78, 0.05), emit_strength=0.9)
+        dark_iron = make_solid_material(f"dh_darkiron_{key}", (0.075, 0.095, 0.085), roughness=0.42, metallic=0.45)
+        blind_cloth = make_solid_material(f"dh_blindfold_{key}", (0.04, 0.05, 0.045), roughness=0.88)
+        horn_mat = make_solid_material(f"dh_horn_{key}", (0.10, 0.11, 0.10), roughness=0.55)
+
+        off_r = _aimed_weapon_offset(arm, root, "handslot.r", {"shaft_dir": (-0.52, 0.85, -0.06), "origin_offset": (-0.05, 0.0, 0.0), "width_dir": (0.0, 0.15, 1.0)})
+        off_l = _aimed_weapon_offset(arm, root, "handslot.l", {"shaft_dir": (0.52, 0.85, -0.06), "origin_offset": (0.05, 0.0, 0.0), "width_dir": (0.0, 0.15, 1.0)})
+        _attach_sword_space_bmesh(_warglaive_bmesh(fel_glow, dark_iron), [fel_glow, dark_iron], f"acc_warglaive_r_{key}", arm, "handslot.r", off_r)
+        _attach_sword_space_bmesh(_warglaive_bmesh(fel_glow, dark_iron), [fel_glow, dark_iron], f"acc_warglaive_l_{key}", arm, "handslot.l", off_l)
+
+        head_pts = _local_pts_rel_bone(obj_by_base(scene, "Knight_Head"), arm, root, "head")
+        y_eye = 0.386
+        rx_e, zc_e, rz_e = _section_band_params(head_pts, y_eye, 0.10, 0.035)
+        blind = bmesh.new()
+        _bm_ellipse_band(blind, (0.0, y_eye, zc_e), rx_e, 0.15, rz_e, 0.055, 0)
+        z_front_outer = zc_e + rz_e + 0.03
+        bm_box(blind, (0.0, y_eye, z_front_outer - 0.025), (0.74, 0.145, 0.055), 0)
+        place_bmesh_on_bone(blind, [blind_cloth], f"acc_blindfold_{key}", arm, root, "head")
+
+        knot = bmesh.new()
+        bm_box(knot, (0.0, y_eye, z_front_outer + 0.012), (0.085, 0.085, 0.025), 0, Matrix.Rotation(math.radians(45), 3, "Z"))
+        zb_back = zc_e - rz_e
+        _bm_ribbon(knot, (-0.03, y_eye - 0.02, zb_back - 0.02), (-0.14, y_eye - 0.32, zb_back - 0.12), 0.08, 0.028, 1)
+        _bm_ribbon(knot, (0.03, y_eye - 0.02, zb_back - 0.02), (0.15, y_eye - 0.28, zb_back - 0.14), 0.08, 0.028, 1)
+        place_bmesh_on_bone(knot, [fel_glow, blind_cloth], f"acc_blindtail_{key}", arm, root, "head")
+
+        horns = bmesh.new()
+        for s in (-1.0, 1.0):
+            b0 = (s * 0.38, 0.64, -0.06)
+            b1 = (s * 0.60, 0.86, -0.10)
+            b2 = (s * 0.66, 1.12, -0.02)
+            bm_cone_between(horns, b0, b1, 0.105, 0.065, 0, segs=8)
+            bm_cone_between(horns, b1, b2, 0.065, 0.0, 0, segs=8)
+        place_bmesh_on_bone(horns, [horn_mat], f"acc_horns_{key}", arm, root, "head")
+
+        pads = bmesh.new()
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(pads, (s * 0.37, 0.15, 0.0), (0.19, 0.10, 0.23), 0, subdiv=2)
+            bm_box(pads, (s * 0.50, 0.10, 0.0), (0.035, 0.05, 0.34), 1)
+        place_bmesh_on_bone(pads, [dark_iron, fel_glow], f"acc_pauldron_{key}", arm, root, "chest")
+
+        body_pts = _local_pts_rel_bone(obj_by_base(scene, "Knight_Body"), arm, root, "chest")
+        _, zc_b, rz_b = _section_band_params(body_pts, 0.0, 0.16, 0.0)
+        sigil = bmesh.new()
+        bm_box(sigil, (0.0, 0.02, zc_b + rz_b + 0.03), (0.11, 0.11, 0.04), 0, Matrix.Rotation(math.radians(45), 3, "Z"))
+        place_bmesh_on_bone(sigil, [fel_glow], f"acc_sigil_{key}", arm, root, "chest")
+
+    elif kind == "monk":
+        vermilion = make_solid_material(f"monk_vermilion_{key}", (0.68, 0.075, 0.04), roughness=0.8)
+        ochre_gold = make_solid_material(f"monk_ochre_{key}", (0.62, 0.34, 0.055), roughness=0.55, metallic=0.2)
+        wrap_ivory = make_solid_material(f"monk_wrap_{key}", (0.86, 0.78, 0.58), roughness=0.85)
+
+        head_pts = _local_pts_rel_bone(obj_by_base(scene, "Rogue_Head"), arm, root, "head")
+        y_band = 0.54
+        sec_h = [p for p in head_pts if abs(p.y - y_band) < 0.06]
+        zs_h = sorted(p.z for p in sec_h)
+        zf_h = zs_h[int(len(zs_h) * 0.92)] if zs_h else 0.46
+        zb_h = min((p.z for p in sec_h), default=-0.46)
+        rx_h = (max((abs(p.x) for p in sec_h), default=0.50)) + 0.016
+        zc_h = (zf_h + zb_h) * 0.5
+        rz_h = (zf_h - zb_h) * 0.5 + 0.012
+        hb = bmesh.new()
+        _bm_ellipse_band(hb, (0.0, y_band, zc_h), rx_h, 0.11, rz_h, 0.03, 0, seg=48)
+        z_knot_back = zc_h - rz_h - 0.025
+        bm_ellipsoid(hb, (0.0, y_band, z_knot_back), (0.075, 0.06, 0.055), 1, subdiv=2)
+        place_bmesh_on_bone(hb, [vermilion, ochre_gold], f"acc_headband_{key}", arm, root, "head")
+
+        tails = bmesh.new()
+        _bm_ribbon(tails, (-0.02, y_band - 0.03, z_knot_back - 0.015), (-0.10, y_band - 0.34, z_knot_back - 0.10), 0.085, 0.028, 0)
+        _bm_ribbon(tails, (0.02, y_band - 0.03, z_knot_back - 0.015), (0.13, y_band - 0.29, z_knot_back - 0.13), 0.085, 0.028, 0)
+        place_bmesh_on_bone(tails, [vermilion], f"acc_hbtails_{key}", arm, root, "head")
+
+        c_mat, _, _, _ = model_basis_world(root)
+        inv = c_mat.inverted()
+        deps = bpy.context.evaluated_depsgraph_get()
+        for side, hand_b, fore_b, arm_mesh in (
+            ("l", "hand.l", "lowerarm.l", "Rogue_ArmLeft"),
+            ("r", "hand.r", "lowerarm.r", "Rogue_ArmRight"),
+        ):
+            hand_w = (arm.matrix_world @ arm.pose.bones[hand_b].matrix).translation
+            fore_w = (arm.matrix_world @ arm.pose.bones[fore_b].matrix).translation
+            d_fore = (inv @ (hand_w - fore_w)).normalized()
+            rot_w = Vector((0, 0, 1)).rotation_difference(d_fore).to_matrix()
+            aob = obj_by_base(scene, arm_mesh)
+            perp_dists: list[float] = []
+            if aob is not None:
+                ev = aob.evaluated_get(deps)
+                me = ev.to_mesh()
+                for v in me.vertices:
+                    rel = inv @ ((ev.matrix_world @ v.co) - hand_w)
+                    along = rel.dot(d_fore)
+                    if -0.17 < along < 0.05:
+                        perp = (rel - d_fore * along).length
+                        if perp < 0.24:
+                            perp_dists.append(perp)
+                ev.to_mesh_clear()
+            r_arm = (sum(perp_dists) / len(perp_dists) if perp_dists else 0.145) + 0.005
+            wraps = bmesh.new()
+            z_offsets = (-0.075, 0.0, 0.075)
+            mis = (0, 1, 0)
+            for z_off, mi in zip(z_offsets, mis):
+                rings = []
+                for i in range(24):
+                    t = 2.0 * math.pi * i / 24
+                    ct, st = math.cos(t), math.sin(t)
+                    ring = []
+                    for j in range(8):
+                        p = 2.0 * math.pi * j / 8
+                        rr = r_arm + 0.04 * math.cos(p)
+                        ring.append(wraps.verts.new((rr * ct, rr * st, z_off + 0.04 * math.sin(p))))
+                    rings.append(ring)
+                for i in range(24):
+                    ni = (i + 1) % 24
+                    for j in range(8):
+                        nj = (j + 1) % 8
+                        f = wraps.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
+                        f.material_index = mi
+            offset_local = tuple(-d_fore * 0.14)
+            place_bmesh_on_bone(wraps, [wrap_ivory, vermilion], f"acc_wraps_{side}_{key}", arm, root, hand_b, offset_local, rot_w)
+
+        body_spine_pts = _local_pts_rel_bone(obj_by_base(scene, "Rogue_Body"), arm, root, "spine")
+        y_sash = -0.06
+        rx_s, zc_s, rz_s = _section_band_params(body_spine_pts, y_sash, 0.12, 0.035)
+        sash = bmesh.new()
+        _bm_ellipse_band(sash, (0.0, y_sash, zc_s), rx_s, 0.25, rz_s, 0.085, 0)
+        _bm_ellipse_band(sash, (0.0, y_sash, zc_s), rx_s + 0.02, 0.05, rz_s + 0.02, 0.095, 1)
+        z_band_front = zc_s + rz_s + 0.06
+        bm_box(sash, (0.20, y_sash - 0.01, z_band_front - 0.04), (0.19, 0.17, 0.10), 1)
+        bm_box(sash, (0.20, y_sash - 0.01, z_band_front - 0.01), (0.085, 0.085, 0.07), 0)
+        place_bmesh_on_bone(sash, [ochre_gold, vermilion], f"acc_sash_{key}", arm, root, "spine")
+
+        sash_tails = bmesh.new()
+        _bm_ribbon(sash_tails, (0.17, y_sash - 0.09, z_band_front - 0.04), (0.14, y_sash - 0.58, z_band_front - 0.02), 0.12, 0.04, 0)
+        _bm_ribbon(sash_tails, (0.27, y_sash - 0.09, z_band_front - 0.07), (0.31, y_sash - 0.50, z_band_front - 0.05), 0.085, 0.035, 1)
+        place_bmesh_on_bone(sash_tails, [vermilion, ochre_gold], f"acc_sash_tails_{key}", arm, root, "spine")
+
+    elif kind == "boss-warden":
+        # 地牢典狱长：铁笼头盔 + 尖刺重肩甲 + 胸前锁链 + 腹部挂锁 + 余烬眼缝
+        cage_iron = make_solid_material(f"warden_iron_{key}", (0.085, 0.08, 0.095), roughness=0.5, metallic=0.45)
+        cage_edge = make_solid_material(f"warden_edge_{key}", (0.26, 0.25, 0.29), roughness=0.4, metallic=0.5)
+        ember = make_solid_material(
+            f"warden_ember_{key}", (1.0, 0.38, 0.08), roughness=0.3, emit=(1.0, 0.42, 0.10), emit_strength=4.5
+        )
+        chain = make_solid_material(f"warden_chain_{key}", (0.14, 0.135, 0.15), roughness=0.48, metallic=0.5)
+        cage = bmesh.new()
+        # 头盔外的竖直铁栅（前侧 5 根 + 顶部横梁），形成一眼可辨的“牢笼头”
+        for x in (-0.50, -0.25, 0.0, 0.25, 0.50):
+            bm_cone_between(cage, (x, 0.10, 0.62), (x * 0.86, 1.26, 0.34), 0.045, 0.038, 0, segs=6)
+        for y in (0.72, 1.16):
+            bm_cone_between(cage, (-0.62, y, 0.55), (0.62, y, 0.55), 0.05, 0.05, 1, segs=8)
+        for s in (-1.0, 1.0):
+            bm_cone_between(cage, (s * 0.56, 0.12, 0.45), (s * 0.48, 1.22, 0.28), 0.045, 0.035, 0, segs=6)
+            bm_cone_between(cage, (s * 0.62, 0.40, 0.2), (s * 0.95, 0.95, -0.15), 0.11, 0.0, 1, segs=6)
+            bm_cone_between(cage, (s * 0.58, 0.95, 0.05), (s * 0.82, 1.42, 0.10), 0.085, 0.0, 1, segs=6)
+        # 余烬眼缝
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(cage, (s * 0.22, 0.63, 0.66), (0.11, 0.035, 0.035), 2, subdiv=2)
+        place_bmesh_on_bone(cage, [cage_iron, cage_edge, ember], f"acc_cage_{key}", arm, root, "head")
+        pads = bmesh.new()
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(pads, (s * 0.58, 0.40, -0.02), (0.30, 0.20, 0.36), 0, subdiv=2)
+            bm_box(pads, (s * 0.58, 0.24, -0.02), (0.62, 0.07, 0.68), 1)
+            for j in range(3):
+                bm_cone_between(
+                    pads,
+                    (s * (0.62 + j * 0.06), 0.52 + j * 0.10, -0.22 + j * 0.22),
+                    (s * (0.86 + j * 0.08), 0.92 + j * 0.12, -0.26 + j * 0.30),
+                    0.085,
+                    0.0,
+                    1,
+                    segs=6,
+                )
+        place_bmesh_on_bone(pads, [cage_iron, cage_edge], f"acc_warden_pads_{key}", arm, root, "chest")
+        # 胸前斜跨锁链与腹部巨型挂锁
+        chains = bmesh.new()
+        for i in range(7):
+            t = i / 6.0
+            x = -0.46 + t * 0.92
+            y = 0.50 - t * 0.82
+            z = 0.50 + 0.08 * math.sin(t * math.pi)
+            bm_torus(chains, (x, y, z), 0.075, 0.026, 0, major_seg=12, minor_seg=6)
+        bm_box(chains, (0.0, -0.46, 0.54), (0.30, 0.26, 0.10), 1)
+        bm_torus(chains, (0.0, -0.30, 0.53), 0.12, 0.032, 1, major_seg=16, minor_seg=6)
+        bm_ellipsoid(chains, (0.0, -0.46, 0.61), (0.045, 0.045, 0.03), 2, subdiv=2)
+        place_bmesh_on_bone(chains, [chain, cage_edge, ember], f"acc_chains_{key}", arm, root, "chest")
+        # 背后铁枷框架，背面也保持强烈轮廓
+        back = bmesh.new()
+        bm_torus(back, (-0.30, 0.82, -0.42), 0.25, 0.05, 0, major_seg=16, minor_seg=6)
+        bm_torus(back, (0.30, 0.82, -0.42), 0.25, 0.05, 0, major_seg=16, minor_seg=6)
+        bm_cone_between(back, (-0.62, 0.82, -0.42), (0.62, 0.82, -0.42), 0.055, 0.055, 1, segs=8)
+        place_bmesh_on_bone(back, [cage_iron, cage_edge], f"acc_warden_back_{key}", arm, root, "chest")
+
+    elif kind == "boss-magma":
+        # 熔岩领主：黑曜石熔岩冠 + 发光裂纹胸甲 + 双肩熔岩巨块 + 背脊熔岩刺
+        basalt = make_solid_material(f"magma_basalt_{key}", (0.045, 0.036, 0.036), roughness=0.85)
+        magma_hot = make_solid_material(
+            f"magma_hot_{key}", (1.0, 0.34, 0.04), roughness=0.28, emit=(1.0, 0.32, 0.04), emit_strength=4.8
+        )
+        magma_bright = make_solid_material(
+            f"magma_bright_{key}", (1.0, 0.72, 0.22), roughness=0.25, emit=(1.0, 0.70, 0.20), emit_strength=5.5
+        )
+        crown = bmesh.new()
+        # 头部一圈不等高熔岩尖冠
+        crown_specs = [
+            (0.0, 0.92, 0.42, 0.62, 0.0),
+            (0.34, 0.86, 0.32, 0.56, -0.35),
+            (-0.34, 0.86, 0.32, 0.56, 0.35),
+            (0.30, 0.84, -0.26, 0.50, -0.32),
+            (-0.30, 0.84, -0.26, 0.50, 0.32),
+            (0.0, 0.86, -0.38, 0.54, 0.0),
+        ]
+        for cx, cy, cz, h, lean in crown_specs:
+            tip = (cx + lean, cy + h, cz + lean * 0.35)
+            bm_cone_between(crown, (cx, cy, cz), tip, 0.15, 0.0, 0, segs=6)
+            bm_cone_between(crown, (cx, cy + h * 0.32, cz + 0.02), (cx * 0.8 + lean * 0.7, cy + h * 0.92, cz + 0.06 + lean * 0.2), 0.055, 0.0, 1, segs=5)
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(crown, (s * 0.22, 0.64, 0.62), (0.10, 0.045, 0.04), 2, subdiv=2)
+        place_bmesh_on_bone(crown, [basalt, magma_hot, magma_bright], f"acc_magma_crown_{key}", arm, root, "head")
+        armor = bmesh.new()
+        # 胸口熔岩裂纹与腹部熔炉
+        bm_ellipsoid(armor, (0.0, 0.20, 0.40), (0.25, 0.20, 0.12), 0, subdiv=2)
+        for p0, p1, r in (
+            ((-0.16, 0.44, 0.55), (-0.03, 0.20, 0.62), 0.035),
+            ((0.02, 0.46, 0.56), (0.10, 0.22, 0.62), 0.03),
+            ((-0.02, 0.20, 0.62), (-0.14, -0.16, 0.52), 0.032),
+            ((0.08, 0.22, 0.61), (0.18, -0.12, 0.50), 0.028),
+            ((-0.24, 0.10, 0.48), (0.24, 0.05, 0.48), 0.03),
+        ):
+            bm_cone_between(armor, p0, p1, r, r * 0.7, 1, segs=5)
+        bm_ellipsoid(armor, (0.0, -0.36, 0.46), (0.20, 0.20, 0.10), 0, subdiv=2)
+        bm_ellipsoid(armor, (0.0, -0.36, 0.55), (0.11, 0.11, 0.045), 2, subdiv=2)
+        # 双肩巨型熔岩块
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(armor, (s * 0.66, 0.42, -0.02), (0.30, 0.28, 0.34), 0, subdiv=2)
+            for k in range(3):
+                bm_cone_between(
+                    armor,
+                    (s * (0.66 + k * 0.06 - 0.06), 0.50 + k * 0.10, -0.20 + k * 0.18),
+                    (s * (0.92 + k * 0.08), 0.92 + k * 0.12, -0.24 + k * 0.22),
+                    0.07,
+                    0.0,
+                    1 if k != 1 else 2,
+                    segs=6,
+                )
+            for yy in (0.24, 0.42, 0.58):
+                bm_cone_between(armor, (s * 0.74, yy, 0.25), (s * 0.56, yy + 0.12, 0.30), 0.03, 0.02, 2, segs=5)
+        place_bmesh_on_bone(armor, [basalt, magma_hot, magma_bright], f"acc_magma_armor_{key}", arm, root, "chest")
+        back = bmesh.new()
+        for i, (x, y, z, h) in enumerate(((-0.36, 0.55, -0.40, 0.50), (0.0, 0.68, -0.44, 0.66), (0.36, 0.55, -0.40, 0.50), (-0.20, 0.30, -0.38, 0.35), (0.20, 0.30, -0.38, 0.35))):
+            bm_cone_between(back, (x, y, z), (x * 1.3, y + h, z - 0.18), 0.14, 0.0, 0, segs=6)
+            bm_cone_between(back, (x, y + h * 0.3, z - 0.05), (x * 1.2, y + h * 0.92, z - 0.14), 0.05, 0.0, 1, segs=5)
+        place_bmesh_on_bone(back, [basalt, magma_hot], f"acc_magma_back_{key}", arm, root, "chest")
+
+    elif kind == "boss-frost-lich":
+        # 霜墓巫妖：冰晶王冠 + 悬浮冰棱光环 + 冰肩甲 + 霜袍披肩
+        ice_dark = make_solid_material(f"lich_ice_dark_{key}", (0.19, 0.45, 0.74), roughness=0.3)
+        ice_glow = make_solid_material(
+            f"lich_ice_glow_{key}", (0.55, 0.88, 1.0), roughness=0.2, emit=(0.42, 0.82, 1.0), emit_strength=2.6
+        )
+        ice_white = make_solid_material(
+            f"lich_ice_white_{key}", (0.85, 0.97, 1.0), roughness=0.2, emit=(0.72, 0.94, 1.0), emit_strength=3.2
+        )
+        robe = make_solid_material(f"lich_robe_{key}", (0.035, 0.10, 0.22), roughness=0.82)
+        crown = bmesh.new()
+        # 头顶高矮错落的冰晶王冠
+        for cx, cz, h, lean in (
+            (0.0, 0.30, 1.05, 0.0),
+            (0.24, 0.22, 0.78, 0.08),
+            (-0.24, 0.22, 0.78, -0.08),
+            (0.36, -0.06, 0.62, 0.14),
+            (-0.36, -0.06, 0.62, -0.14),
+            (0.16, -0.26, 0.52, 0.05),
+            (-0.16, -0.26, 0.52, -0.05),
+        ):
+            base = (cx, 0.70, cz)
+            tip = (cx + lean, 0.70 + h, cz + 0.02)
+            bm_cone_between(crown, base, tip, 0.115, 0.0, 0, segs=5)
+            bm_cone_between(crown, base, (cx + lean * 0.9, 0.70 + h * 0.72, cz + 0.05), 0.055, 0.0, 2, segs=4)
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(crown, (s * 0.22, 0.56, 0.57), (0.095, 0.04, 0.035), 2, subdiv=2)
+        place_bmesh_on_bone(crown, [ice_dark, ice_glow, ice_white], f"acc_lich_crown_{key}", arm, root, "head")
+        # 背后悬浮冰棱环（6 根菱形长棱）+ 冰肩甲
+        halo = bmesh.new()
+        for i in range(6):
+            ang = -math.pi * 0.5 + (i - 2.5) * 0.42
+            cx = math.cos(ang) * 0.86
+            cy = 0.46 + math.sin(ang) * 0.72
+            cz = -0.46
+            # 菱形双锥：中心厚、两端尖
+            dirv = Vector((math.cos(ang + 0.35), math.sin(ang + 0.35), 0.0)).normalized()
+            c = Vector((cx, cy, cz))
+            p0 = c - dirv * 0.30
+            p1 = c + dirv * 0.34
+            bm_cone_between(halo, tuple(p0), tuple(c), 0.0, 0.085, 0, segs=5)
+            bm_cone_between(halo, tuple(c), tuple(p1), 0.085, 0.0, 0, segs=5)
+            bm_cone_between(halo, tuple(c + Vector((0, 0, -0.02))), tuple(c + dirv * 0.24), 0.04, 0.0, 1, segs=4)
+        place_bmesh_on_bone(halo, [ice_dark, ice_glow, ice_white], f"acc_lich_halo_{key}", arm, root, "chest")
+        mantle = bmesh.new()
+        for s in (-1.0, 1.0):
+            bm_ellipsoid(mantle, (s * 0.48, 0.42, 0.0), (0.22, 0.14, 0.26), 0, subdiv=2)
+            for j in range(3):
+                bm_cone_between(
+                    mantle,
+                    (s * (0.40 + j * 0.08), 0.50 + j * 0.04, -0.12 + j * 0.12),
+                    (s * (0.62 + j * 0.10), 0.86 + j * 0.08, -0.22 + j * 0.18),
+                    0.065,
+                    0.0,
+                    1 if j == 1 else 2,
+                    segs=5,
+                )
+        # 垂落的霜袍前摆
+        bm_box(mantle, (0.0, -0.12, 0.35), (0.42, 0.86, 0.06), 3)
+        bm_box(mantle, (0.0, 0.28, 0.38), (0.68, 0.16, 0.09), 0)
+        for s in (-1.0, 1.0):
+            bm_cone_between(mantle, (s * 0.30, 0.20, 0.40), (s * 0.36, -0.50, 0.38), 0.04, 0.02, 1, segs=5)
+        place_bmesh_on_bone(mantle, [ice_dark, ice_glow, ice_white, robe], f"acc_lich_mantle_{key}", arm, root, "chest")
+
     if spec.get("staff_gem"):
         sg = spec["staff_gem"]
         staff_ob = obj_by_base(scene, sg["mesh"])
@@ -1373,12 +2104,16 @@ def prepare_unit(spec: dict, ref_offsets: dict) -> tuple[bpy.types.Scene, bpy.ty
     bpy.context.view_layer.update()
 
     external_staff_objs: list = []
-    for filename, bone_name, ref_key in spec.get("weapons", []):
+    for w_entry in spec.get("weapons", []):
+        filename, bone_name, ref_key = w_entry[0], w_entry[1], w_entry[2]
+        bone_offset = ref_offsets[ref_key]
+        if len(w_entry) > 3 and w_entry[3]:
+            bone_offset = _aimed_weapon_offset(arm, root, bone_name, w_entry[3])
         attached = attach_external_weapon(
             str(SK_ASSETS / filename),
             arm,
             bone_name,
-            ref_offsets[ref_key],
+            bone_offset,
         )
         if "Staff" in filename:
             external_staff_objs.extend(attached)

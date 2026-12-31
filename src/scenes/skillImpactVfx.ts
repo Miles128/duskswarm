@@ -264,6 +264,231 @@ export class SkillImpactVfx {
         this.host.pf.burst("heal", FX_COLOR.holy, x, y, 12, { z: 0.3 });
         return;
       }
+      case "fire": {
+        this.host.spawnRing(x, y, col, radius, 0.32, 0.9);
+        this.host.skillFx.spawnSigil(x, y, radius * 0.9, "rune", col, 0.7, {
+          alpha: 0.85,
+        });
+        this.host.skillFx.spawnVerticalPillar(
+          x,
+          y,
+          radius * 0.42,
+          7,
+          0xff7b29,
+          0.42,
+          "flame",
+        );
+        if (this.host.art.isV2)
+          this.host.fxSprites.spawnExplosion(x, y, radius, col, 0);
+        this.host.pf.burst("flame", FX_COLOR.fire, x, y, 14, { z: 0.35 });
+        this.host.pf.burst("ember", col, x, y, 16, { z: 0.4 });
+        return;
+      }
+      case "arcane": {
+        this.host.spawnRing(x, y, col, radius, 0.34, 0.9);
+        this.host.skillFx.spawnSigil(x, y, radius, "rune", col, 0.85, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI / 2) * i + Math.PI / 4;
+          this.host.skillFx.spawnBeam(
+            x,
+            y,
+            0.4,
+            x + Math.cos(a) * radius * 1.05,
+            y + Math.sin(a) * radius * 1.05,
+            0.4,
+            0.2,
+            col,
+            0.4,
+            "arcane",
+          );
+        }
+        this.host.pf.burst("spark", col, x, y, 18, { z: 0.4 });
+        return;
+      }
+      case "curse": {
+        this.host.spawnRing(x, y, col, radius, 0.34, 0.85);
+        this.host.skillFx.spawnSigil(x, y, radius, "dark-eye", col, 0.95, {
+          alpha: 0.95,
+        });
+        if (this.host.art.isV2)
+          this.host.fxSprites.spawnExplosion(x, y, radius * 0.9, col, 25);
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          this.host.skillFx.spawnBeam(
+            x + Math.cos(a) * radius,
+            y + Math.sin(a) * radius,
+            0.45,
+            x,
+            y,
+            0.45,
+            0.16,
+            col,
+            0.34,
+            "shadow",
+          );
+        }
+        this.host.pf.burst("smoke", 0x3b1d5e, x, y, 12, { z: 0.25 });
+        this.host.pf.burst("shard", col, x, y, 6, { z: 0.4 });
+        return;
+      }
+      case "seraph": {
+        this.host.spawnRing(x, y, col, radius, 0.36, 0.85);
+        this.host.skillFx.spawnSigil(x, y, radius, "halo", col, 0.9, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 + Math.PI / 6;
+          this.host.skillFx.spawnBeam(
+            x,
+            y,
+            0.4,
+            x + Math.cos(a) * radius * 1.08,
+            y + Math.sin(a) * radius * 1.08,
+            0.4,
+            0.22,
+            col,
+            0.42,
+            "holy",
+          );
+        }
+        this.host.pf.burst("heal", FX_COLOR.holy, x, y, 16, { z: 0.35 });
+        this.host.pf.burst("heal", col, x, y, 10, { z: 0.4 });
+        return;
+      }
+      case "holy-lance": {
+        this.host.spawnRing(x, y, col, radius, 0.28, 0.8);
+        this.host.skillFx.spawnSigil(x, y, radius * 0.85, "star", col, 0.6, {
+          alpha: 0.9,
+        });
+        this.host.skillFx.spawnVerticalPillar(
+          x,
+          y,
+          radius * 0.4,
+          10,
+          col,
+          0.42,
+          "holy",
+        );
+        this.host.pf.burst("spark", FX_COLOR.holy, x, y, 14, { z: 0.45 });
+        return;
+      }
+      case "crescent": {
+        this.host.spawnRing(x, y, col, radius, 0.28, 0.8);
+        this.host.fxSprites.spawnTwirl(x, y, radius * 0.9, col);
+        for (let i = 0; i < 3; i++) {
+          const a = (Math.PI * 2 * i) / 3;
+          this.host.fxSprites.spawnSlash(
+            x + Math.cos(a) * radius * 0.35,
+            y + Math.sin(a) * radius * 0.35,
+            screenAngle(Math.cos(a), Math.sin(a)),
+            col,
+            radius * 0.95,
+            { key: "fx-slash-crescent", duration: 0.2, spinDeg: 64 },
+          );
+        }
+        this.host.pf.burst("spark", col, x, y, 14, { z: 0.4 });
+        return;
+      }
+      case "blades": {
+        this.host.spawnRing(x, y, col, radius, 0.28, 0.85);
+        this.host.fxSprites.spawnTwirl(x, y, radius * 1.05, col);
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          this.host.fxSprites.spawnSlash(
+            x + Math.cos(a) * radius * 0.4,
+            y + Math.sin(a) * radius * 0.4,
+            screenAngle(Math.cos(a), Math.sin(a)) + 55,
+            col,
+            radius * 0.8,
+            { key: "fx-slash-dual", duration: 0.15, spinDeg: 66 },
+          );
+        }
+        this.host.pf.burst("spark", col, x, y, 14, { z: 0.4 });
+        return;
+      }
+      case "wind": {
+        this.host.spawnRing(x, y, col, radius, 0.3, 0.8);
+        this.host.skillFx.spawnSigil(x, y, radius, "star", col, 0.7, {
+          alpha: 0.85,
+        });
+        this.host.fxSprites.spawnTwirl(x, y, radius, col);
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI / 2) * i + Math.PI / 4;
+          this.host.fxSprites.spawnSlash(
+            x + Math.cos(a) * radius * 0.45,
+            y + Math.sin(a) * radius * 0.45,
+            screenAngle(Math.cos(a), Math.sin(a)),
+            0xd8fff4,
+            radius * 0.8,
+            { key: "fx-slash-feather", duration: 0.18, spinDeg: 48 },
+          );
+        }
+        this.host.pf.burst("spark", col, x, y, 12, { z: 0.4 });
+        return;
+      }
+      case "fissure": {
+        this.host.spawnRing(x, y, col, radius, 0.32, 0.9);
+        this.host.skillFx.spawnSigil(x, y, radius, "fissure", col, 0.9, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          this.host.skillFx.spawnEffectImage(
+            "fx-sig-body-rock-spike",
+            x + Math.cos(a) * radius * 0.62,
+            y + Math.sin(a) * radius * 0.62,
+            0.02,
+            {
+              tint: col,
+              scaleX: Math.max(0.5, radius * 0.16),
+              scaleY: Math.max(0.65, radius * 0.22),
+              dur: 0.55,
+              originY: 0.94,
+              rotation: ((i % 3) - 1) * 0.16,
+              fadeIn: 0.04,
+            },
+          );
+        }
+        this.host.pf.burst("smoke", FX_COLOR.dust, x, y, 10, { z: 0.2 });
+        this.host.pf.burst("shard", 0xb08a72, x, y, 8, { z: 0.35 });
+        return;
+      }
+      case "charge": {
+        this.host.spawnRing(x, y, col, radius, 0.26, 0.85);
+        this.host.spawnBurst(x, y, col, 0.35, radius, 0.24, 0.7);
+        this.host.pf.burst("smoke", FX_COLOR.dust, x, y, 8, { z: 0.2 });
+        this.host.pf.burst("spark", col, x, y, 14, { z: 0.4 });
+        return;
+      }
+      case "ice-lance": {
+        this.host.spawnRing(x, y, col, radius, 0.3, 0.85);
+        this.host.skillFx.spawnSigil(x, y, radius, "snowflake", col, 0.8, {
+          alpha: 0.9,
+        });
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          this.host.skillFx.spawnEffectImage(
+            "fx-sig-body-ice-spike",
+            x + Math.cos(a) * radius * 0.6,
+            y + Math.sin(a) * radius * 0.6,
+            0.04,
+            {
+              tint: 0x8fe8ff,
+              blendAdd: true,
+              scaleX: Math.max(0.5, radius * 0.16),
+              scaleY: Math.max(0.65, radius * 0.22),
+              dur: 0.55,
+              originY: 0.94,
+              rotation: ((i % 3) - 1) * 0.18,
+              fadeIn: 0.04,
+            },
+          );
+        }
+        this.host.pf.burst("ice", FX_COLOR.ice, x, y, 16, { z: 0.35 });
+        return;
+      }
       default: {
         this.host.spawnRing(x, y, col, radius, 0.3, 0.8);
         this.host.skillFx.spawnSigil(x, y, radius * 0.9, sigil, col, 0.65, {
@@ -860,6 +1085,200 @@ export class SkillImpactVfx {
           this.host.requestHitStop(0.035);
           this.host.shake(70, 0.005);
         }
+        return;
+      }
+      case "fire": {
+        this.host.spawnRing(x, y, color, r, 0.32, 0.9);
+        this.host.skillFx.spawnSigil(x, y, r * 0.85, "rune", color, 0.7, {
+          alpha: 0.85,
+        });
+        this.host.skillFx.spawnVerticalPillar(
+          x,
+          y,
+          r * 0.4,
+          6,
+          0xff7b29,
+          0.4,
+          "flame",
+        );
+        if (this.host.art.isV2)
+          this.host.fxSprites.spawnExplosion(x, y, r, color, 0);
+        this.host.pf.burst("flame", FX_COLOR.fire, x, y, 10, { z: 0.35 });
+        this.host.pf.burst("ember", color, x, y, 14, { z: 0.4 });
+        this.host.pf.burst("spark", FX_COLOR.fireHot, x, y, 10, { z: 0.4 });
+        return;
+      }
+      case "arcane": {
+        this.host.spawnRing(x, y, color, r, 0.3, 0.85);
+        this.host.skillFx.spawnSigil(x, y, r, "rune", color, 0.8, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI / 2) * i + Math.PI / 4;
+          this.host.skillFx.spawnBeam(
+            x,
+            y,
+            0.4,
+            x + Math.cos(a) * r * 1.05,
+            y + Math.sin(a) * r * 1.05,
+            0.4,
+            0.2,
+            color,
+            0.4,
+            "arcane",
+          );
+        }
+        this.host.pf.burst("spark", color, x, y, 14, { z: 0.4 });
+        return;
+      }
+      case "curse": {
+        this.host.spawnRing(x, y, color, r, 0.34, 0.85);
+        this.host.skillFx.spawnSigil(x, y, r, "dark-eye", color, 0.9, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          this.host.skillFx.spawnBeam(
+            x + Math.cos(a) * r,
+            y + Math.sin(a) * r,
+            0.45,
+            x,
+            y,
+            0.45,
+            0.16,
+            color,
+            0.34,
+            "shadow",
+          );
+        }
+        if (this.host.art.isV2)
+          this.host.fxSprites.spawnExplosion(x, y, r * 0.85, color, 20);
+        this.host.pf.burst("smoke", 0x3b1d5e, x, y, 10, { z: 0.25 });
+        return;
+      }
+      case "fissure": {
+        this.host.spawnRing(x, y, color, r, 0.3, 0.9);
+        this.host.skillFx.spawnSigil(x, y, r, "fissure", color, 0.9, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          this.host.skillFx.spawnBeam(
+            x,
+            y,
+            0.05,
+            x + Math.cos(a) * r,
+            y + Math.sin(a) * r,
+            0.05,
+            Math.max(0.12, r * 0.07),
+            color,
+            0.32,
+            "fissure",
+          );
+        }
+        this.host.pf.burst("smoke", FX_COLOR.dust, x, y, 10, { z: 0.2 });
+        this.host.pf.burst("shard", 0xb08a72, x, y, 8, { z: 0.35 });
+        return;
+      }
+      case "wind": {
+        this.host.spawnRing(x, y, color, r, 0.3, 0.8);
+        this.host.fxSprites.spawnTwirl(x, y, r, color);
+        this.host.skillFx.spawnSigil(x, y, r * 0.9, "star", color, 0.65, {
+          alpha: 0.8,
+        });
+        this.host.pf.burst("spark", color, x, y, 12, { z: 0.4 });
+        return;
+      }
+      case "crescent":
+      case "blades": {
+        this.host.spawnRing(x, y, color, r, 0.28, 0.85);
+        this.host.fxSprites.spawnTwirl(x, y, r, color);
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * 2 * i) / 4;
+          this.host.fxSprites.spawnSlash(
+            x + Math.cos(a) * r * 0.4,
+            y + Math.sin(a) * r * 0.4,
+            screenAngle(Math.cos(a), Math.sin(a)),
+            color,
+            r * 0.85,
+            {
+              key:
+                impactStyle === "crescent"
+                  ? "fx-slash-crescent"
+                  : "fx-slash-dual",
+              duration: 0.18,
+              spinDeg: 64,
+            },
+          );
+        }
+        this.host.pf.burst("spark", color, x, y, 12, { z: 0.4 });
+        return;
+      }
+      case "seraph": {
+        this.host.spawnRing(x, y, color, r, 0.35, 0.85);
+        this.host.skillFx.spawnSigil(x, y, r, "halo", color, 0.85, {
+          alpha: 0.95,
+        });
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6;
+          this.host.skillFx.spawnBeam(
+            x,
+            y,
+            0.4,
+            x + Math.cos(a) * r * 1.06,
+            y + Math.sin(a) * r * 1.06,
+            0.4,
+            0.22,
+            color,
+            0.4,
+            "holy",
+          );
+        }
+        this.host.pf.burst("heal", FX_COLOR.holy, x, y, 12, { z: 0.35 });
+        return;
+      }
+      case "holy-lance": {
+        this.host.spawnRing(x, y, color, r, 0.28, 0.8);
+        this.host.skillFx.spawnVerticalPillar(
+          x,
+          y,
+          r * 0.4,
+          9,
+          color,
+          0.42,
+          "holy",
+        );
+        this.host.skillFx.spawnSigil(x, y, r * 0.8, "star", color, 0.55, {
+          alpha: 0.9,
+        });
+        this.host.pf.burst("spark", FX_COLOR.holy, x, y, 12, { z: 0.45 });
+        return;
+      }
+      case "ice-lance": {
+        this.host.spawnRing(x, y, color, r, 0.3, 0.85);
+        this.host.skillFx.spawnSigil(x, y, r, "snowflake", color, 0.8, {
+          alpha: 0.9,
+        });
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          this.host.skillFx.spawnEffectImage(
+            "fx-sig-body-ice-spike",
+            x + Math.cos(a) * r * 0.6,
+            y + Math.sin(a) * r * 0.6,
+            0.04,
+            {
+              tint: 0x8fe8ff,
+              blendAdd: true,
+              scaleX: Math.max(0.5, r * 0.16),
+              scaleY: Math.max(0.65, r * 0.22),
+              dur: 0.55,
+              originY: 0.94,
+              rotation: ((i % 3) - 1) * 0.18,
+              fadeIn: 0.04,
+            },
+          );
+        }
+        this.host.pf.burst("ice", FX_COLOR.ice, x, y, 16, { z: 0.35 });
         return;
       }
       default: {

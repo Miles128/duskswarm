@@ -9,6 +9,9 @@ export const MOBILE_MAX_RENDER_PIXELS = 2_400_000;
 export const DESKTOP_MAX_RENDER_DPR = 2;
 export const DESKTOP_MAX_RENDER_PIXELS = 5_200_000;
 
+/** 页面整体放大倍率：DOM 覆盖层与游戏世界镜头共用，所有页面元素统一放大 20% */
+export const PAGE_SCALE = 1.2;
+
 /** 手机竖屏（含窄屏）与触屏横屏隐藏小地图的媒体查询，CSS 与 ui.ts 共用 */
 export const MINIMAP_HIDDEN_MEDIA_QUERY =
   "(max-width: 640px), (hover: none) and (pointer: coarse) and (max-height: 520px)";
@@ -70,14 +73,14 @@ export function baseCameraZoomFor(cssWidth: number, cssHeight: number): number {
   return Math.min(1.08, Math.max(0.58, Math.min(w / 1150, h / 700)));
 }
 
-/** 实际相机缩放需乘以渲染 DPR，使世界在 CSS 画面中的显示大小保持不变 */
+/** 实际相机缩放需乘以渲染 DPR 与页面整体放大倍率，使世界在 CSS 画面中按 PAGE_SCALE 放大 */
 export function cameraZoomForViewport(
   cssWidth: number,
   cssHeight: number,
   renderDpr: number,
 ): number {
   const dpr = Number.isFinite(renderDpr) && renderDpr > 0 ? renderDpr : 1;
-  return baseCameraZoomFor(cssWidth, cssHeight) * dpr;
+  return baseCameraZoomFor(cssWidth, cssHeight) * dpr * PAGE_SCALE;
 }
 
 export const JOYSTICK_MAX_RADIUS_PX = 46;
